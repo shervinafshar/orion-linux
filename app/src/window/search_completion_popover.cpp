@@ -3,216 +3,164 @@
 #include "search_completion_popover.h"
 
 #include <common/src/log.h>
-#include <common/src/defer.h>
 
 #include "app.h"
 
-#include "data_item/wrapping_item.h"
-#include "data_item/search_completion_columnview_item_full.h"
-
 struct _SearchCompletionPopover
 {
-	GtkPopover parent;
+    GtkPopover parent;
 
-    GtkColumnView* columnview;
+    GtkListBox* listbox;
+    std::vector<std::string>* uris;
 };
 
 G_DEFINE_TYPE(SearchCompletionPopover, search_completion_popover, GTK_TYPE_POPOVER)
 
+enum {
+    SIGNAL_SUGGESTION_ACTIVATED,
+    N_SIGNALS,
+};
+static guint signals[N_SIGNALS];
+
 GtkPopover*
 search_completion_popover_new()
 {
-	return GTK_POPOVER(g_object_new(SEARCH_COMPLETION_POPOVER_TYPE, NULL));
+    return GTK_POPOVER(g_object_new(SEARCH_COMPLETION_POPOVER_TYPE, NULL));
 }
 
-//TODO: implement proper hiding behaviour tied to the address entry in our main window
-/*
-static void
-on_search_completion_columnview_activate(GtkColumnView* columnview, guint position, gpointer user_data)
+static GtkWidget*
+create_row(const SearchCompletionSuggestion& suggestion)
 {
-    gtk_popover_popdown(GTK_POPOVER(user_data));
-}
-*/
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_start(box, 6);
+    gtk_widget_set_margin_end(box, 6);
+    gtk_widget_set_margin_top(box, 4);
+    gtk_widget_set_margin_bottom(box, 4);
 
-//TODO: possibly use these signals to transfer focus?
-/*
-gboolean
-on_list_view_keynav_failed(GtkWidget* self, GtkDirectionType direction, gpointer user_data)
-{
-    orion::log_debug("keynav failed %i", direction);
-    //when returning false, keynav should be handled by parent widget
-    switch(direction)
-    {
-        case GTK_DIR_TAB_FORWARD:
-            return false;
-        case GTK_DIR_DOWN:
-            orion::log_debug("test");
-            return false;
-        default:
-            return true;
-    }
-}
+    GtkWidget* image = gtk_image_new_from_icon_name("document-open-recent-symbolic");
+    gtk_box_append(GTK_BOX(box), image);
 
-static void
-on_list_view_move_focus(GtkWidget* self, GtkDirectionType direction, gpointer user_data)
-{
-    orion::log_debug("move focus %i", direction);
-}
-*/
+    const std::string& title = suggestion.title.empty() ? suggestion.uri : suggestion.title;
+    GtkWidget* title_label = gtk_label_new(title.c_str());
+    gtk_label_set_ellipsize(GTK_LABEL(title_label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(title_label), 50);
+    gtk_label_set_xalign(GTK_LABEL(title_label), 0.0f);
+    gtk_widget_add_css_class(title_label, "bold-text");
+    gtk_box_append(GTK_BOX(box), title_label);
 
-static void
-search_completion_popover_init(SearchCompletionPopover* win)
-{
-	gtk_widget_init_template(GTK_WIDGET(win));
-
-    //g_signal_connect(win->search_completion_columnview, "realize", G_CALLBACK(search_completion_column_view_realize), NULL);
-    //GtkSizeGroup* size_group = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
-    //TODO: completely remove these
-    // g_signal_connect(win->top_hits_list_view, "realize", G_CALLBACK(top_hits_list_view_realize), size_group);
-    // g_signal_connect(win->suggestions_list_view, "realize", G_CALLBACK(suggestions_list_view_realize), size_group);
-    // g_signal_connect(win->bookmarks_list_view, "realize", G_CALLBACK(bookmarks_list_view_realize), size_group);
-    // g_signal_connect_data(win->history_list_view, "realize", G_CALLBACK(history_list_view_realize), size_group,
-    //[](gpointer data, GClosure* closure){g_object_unref(data);}, G_CONNECT_DEFAULT);
-    
-
-    
-    //TODO: implement proper hiding behaviour tied to the address entry in our main window
-    //g_signal_connect(win->search_completion_columnview, "activate", G_CALLBACK(on_search_completion_columnview_activate), win);
-}
-
-// static void
-// header_factory_setup(GtkSignalListItemFactory* factory, GtkListHeader* header)
-// {
-
-// }
-
-// static void
-// header_factory_bind(GtkSignalListItemFactory* factory, GtkListHeader* header, SearchCompletionPopover* self)
-// {
-// }
-
-static void
-header_setup(GtkSignalListItemFactory* factory, GtkListItem* list_item)
-{
-    GtkWidget* label_widget = gtk_label_new(NULL);
-    GtkLabel* label = GTK_LABEL(label_widget);
-    gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_END);
-    gtk_label_set_xalign(label,0.95);
-    gtk_widget_set_size_request(label_widget,160,-1);
-    gtk_widget_add_css_class(label_widget, "bold-text");
-    gtk_widget_add_css_class(label_widget, "dimmed-text");
-    gtk_list_item_set_child(list_item, label_widget);
-}
-
-static void
-header_bind(GtkSignalListItemFactory* factory, GtkListItem* list_item)
-{
-    WrappingItem* wrapping_item = APP_WRAPPING_ITEM(gtk_list_item_get_item(list_item));
-    GtkStringObject* string_object = GTK_STRING_OBJECT(wrapping_item_get_wrapper_data(wrapping_item));
-
-    GtkLabel* label = GTK_LABEL(gtk_list_item_get_child(list_item));
-    if(string_object)
-    {
-        gtk_label_set_label(label, gtk_string_object_get_string(string_object));
-    }
-    else
-    {
-        gtk_label_set_label(label, NULL);
-    }
-}
-
-static void
-item_setup(GtkSignalListItemFactory* factory, GtkListItem* list_item)
-{
-    GtkWidget* labelA = gtk_label_new(NULL);
-    GtkWidget* labelB = gtk_label_new(NULL);
-    gtk_widget_add_css_class(labelA, "bold-text");
-    gtk_widget_add_css_class(labelB, "dimmed-text");
-    
-    GtkWidget* image = gtk_image_new();
-    gtk_image_set_pixel_size(GTK_IMAGE(image),25);
-    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-    gtk_widget_set_size_request(box,-1,30);
-    gtk_box_append(GTK_BOX(box),image);
-    gtk_box_append(GTK_BOX(box),labelA);
-    gtk_box_append(GTK_BOX(box),labelB);
-
-}
-
-static void
-item_bind(GtkSignalListItemFactory* factory, GtkListItem* list_item)
-{
-    WrappingItem* wrapping_item = APP_WRAPPING_ITEM(gtk_list_item_get_item(list_item));
-    SearchCompletionColumnviewItemFull* data_item = SEARCH_COMPLETION_COLUMNVIEW_ITEM_FULL(wrapping_item_get_wrapper_data(wrapping_item));
-
-
-	GtkBox* box = GTK_BOX(gtk_list_item_get_child(list_item));
-
-    GtkImage* image = GTK_IMAGE(gtk_widget_get_first_child(GTK_WIDGET(box)));
-    GtkLabel* labelA = GTK_LABEL(gtk_widget_get_next_sibling(GTK_WIDGET(image)));
-    GtkLabel* labelB = GTK_LABEL(gtk_widget_get_next_sibling(GTK_WIDGET(labelA)));
-
-    gtk_image_set_from_icon_name(image,search_completion_columnview_item_full_get_icon_name(data_item));
-
-    GString* string = search_completion_columnview_item_full_get_website(data_item);
-    if(string!=NULL)gtk_label_set_text(labelA, string->str);
-    
-    string = search_completion_columnview_item_full_get_address(data_item);
-    if(string!=NULL)
-    {
-        string = g_string_new(string->str);
-        g_string_prepend(string, "— ");
-        if(string!=NULL) gtk_label_set_text(labelB, string->str);
-        g_string_free(string,true);
-    }
-}
-
-static void
-on_items_changed(GListModel* model, guint pos, guint added, guint removed, gpointer self)
-{
-    if(added != removed)
-    {
-        gtk_popover_present(GTK_POPOVER(self));
-    }
-}
-
-static void
-search_completion_popover_root(GtkWidget* widget)
-{
-    SearchCompletionPopover* self = SEARCH_COMPLETION_POPOVER(widget);
-    GTK_WIDGET_CLASS(search_completion_popover_parent_class)->root(widget);
-
-    {
-        GtkListItemFactory* factory = gtk_signal_list_item_factory_new();
-        g_signal_connect(factory, "setup", G_CALLBACK(header_setup), NULL);
-        g_signal_connect(factory, "setup", G_CALLBACK(header_bind), NULL);
-        GtkColumnViewColumn* column = gtk_column_view_column_new(NULL, factory);
-        defer([column]{ g_object_unref(column); });
-        gtk_column_view_append_column(self->columnview, column);
-    }
-    {
-        GtkListItemFactory* factory = gtk_signal_list_item_factory_new();
-        g_signal_connect(factory, "setup", G_CALLBACK(item_setup), NULL);
-        g_signal_connect(factory, "setup", G_CALLBACK(item_bind), NULL);
-        GtkColumnViewColumn* column = gtk_column_view_column_new(NULL, factory);
-        defer([column]{ g_object_unref(column); });
-        gtk_column_view_append_column(self->columnview, column);
+    if (!suggestion.title.empty()) {
+        std::string address = "— " + suggestion.uri;
+        GtkWidget* uri_label = gtk_label_new(address.c_str());
+        gtk_label_set_ellipsize(GTK_LABEL(uri_label), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(uri_label), 50);
+        gtk_label_set_xalign(GTK_LABEL(uri_label), 0.0f);
+        gtk_widget_add_css_class(uri_label, "dimmed-text");
+        gtk_box_append(GTK_BOX(box), uri_label);
     }
 
-    (void)on_items_changed;
-    //TODO: setup our model -- will need to do dynamically, not sure how exactly
-    //g_signal_connect(model, "items-changed", G_CALLBACK(on_items_changed), self);
+    GtkWidget* row = gtk_list_box_row_new();
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+    gtk_widget_set_focusable(row, FALSE);
+    return row;
+}
+
+void
+search_completion_popover_set_suggestions(
+    SearchCompletionPopover* self,
+    const std::vector<SearchCompletionSuggestion>& suggestions)
+{
+    gtk_list_box_remove_all(self->listbox);
+    self->uris->clear();
+    for (const auto& suggestion : suggestions) {
+        gtk_list_box_append(self->listbox, create_row(suggestion));
+        self->uris->push_back(suggestion.uri);
+    }
+    gtk_list_box_unselect_all(self->listbox);
+}
+
+guint
+search_completion_popover_get_n_suggestions(SearchCompletionPopover* self)
+{
+    return static_cast<guint>(self->uris->size());
+}
+
+bool
+search_completion_popover_move_selection(SearchCompletionPopover* self, int delta)
+{
+    int n = static_cast<int>(self->uris->size());
+    if (n == 0) return false;
+
+    GtkListBoxRow* selected = gtk_list_box_get_selected_row(self->listbox);
+    int index = selected ? gtk_list_box_row_get_index(selected) : -1;
+    int next = index + delta;
+
+    if (next < 0) {
+        gtk_list_box_unselect_all(self->listbox);
+        return false;
+    }
+    if (next >= n) next = n - 1;
+
+    GtkListBoxRow* row = gtk_list_box_get_row_at_index(self->listbox, next);
+    gtk_list_box_select_row(self->listbox, row);
+    return true;
+}
+
+void
+search_completion_popover_clear_selection(SearchCompletionPopover* self)
+{
+    gtk_list_box_unselect_all(self->listbox);
+}
+
+std::string
+search_completion_popover_get_selected_uri(SearchCompletionPopover* self)
+{
+    GtkListBoxRow* selected = gtk_list_box_get_selected_row(self->listbox);
+    if (!selected) return {};
+    int index = gtk_list_box_row_get_index(selected);
+    if (index < 0 || index >= static_cast<int>(self->uris->size())) return {};
+    return (*self->uris)[index];
+}
+
+static void
+on_row_activated(GtkListBox* listbox, GtkListBoxRow* row, SearchCompletionPopover* self)
+{
+    int index = gtk_list_box_row_get_index(row);
+    if (index < 0 || index >= static_cast<int>(self->uris->size())) return;
+    std::string uri = (*self->uris)[index];
+    g_signal_emit(self, signals[SIGNAL_SUGGESTION_ACTIVATED], 0, uri.c_str());
+}
+
+static void
+search_completion_popover_init(SearchCompletionPopover* self)
+{
+    self->uris = new std::vector<std::string>();
+    gtk_widget_init_template(GTK_WIDGET(self));
+    g_signal_connect(self->listbox, "row-activated", G_CALLBACK(on_row_activated), self);
+}
+
+static void
+search_completion_popover_finalize(GObject* object)
+{
+    SearchCompletionPopover* self = SEARCH_COMPLETION_POPOVER(object);
+    delete self->uris;
+    self->uris = nullptr;
+    G_OBJECT_CLASS(search_completion_popover_parent_class)->finalize(object);
 }
 
 static void
 search_completion_popover_class_init(SearchCompletionPopoverClass* klass)
 {
+    GObjectClass* object_class = G_OBJECT_CLASS(klass);
+    object_class->finalize = search_completion_popover_finalize;
+
     GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
-    widget_class->root = search_completion_popover_root;
+    gtk_widget_class_set_template_from_resource(widget_class, GRESOURCE_PREFIX "/src/window/search_completion_popover.ui");
+    gtk_widget_class_bind_template_child(widget_class, SearchCompletionPopover, listbox);
 
-	gtk_widget_class_set_template_from_resource(widget_class, GRESOURCE_PREFIX "/src/window/search_completion_popover.ui");
-
-    gtk_widget_class_bind_template_child(widget_class, SearchCompletionPopover, columnview);
-    // gtk_widget_class_bind_template_callback(widget_class, header_factory_setup);
-    // gtk_widget_class_bind_template_callback(widget_class, header_factory_setup);
+    signals[SIGNAL_SUGGESTION_ACTIVATED] = g_signal_new(
+        "suggestion-activated",
+        G_TYPE_FROM_CLASS(klass),
+        G_SIGNAL_RUN_LAST,
+        0, NULL, NULL, NULL,
+        G_TYPE_NONE, 1, G_TYPE_STRING);
 }
