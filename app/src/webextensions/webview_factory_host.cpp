@@ -100,6 +100,10 @@ private:
     orion::ObserverId m_web_views_observer{};
     ContentFilterStore m_filter_store{};
     std::map<orion::ExtensionId, WebViewRef> m_background_web_views;
+    orion::ObserverId m_spell_checking_observer{};
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+
+    void sync_spell_checking();
 };
 
 WebExtensionWebViewFactoryImpl::WebExtensionWebViewFactoryImpl(
@@ -121,6 +125,8 @@ WebExtensionWebViewFactoryImpl::~WebExtensionWebViewFactoryImpl()
 {
     // Stop core dispatch before releasing any native state.
     detach();
+    *m_alive = false;
+    global_core_api->single_setting_change().clear_observer(&m_spell_checking_observer);
     global_webview_factory_count.fetch_sub(1, std::memory_order_relaxed);
 
     m_background_web_views.clear();
@@ -470,8 +476,42 @@ WebExtensionWebViewFactoryImpl::sync_web_context()
             this,
             NULL
         );
+
+        sync_spell_checking();
     }
     return m_context.get();
+}
+
+// Applies settings::browsing::check_spelling_while_typing to this factory's
+// web context now and whenever the setting changes. WebKitGTK uses Enchant
+// and picks dictionaries from the user's locale when no languages are set.
+void
+WebExtensionWebViewFactoryImpl::sync_spell_checking()
+{
+    std::weak_ptr<bool> alive = m_alive;
+    orion::ProfileId profile = profile_id();
+
+    auto apply = [this, alive](bool enabled) {
+        auto alive_strong = alive.lock();
+        if (!alive_strong || !*alive_strong || !m_context) return;
+        orion::log_verbose("sync_spell_checking: enabled=%d ctx=%p", enabled, m_context.get());
+        webkit_web_context_set_spell_checking_enabled(m_context.get(), enabled ? TRUE : FALSE);
+    };
+
+    global_core_api->get_setting(profile, orion::settings::browsing::check_spelling_while_typing,
+        [apply](orion::GetSettingReply<bool> reply) {
+            VERIFY_LOG(reply.err);
+            apply(reply.value);
+        });
+
+    if (m_spell_checking_observer.value == 0) {
+        m_spell_checking_observer = global_core_api->add_single_setting_change_observer(
+            orion::settings::browsing::check_spelling_while_typing,
+            [apply, profile](orion::SingleSettingChange<bool> change) {
+                if (change.profile_id != profile) return;
+                apply(change.new_value);
+            });
+    }
 }
 
 void

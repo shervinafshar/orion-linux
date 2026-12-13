@@ -1512,7 +1512,6 @@ template $SettingsDialog: Adw.Dialog {
                   column:1;
                 }
                 CheckButton checkSpellingCheckButton {
-                  sensitive: false; // TODO: implement this
                   label:_("Check spelling while typing");
                   map => $on_check_spelling_while_typing_check_button_map();
                   toggled => $on_check_spelling_while_typing_check_button_toggled();
