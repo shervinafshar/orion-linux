@@ -160,6 +160,7 @@ public:
     Error get_history_entries(const std::vector<HistoryEntryId>& ids, std::vector<HistoryEntryDto>* entries);
     Error get_nonempty_history_days(GetNonemptyHistoryDaysQuery query, std::vector<HistoryEntryDay>* days);
     Error get_history_entries(const ProfileHistoryQuery& query, std::vector<HistoryEntryDto>* entries);
+    Error update_history_entry_title(HistoryEntryId id, const std::string& title, HistoryEntriesChange* entries_change);
     Error create_history_entry(
         CreateHistoryEntryQuery query, HistoryEntryId* entry_id, HistoryEntriesChange* entries_change,
         HistoryEntryDaysChange* days_change
