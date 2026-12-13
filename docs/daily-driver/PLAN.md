@@ -66,9 +66,29 @@ Each is large or depends on closed pieces. Take only if dogfooding demands it.
 - Follow `.editorconfig`, existing C++20/coroutine style, and `NewDialog.md` for dialogs.
 - Re-run CTest and CI before each PR.
 
-## Open questions for Shervin
+## Decisions (Shervin)
 
-1. Distro, desktop (GNOME/KDE), Wayland or X11, GPU. This decides Phase 0 and item 6.
-2. Which sites and extensions must work on day one?
-3. Do we install build tools on this host, or build only on your machine?
-4. Do you want upstream PRs against `DoublOne-Studios/orion-linux`, or keep the fork private for now?
+1. Target: Ubuntu on Wayland first. Every fix must also work on other distros, desktops (GNOME, KDE), X11, and machines with no GPU.
+2. Goal: feature parity with Orion on macOS. Phase 4 items (DRM, PiP, screenshots, translation, sync, auto-update) move up to the parity checklist. Phase 1 dogfooding also compares each feature against the Mac app.
+3. Build tools are installed on this host (needs a user-run `sudo` script; the agent sandbox blocks sudo).
+4. No upstream PRs now. Possibly later.
+
+## Portability rules (so fixes stay upstreamable)
+
+- No Ubuntu-only paths, packages or version checks. Use runtime feature detection (GTK/libadwaita/WebKit version) with a fallback.
+- Wayland-specific code sits behind `GDK_IS_WAYLAND_DISPLAY`-style checks. X11 must keep working.
+- Test the software-render path (`LIBGL_ALWAYS_SOFTWARE=1`, `GSK_RENDERER=cairo`) for every UI change.
+- Keep the Flatpak build working. Use portals (file, print, secret) instead of direct system calls.
+
+## Upstream plan (for later)
+
+1. Keep fork `main` equal to upstream `main`. Never commit local tweaks there.
+2. Every fix is its own branch from `upstream/main`, one concern, with a test and a short write-up (problem, cause, fix, how tested). Write it as if it will go upstream.
+3. Local-only things (our packaging, personal settings) live on the `daily` branch, never in fix branches.
+4. Label each fix branch in `docs/daily-driver/FIXES.md`: `upstreamable`, `needs-cleanup`, or `local-only`.
+5. Before sending: check that upstream is still alive (issues are disabled, so look for recent commits and open PRs). If it is dead, publish the fixes as a maintained fork and say so in the README.
+6. Send in small batches, lowest risk first (bug fixes, then small features, then the large extension work).
+
+## Parity checklist (macOS Orion)
+
+Fill this in during Phase 1. For each macOS feature: works / partial / missing on Linux. Missing items become fix branches.
