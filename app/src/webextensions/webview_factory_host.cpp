@@ -496,6 +496,22 @@ WebExtensionWebViewFactoryImpl::sync_spell_checking()
         if (!alive_strong || !*alive_strong || !m_context) return;
         orion::log_verbose("sync_spell_checking: enabled=%d ctx=%p", enabled, m_context.get());
         webkit_web_context_set_spell_checking_enabled(m_context.get(), enabled ? TRUE : FALSE);
+        if (enabled) {
+            // WebKitGTK checks nothing until languages are set, so use the
+            // user's locale languages (e.g. "en_US", "en"). Unknown entries
+            // are skipped by WebKit.
+            std::vector<std::string> names;
+            for (const gchar* const* name = g_get_language_names(); name && *name; ++name) {
+                std::string_view n(*name);
+                if (n.empty() || n == "C" || n == "POSIX") continue;
+                if (n.find_first_of(".@") != std::string_view::npos) continue;
+                names.emplace_back(n);
+            }
+            std::vector<const gchar*> langs;
+            for (const auto& n : names) langs.push_back(n.c_str());
+            langs.push_back(nullptr);
+            webkit_web_context_set_spell_checking_languages(m_context.get(), langs.data());
+        }
     };
 
     global_core_api->get_setting(profile, orion::settings::browsing::check_spelling_while_typing,
