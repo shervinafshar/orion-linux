@@ -52,6 +52,33 @@ ProfilesDb::get_history_entry_ids(GetHistoryEntryIdsQuery query, std::vector<His
 }
 
 static void
+load_history_entry_from_stmt(DbStmt& stmt, std::vector<HistoryEntryDto>* entries);
+
+Error
+ProfilesDb::update_history_entry_title(HistoryEntryId id, const std::string& title, HistoryEntriesChange* entries_change)
+{
+    if (id == HistoryEntryId(0)) {
+        RAISE(ErrorCode::argument, "id is not set");
+    }
+
+    DbStmt stmt;
+    VERIFY(m_db->query(R"(
+        UPDATE history_entries SET website = ?2 WHERE id = ?1 AND website IS NOT ?2;
+    )", { id.value, title }, &stmt));
+    while (stmt.next()) {}
+    VERIFY(stmt.error());
+
+    if (entries_change) {
+        std::vector<HistoryEntryDto> updated;
+        VERIFY(get_history_entries(std::vector<HistoryEntryId>{id}, &updated));
+        for (auto& entry : updated) {
+            entries_change->updated.emplace_back(std::move(entry));
+        }
+    }
+    SUCCEED();
+}
+
+static void
 load_history_entry_from_stmt(DbStmt& stmt, std::vector<HistoryEntryDto>* entries)
 {
     while (stmt.next()) {
