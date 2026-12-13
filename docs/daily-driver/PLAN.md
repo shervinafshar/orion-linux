@@ -25,6 +25,17 @@ Secondary goal: send clean, separable fixes upstream.
 
 Done when: the browser starts, loads sites, tests pass, and the baseline is written down.
 
+### Baseline (2026-12-13, agent host)
+
+- Host: Ubuntu 26.04.1, 6 cores, 15 GB RAM, no display.
+- Libraries: GTK 4.22.4, libadwaita 1.9.1, WebKitGTK 2.52.6.
+- Build: `linux-system-webkit-release` passes (288 steps, `-j2`, 0 warnings in log).
+  Binary: `build/linux-system-webkit-release/app/oriongtk`.
+- A `-j4` build was killed once with signal 9. Cause not confirmed. `-j2` peaked well under memory.
+- Tests: CTest has 1 target, `orion_common_tests`, with 3 cases (punycode, crypto, enum_reflect). All pass.
+- Gap: test coverage is tiny. The core library (db, profiles_db, webextensions) has no tests.
+- Not checked: running the app. This host has no display.
+
 ## Phase 1: dogfood triage
 
 Use it for 3 to 5 days. Log every break as: symptom, site, severity, repro.
