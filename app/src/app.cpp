@@ -1697,6 +1697,16 @@ struct PendingUris {
     int attempts;
 };
 
+static void
+orion_app_open_uris_in_window(MainWindow* win, const std::vector<std::string>& uris)
+{
+    for (const auto& uri : uris) {
+        orion::log_info("opening URI from command line: %s", uri.c_str());
+        g_action_group_activate_action(G_ACTION_GROUP(win), "open-uri-in-new-tab", g_variant_new_string(uri.c_str()));
+    }
+    gtk_window_present(GTK_WINDOW(win));
+}
+
 static bool
 orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
 {
@@ -1710,11 +1720,45 @@ orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
     OrionWebviewTabView* view = main_window_get_webview_tab_view(MAIN_WINDOW(active));
     if (!view || gtk_widget_get_root(GTK_WIDGET(view)) != GTK_ROOT(active)) return false;
 
-    for (const auto& uri : uris) {
-        orion::log_info("opening URI from command line: %s", uri.c_str());
-        g_action_group_activate_action(G_ACTION_GROUP(active), "open-uri-in-new-tab", g_variant_new_string(uri.c_str()));
-    }
-    gtk_window_present(active);
+    // Settings > General > "Open external links in": the last active profile
+    // (this window) or the default profile.
+    orion::ProfileId active_profile = main_window_get_current_profile_id(MAIN_WINDOW(active));
+    orion::gtk::WeakRefWrapper active_weak(active);
+    global_core_api->get_setting(active_profile, orion::settings::general::open_external_links_in,
+        [active_weak, active_profile, uris](orion::GetSettingReply<orion::settings::OpenExternalLinksIn> reply) {
+            VERIFY_LOG(reply.err);
+            auto open_in_active = [active_weak, uris]() {
+                auto strong = active_weak.lock();
+                if (strong) orion_app_open_uris_in_window(MAIN_WINDOW(strong.get()), uris);
+            };
+            if (reply.value != orion::settings::OpenExternalLinksIn::default_profile) {
+                open_in_active();
+                return;
+            }
+            global_core_api->get_default_profile_id([open_in_active, active_profile, uris](orion::GetDefaultProfileIdReply reply) {
+                VERIFY_LOG(reply.err);
+                if (reply.err || reply.profile_id == orion::ProfileId(0) || reply.profile_id == active_profile) {
+                    open_in_active();
+                    return;
+                }
+                // A normal window of the default profile, else a new one.
+                GtkApplication* app = GTK_APPLICATION(g_application_get_default());
+                for (GList* l = gtk_application_get_windows(app); l; l = l->next) {
+                    if (!MAIN_IS_WINDOW(l->data)) continue;
+                    MainWindow* win = MAIN_WINDOW(l->data);
+                    if (main_window_get_current_profile_id(win) == reply.profile_id
+                        && main_window_get_private_mode(win) == orion::PrivateMode::no) {
+                        orion_app_open_uris_in_window(win, uris);
+                        return;
+                    }
+                }
+                for (const auto& uri : uris) {
+                    orion::log_info("opening URI from command line in the default profile: %s", uri.c_str());
+                    orion::profile::open_new_window_with_uri(reply.profile_id, orion::profile::FocusMode::no,
+                        orion::PrivateMode::no, uri);
+                }
+            });
+        });
     return true;
 }
 
