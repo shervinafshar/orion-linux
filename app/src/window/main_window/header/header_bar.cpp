@@ -6,6 +6,7 @@
 #include <core/settings.h>
 #include <core/core_api.h>
 #include <core/webextensions/extension.h>
+#include <core/webextensions/repository.h>
 #include <core/toolbar_item_util.h>
 
 #include "header_bar.h"
@@ -1128,6 +1129,7 @@ extension_button_new(const WebExtension& extension)
         gtk_overlay_add_overlay(GTK_OVERLAY(overlay), badge);
         gtk_button_set_child(extension_button, overlay);
         g_object_set_data(G_OBJECT(extension_button), "orion-extension-badge", badge);
+        g_object_set_data(G_OBJECT(extension_button), "orion-extension-overlay", overlay);
     }
 
     gtk_box_append(box, GTK_WIDGET(extension_button));
@@ -1138,7 +1140,46 @@ extension_button_new(const WebExtension& extension)
     return orion::gtk::GObjectPtr((GObject*)g_object_ref(box));
 }
 
-// Shows each extension's badge for the window's current tab.
+// Puts texture (or the extension's default icon when null) under the badge.
+static void
+set_extension_icon(GtkWidget* overlay, GdkTexture* texture, const WebExtension& extension)
+{
+    UNIQUE_PTR(GdkTexture, g_object_unref) fallback(nullptr);
+    if (!texture) {
+        if (auto data = extension.default_icon_data()) {
+            UNIQUE_PTR(GBytes, g_bytes_unref) bytes(g_bytes_new(data->data, data->datalen));
+            fallback.reset(gdk_texture_new_from_bytes(bytes.get(), nullptr));
+        }
+        texture = fallback.get();
+    }
+    if (!texture) return;
+    GtkWidget* image = gtk_image_new_from_paintable(GDK_PAINTABLE(texture));
+    gtk_image_set_pixel_size(GTK_IMAGE(image), 24);
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), image);
+}
+
+// The texture for an action.setIcon icon, or null when it cannot be decoded.
+static GdkTexture*
+action_icon_texture(const WebExtension& extension, const WebExtensionsRuntime::ActionIcon& icon)
+{
+    if (icon.path) {
+        std::string path = *icon.path;
+        while (!path.empty() && path.front() == '/') path.erase(0, 1);
+        auto data = extension.resources().data_for_path(path);
+        if (!data) return nullptr;
+        UNIQUE_PTR(GBytes, g_bytes_unref) bytes(g_bytes_new(data->data, data->datalen));
+        return gdk_texture_new_from_bytes(bytes.get(), nullptr);
+    }
+    if (icon.width <= 0 || icon.height <= 0
+        || icon.rgba.size() != static_cast<size_t>(icon.width) * icon.height * 4) {
+        return nullptr;
+    }
+    UNIQUE_PTR(GBytes, g_bytes_unref) bytes(g_bytes_new(icon.rgba.data(), icon.rgba.size()));
+    return gdk_memory_texture_new(icon.width, icon.height, GDK_MEMORY_R8G8B8A8,
+        bytes.get(), static_cast<gsize>(icon.width) * 4);
+}
+
+// Shows each extension's icon and badge for the window's current tab.
 static void
 update_extension_badges(HeaderBar* self)
 {
@@ -1156,6 +1197,23 @@ update_extension_badges(HeaderBar* self)
         if (!button) continue;
         auto* badge = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(button), "orion-extension-badge"));
         if (!badge) continue;
+
+        if (auto* overlay = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(button), "orion-extension-overlay"))) {
+            // Only touch the image when setIcon was used, or to restore the
+            // default after a tab with its own icon.
+            const auto icon = runtime.action_icon(extension->extension_id(), tab);
+            const bool had_custom = g_object_get_data(G_OBJECT(button), "orion-extension-custom-icon") != nullptr;
+            if (icon) {
+                UNIQUE_PTR(GdkTexture, g_object_unref) texture(action_icon_texture(*extension, *icon));
+                if (texture) {
+                    set_extension_icon(overlay, texture.get(), *extension);
+                    g_object_set_data(G_OBJECT(button), "orion-extension-custom-icon", GINT_TO_POINTER(1));
+                }
+            } else if (had_custom) {
+                set_extension_icon(overlay, nullptr, *extension);
+                g_object_set_data(G_OBJECT(button), "orion-extension-custom-icon", nullptr);
+            }
+        }
 
         const auto state = runtime.action_badge(extension->extension_id(), tab);
         if (state.text.empty()) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -43,6 +44,19 @@ public:
     // The badge for tab_id (falls back to the extension-wide badge), or
     // the extension-wide badge when tab_id is empty.
     virtual ActionBadge action_badge(
+        const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const = 0;
+
+    // Toolbar icon set through action.setIcon: either a path inside the
+    // extension or RGBA pixels (width * height * 4 bytes, not premultiplied).
+    struct ActionIcon {
+        std::optional<std::string> path;
+        int width = 0;
+        int height = 0;
+        std::vector<uint8_t> rgba;
+    };
+    // The icon for tab_id (falls back to the extension-wide icon), or
+    // nullopt when the extension never called setIcon (use the default).
+    virtual std::optional<ActionIcon> action_icon(
         const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const = 0;
 
     virtual std::optional<WebExtensionList> get_extensions() = 0;
