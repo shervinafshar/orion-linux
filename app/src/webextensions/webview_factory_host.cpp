@@ -463,12 +463,49 @@ WebExtensionWebViewFactoryImpl::on_gresource_font_scheme_request(WebKitURIScheme
     }
 }
 
+// Directory with orion-web-process-extension.so: next to the binary (build
+// tree), in lib/ next to it (release tarball), or the install directory.
+static std::string
+web_process_extensions_directory()
+{
+    static const std::string dir = [] {
+        std::vector<std::string> candidates;
+        if(gchar* exe = g_file_read_link("/proc/self/exe", NULL)) {
+            gchar* exe_dir = g_path_get_dirname(exe);
+            candidates.push_back(std::string(exe_dir) + "/web-process-extensions");
+            candidates.push_back(std::string(exe_dir) + "/lib/web-process-extensions");
+            g_free(exe_dir);
+            g_free(exe);
+        }
+#ifdef ORION_WEB_PROCESS_EXTENSIONS_INSTALL_DIR
+        candidates.push_back(ORION_WEB_PROCESS_EXTENSIONS_INSTALL_DIR);
+#endif
+        for(const auto& candidate : candidates) {
+            std::string so = candidate + "/orion-web-process-extension.so";
+            if(g_file_test(so.c_str(), G_FILE_TEST_EXISTS)) return candidate;
+        }
+        return std::string();
+    }();
+    return dir;
+}
+
 WebKitWebContext*
 WebExtensionWebViewFactoryImpl::sync_web_context()
 {
     if(!m_context) {
         m_context.reset(webkit_web_context_new());
         register_schemes();
+
+        // Orion's web process extension (reports requests for webRequest).
+        g_signal_connect(m_context.get(), "initialize-web-process-extensions",
+            G_CALLBACK(+[](WebKitWebContext* context, gpointer) {
+                const std::string dir = web_process_extensions_directory();
+                if(dir.empty()) {
+                    orion::log_warning("web process extension not found; webRequest events are off");
+                    return;
+                }
+                webkit_web_context_set_web_process_extensions_directory(context, dir.c_str());
+            }), NULL);
 
         // TODO: Should these gresource-font scheme registrations be made by calling
         // WebExtensionWebViewFactoryImpl::register_scheme instead?

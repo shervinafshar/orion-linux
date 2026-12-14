@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <core/webextensions/request_event.h>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -916,6 +917,8 @@ public:
     std::optional<int64_t> web_view_active_tab_id() const;
     // Host to core: main-frame navigation progress, for webNavigation.
     void web_view_navigation(const WebExtensions::WebNavigationEvent& event) const;
+    // Host to core: a network request of this web view, for webRequest.
+    void web_view_request(const WebExtensions::WebRequestEvent& event) const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

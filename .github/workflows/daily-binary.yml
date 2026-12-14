@@ -60,6 +60,10 @@ jobs:
            "$B/app/src/core_module/sync/liborion_sync.so" \
            "$B/app/src/core_module/sync/net/liborion_net.so" \
            "$B/app/src/core_module/common/liborion_common.so" "$OUT/lib/"
+        # WebKit web process extension (webRequest); found by the browser in
+        # lib/web-process-extensions/ next to the binary.
+        mkdir -p "$OUT/lib/web-process-extensions"
+        cp "$B/app/web-process-extensions/orion-web-process-extension.so" "$OUT/lib/web-process-extensions/"
         patchelf --set-rpath '$ORIGIN/lib' "$OUT/oriongtk"
         for f in "$OUT"/lib/*.so; do patchelf --set-rpath '$ORIGIN' "$f"; done
         git rev-parse --short HEAD > "$OUT/COMMIT"

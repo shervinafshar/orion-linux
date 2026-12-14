@@ -50,6 +50,10 @@ public:
         m_navigation_handlers[1] = g_signal_connect(webview, "load-failed", G_CALLBACK(on_load_failed), this);
         m_navigation_handlers[2] = g_signal_connect(webview, "notify::uri", G_CALLBACK(on_uri_changed), this);
         m_navigation_handlers[3] = g_signal_connect(webview, "decide-policy", G_CALLBACK(on_decide_policy), this);
+        // webRequest: requests reported by Orion's web process extension,
+        // and the main document's completion.
+        m_request_handlers[0] = g_signal_connect(webview, "user-message-received", G_CALLBACK(on_user_message_received), this);
+        m_request_handlers[1] = g_signal_connect(webview, "load-changed", G_CALLBACK(on_request_load_changed), this);
     }
 
     std::weak_ptr<bridge::WebViewBridge> bridge() const
@@ -59,6 +63,11 @@ public:
 
     ~GtkWebViewHost() override
     {
+        for(const gulong handler : m_request_handlers) {
+            if(handler && g_signal_handler_is_connected(m_web_view, handler)) {
+                g_signal_handler_disconnect(m_web_view, handler);
+            }
+        }
         for(const gulong handler : m_navigation_handlers) {
             // The host is freed with the web view's data, after dispose has
             // already dropped its handlers.
@@ -423,9 +432,60 @@ private:
             .url = uri, .error = {}, .transition_type = "link", .forward_back = false});
     }
 
+    static gboolean
+    on_user_message_received(WebKitWebView* view, WebKitUserMessage* message, GtkWebViewHost* self)
+    {
+        if(g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-send-request") != 0) return FALSE;
+        GVariant* params = webkit_user_message_get_parameters(message);
+        if(!params || !g_variant_is_of_type(params, G_VARIANT_TYPE("(sssba{ss})"))) return TRUE;
+        auto bridge = self->m_bridge.lock();
+        if(!bridge) return TRUE;
+
+        const char* url = NULL;
+        const char* method = NULL;
+        const char* type = NULL;
+        gboolean main_frame = FALSE;
+        GVariantIter* headers = NULL;
+        g_variant_get(params, "(&s&s&sba{ss})", &url, &method, &type, &main_frame, &headers);
+        WebExtensions::WebRequestEvent event;
+        event.type = WebExtensions::WebRequestEventType::before_request;
+        event.url = url;
+        event.method = method;
+        event.resource_type = type;
+        event.main_frame = main_frame;
+        const char* name = NULL;
+        const char* value = NULL;
+        while(g_variant_iter_next(headers, "{&s&s}", &name, &value)) {
+            event.request_headers.emplace_back(name, value);
+        }
+        g_variant_iter_free(headers);
+        bridge->web_view_request(event);
+        return TRUE;
+    }
+
+    static void
+    on_request_load_changed(WebKitWebView* view, WebKitLoadEvent load_event, GtkWebViewHost* self)
+    {
+        if(load_event != WEBKIT_LOAD_FINISHED) return;
+        auto bridge = self->m_bridge.lock();
+        if(!bridge) return;
+        WebKitWebResource* resource = webkit_web_view_get_main_resource(view);
+        WebKitURIResponse* response = resource ? webkit_web_resource_get_response(resource) : NULL;
+        const char* uri = webkit_web_view_get_uri(view);
+        if(!uri) return;
+        WebExtensions::WebRequestEvent event;
+        event.type = WebExtensions::WebRequestEventType::completed;
+        event.url = uri;
+        event.main_frame = true;
+        event.resource_type = "main_frame";
+        event.status_code = response ? (int)webkit_uri_response_get_status_code(response) : 0;
+        bridge->web_view_request(event);
+    }
+
     bridge::HostAttachment m_attachment;
     std::weak_ptr<bridge::WebViewBridge> m_bridge;
     OpaqueWebView* m_web_view;
+    gulong m_request_handlers[2] = {0, 0};
     std::vector<std::pair<WebKitUserContentManager*, gulong>> m_signal_handlers;
     gulong m_navigation_handlers[4] = {0, 0, 0, 0};
     bool m_loading = false;
