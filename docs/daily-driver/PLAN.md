@@ -103,3 +103,5 @@ Each is large or depends on closed pieces. Take only if dogfooding demands it.
 ## Parity checklist (macOS Orion)
 
 Fill this in during Phase 1. For each macOS feature: works / partial / missing on Linux. Missing items become fix branches.
+
+First pass (source check, 2026-12-14): see [PARITY.md](PARITY.md). Order of work from it: address-bar Quick Searches, install from the Chrome Web Store, import from other browsers, Copy Clean Link, Picture-in-Picture. Sync and containers are large and come later.
