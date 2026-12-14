@@ -83,6 +83,9 @@ Each is large or depends on closed pieces. Take only if dogfooding demands it.
 2. Goal: feature parity with Orion on macOS. Phase 4 items (DRM, PiP, screenshots, translation, sync, auto-update) move up to the parity checklist. Phase 1 dogfooding also compares each feature against the Mac app.
 3. Build tools are installed on this host (needs a user-run `sudo` script; the agent sandbox blocks sudo).
 4. No upstream PRs now. Possibly later.
+5. Downloads: ask where to save each time, with a "Don't ask again" checkbox that makes saving straight to Downloads the default (2026-12-14).
+6. Per-site download prompt: off (Shervin had no preference; it was not explained in plain words).
+7. Sync: deferred.
 
 ## Portability rules (so fixes stay upstreamable)
 
