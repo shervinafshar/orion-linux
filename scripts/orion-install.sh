@@ -10,8 +10,11 @@ fi
 
 echo
 
-flatpak -y --noninteractive --user uninstall --delete-data com.kagi.Orion
+# --reinstall replaces the app but keeps its data (profile, bookmarks, passwords). To start from a clean
+# profile, run this first, on purpose: flatpak --user uninstall --delete-data com.doublone.Orion
+if ! flatpak -y --noninteractive --user install --reinstall "$LOCATION"; then
+  echo "Install failed, not starting Orion" >&2
+  exit 1
+fi
 echo
-flatpak -y --noninteractive --user install $LOCATION
-echo
-flatpak --user run com.kagi.Orion
+flatpak --user run com.doublone.Orion

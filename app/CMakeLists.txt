@@ -45,6 +45,9 @@ add_executable(${APPLICATION_COMMAND}
   src/util/click_util.cpp
   src/util/text_util.cpp
   src/util/favicon_util.cpp
+  src/util/design_util.cpp
+  src/util/command_bar_search.cpp
+  src/util/favorites_util.cpp
   src/util/ref_util.cpp
   src/util/image_util.cpp
   src/util/html_description_util.cpp
@@ -139,6 +142,7 @@ add_executable(${APPLICATION_COMMAND}
   src/window/columnview/window_list_synced_devices_listview.cpp
   src/window/columnview/extensions_listview.cpp
   src/window/main_window/main_window.cpp
+  src/window/main_window/command_bar.cpp
   src/window/main_window/orion_window_iface.cpp
   src/window/main_window/header/header_bar.cpp
   src/window/main_window/header/bookmarks_bar.cpp
@@ -150,6 +154,7 @@ add_executable(${APPLICATION_COMMAND}
   src/window/main_window/sidebar/sidebar_reading_list_list_view.cpp
   src/window/main_window/sidebar/reading_list_toggle_group.cpp
   src/window/main_window/sidebar/sidebar.cpp
+  src/window/main_window/sidebar/sidebar_layout_sections.cpp
   src/window/main_window/sidebar/sidebar_bookmarks_columnview.cpp
   src/window/main_window/sidebar/sidebar_current_window_tabs_view.cpp
   src/window/main_window/sidebar/sidebar_windows_list_view.cpp
@@ -371,6 +376,7 @@ find_program(GLIB_COMPILE_RESOURCES NAMES glib-compile-resources REQUIRED)
 set(BLUEPRINT_FILES
     src/window/search_recommendations.blp
 	src/window/main_window/main_window.blp
+    src/window/main_window/command_bar.blp
     src/window/main_window/header/header_bar.blp
     src/window/main_window/header/bookmarks_bar.blp
     src/window/main_window/header/erase_elements_bar.blp
@@ -617,6 +623,12 @@ add_dependencies(${APPLICATION_COMMAND} dummy-gresource-c-ui)
 add_dependencies(${APPLICATION_COMMAND} webextensions)
 
 install(TARGETS ${APPLICATION_COMMAND})
+
+# Third-party notices for assets compiled into the binary (MIT: the notice must ship with it)
+install(
+    FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/icons/scalable/actions/Phosphor-LICENSE.txt
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${APPLICATION_ID}
+)
 
 configure_file(cmake/app.gdbserver.sh.in app.gdbserver.sh)
 

@@ -1,12 +1,561 @@
 #include "favicon_util.h"
 #include "custom_uri_util.h"
 #include "coro_util.h"
+#include "design_util.h"
+#include "ref_util.h"
 
 #include "window/main_window/main_window.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <libsoup/soup.h>
+
 #include <common/src/defer.h>
+#include <core/core_api.h>
 
 namespace orion::gtk {
+
+namespace {
+
+std::unordered_map<std::string, GObjectPtr>&
+favicon_memory_cache()
+{
+    static std::unordered_map<std::string, GObjectPtr> cache;
+    return cache;
+}
+
+std::unordered_map<std::string, std::vector<std::function<void(GIcon*)>>>&
+inflight_favicon_callbacks()
+{
+    static std::unordered_map<std::string, std::vector<std::function<void(GIcon*)>>> inflight;
+    return inflight;
+}
+
+SoupSession*
+shared_favicon_soup_session()
+{
+    static SoupSession* session = nullptr;
+    if (!session) {
+        session = soup_session_new();
+        soup_session_set_timeout(session, 6);
+        soup_session_set_user_agent(session, "Mozilla/5.0 (X11; Linux) Orion/0.6");
+    }
+    return session;
+}
+
+// Larger images are refused before decoding: a small compressed file can declare a huge canvas
+constexpr int k_max_icon_side = 1024;
+
+// Reads the image size from its header only. False when the image is too large; true when it is
+// small enough or no loader knows the format (GTK's own decoders then get their chance).
+bool
+favicon_dimensions_ok(const uint8_t* data, size_t size)
+{
+    struct Dimensions { int width = -1; int height = -1; } dims;
+    GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+    defer([loader]{
+        gdk_pixbuf_loader_close(loader, nullptr);
+        g_object_unref(loader);
+    });
+    g_signal_connect(loader, "size-prepared", G_CALLBACK(+[](GdkPixbufLoader* l, int w, int h, gpointer user_data) {
+        auto* d = static_cast<Dimensions*>(user_data);
+        d->width = w;
+        d->height = h;
+        gdk_pixbuf_loader_set_size(l, 0, 0); // stop: no pixel buffer gets allocated
+    }), &dims);
+
+    constexpr size_t chunk = 4096;
+    for (size_t offset = 0; offset < size && dims.width < 0; offset += chunk) {
+        if (!gdk_pixbuf_loader_write(loader, data + offset, std::min(chunk, size - offset), nullptr)) break;
+    }
+    return dims.width < 0 || (dims.width <= k_max_icon_side && dims.height <= k_max_icon_side);
+}
+
+GdkTexture*
+decode_favicon_bytes(const uint8_t* data, size_t size)
+{
+    if (!data || size == 0) return nullptr;
+    if (!favicon_dimensions_ok(data, size)) return nullptr;
+
+    GBytes* bytes = g_bytes_new(data, size);
+    defer([bytes]{ g_bytes_unref(bytes); });
+
+    // Fast path: PNG, JPEG, WebP, TIFF
+    if (GdkTexture* tex = gdk_texture_new_from_bytes(bytes, nullptr)) {
+        return tex;
+    }
+
+    // Fallback for .ico, .svg, .gif via GdkPixbuf -> GdkMemoryTexture (no deprecated GDK APIs)
+    GInputStream* stream = g_memory_input_stream_new_from_bytes(bytes);
+    defer([stream]{ g_object_unref(stream); });
+
+    GdkPixbuf* pixbuf = gdk_pixbuf_new_from_stream_at_scale(stream, 64, 64, TRUE, nullptr, nullptr);
+    if (!pixbuf) return nullptr;
+    defer([pixbuf]{ g_object_unref(pixbuf); });
+
+    int width = gdk_pixbuf_get_width(pixbuf);
+    int height = gdk_pixbuf_get_height(pixbuf);
+    int rowstride = gdk_pixbuf_get_rowstride(pixbuf);
+    bool has_alpha = gdk_pixbuf_get_has_alpha(pixbuf);
+    gsize byte_len = gdk_pixbuf_get_byte_length(pixbuf);
+    const guint8* pixels = gdk_pixbuf_read_pixels(pixbuf);
+    if (width <= 0 || height <= 0 || !pixels || byte_len == 0) return nullptr;
+
+    GBytes* pixel_bytes = g_bytes_new(pixels, byte_len);
+    defer([pixel_bytes]{ g_bytes_unref(pixel_bytes); });
+
+    GdkMemoryFormat fmt = has_alpha ? GDK_MEMORY_R8G8B8A8 : GDK_MEMORY_R8G8B8;
+    return gdk_memory_texture_new(width, height, fmt, pixel_bytes, static_cast<gsize>(rowstride));
+}
+
+std::string
+ascii_lower(std::string s)
+{
+    for (char& ch : s) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return s;
+}
+
+std::string
+extract_attr(const std::string& tag, const std::string& lower_tag, const char* attr_name)
+{
+    size_t pos = 0;
+    size_t name_len = std::strlen(attr_name);
+    while ((pos = lower_tag.find(attr_name, pos)) != std::string::npos) {
+        bool left_ok = (pos == 0) || std::isspace(static_cast<unsigned char>(lower_tag[pos - 1])) ||
+            lower_tag[pos - 1] == '"' || lower_tag[pos - 1] == '\'';
+        size_t i = pos + name_len;
+        while (i < lower_tag.size() && std::isspace(static_cast<unsigned char>(lower_tag[i]))) i++;
+        if (left_ok && i < lower_tag.size() && lower_tag[i] == '=') {
+            i++;
+            while (i < lower_tag.size() && std::isspace(static_cast<unsigned char>(lower_tag[i]))) i++;
+            if (i >= tag.size()) return "";
+            char quote = tag[i];
+            if (quote == '"' || quote == '\'') {
+                size_t end = tag.find(quote, i + 1);
+                if (end != std::string::npos) {
+                    return tag.substr(i + 1, end - (i + 1));
+                }
+                return "";
+            }
+            size_t end = i;
+            while (end < tag.size() && !std::isspace(static_cast<unsigned char>(tag[end])) && tag[end] != '>') {
+                end++;
+            }
+            return tag.substr(i, end - i);
+        }
+        pos += name_len;
+    }
+    return "";
+}
+
+std::string
+resolve_relative_url(GUri* base_uri, const std::string& fallback_base, const std::string& href)
+{
+    if (href.empty()) return "";
+    if (g_ascii_strncasecmp(href.c_str(), "http://", 7) == 0 ||
+        g_ascii_strncasecmp(href.c_str(), "https://", 8) == 0 ||
+        g_ascii_strncasecmp(href.c_str(), "data:", 5) == 0) {
+        return href;
+    }
+    GUri* owned_base = nullptr;
+    if (!base_uri) {
+        owned_base = g_uri_parse(fallback_base.c_str(), G_URI_FLAGS_NONE, nullptr);
+        base_uri = owned_base;
+    }
+    defer([owned_base]{ if (owned_base) g_uri_unref(owned_base); });
+    if (!base_uri) return "";
+
+    GUri* resolved = g_uri_parse_relative(base_uri, href.c_str(), G_URI_FLAGS_NONE, nullptr);
+    if (!resolved) return "";
+    defer([resolved]{ g_uri_unref(resolved); });
+
+    char* str = g_uri_to_string(resolved);
+    std::string out = str ? str : "";
+    g_free(str);
+    return out;
+}
+
+// Extracts icon URLs from HTML <head>, ordered best-first
+std::vector<std::string>
+extract_html_icon_urls(const char* html_data, size_t html_len, GUri* base_uri, const std::string& fallback_base)
+{
+    size_t scan_len = std::min<size_t>(html_len, 131072);
+    std::string html(html_data, scan_len);
+    std::string lower = ascii_lower(html);
+
+    size_t head_end = lower.find("</head>");
+    if (head_end != std::string::npos) {
+        scan_len = head_end;
+    }
+
+    struct ScoredUrl {
+        int priority;
+        std::string url;
+    };
+    std::vector<ScoredUrl> found;
+
+    size_t pos = 0;
+    while (pos < scan_len && (pos = lower.find("<link", pos)) != std::string::npos) {
+        if (pos + 5 < lower.size() && !std::isspace(static_cast<unsigned char>(lower[pos + 5])) && lower[pos + 5] != '/') {
+            pos += 5;
+            continue;
+        }
+        size_t close = lower.find('>', pos + 5);
+        if (close == std::string::npos || close > scan_len + 1024) break;
+
+        std::string tag = html.substr(pos, close - pos + 1);
+        std::string lower_tag = lower.substr(pos, close - pos + 1);
+        pos = close + 1;
+
+        std::string rel = ascii_lower(extract_attr(tag, lower_tag, "rel"));
+        if (rel.find("icon") == std::string::npos) continue;
+        // Skip Safari monochrome mask-icon unless nothing else exists
+        int priority = 2;
+        if (rel.find("mask-icon") != std::string::npos) {
+            priority = 0;
+        } else if (rel == "icon" || rel == "shortcut icon") {
+            priority = 3;
+        } else if (rel.find("apple-touch-icon") != std::string::npos) {
+            priority = 2;
+        }
+
+        std::string href = extract_attr(tag, lower_tag, "href");
+        std::string resolved = resolve_relative_url(base_uri, fallback_base, href);
+        if (!resolved.empty()) {
+            found.push_back({priority, std::move(resolved)});
+        }
+    }
+
+    std::stable_sort(found.begin(), found.end(),
+        [](const ScoredUrl& a, const ScoredUrl& b) { return a.priority > b.priority; });
+
+    std::vector<std::string> urls;
+    for (auto& item : found) {
+        if (std::find(urls.begin(), urls.end(), item.url) == urls.end()) {
+            urls.push_back(std::move(item.url));
+        }
+    }
+    return urls;
+}
+
+GdkTexture*
+decode_data_uri_favicon(const std::string& data_uri)
+{
+    size_t comma = data_uri.find(',');
+    if (comma == std::string::npos) return nullptr;
+    std::string header = ascii_lower(data_uri.substr(0, comma));
+    std::string payload = data_uri.substr(comma + 1);
+    if (header.find(";base64") != std::string::npos) {
+        gsize out_len = 0;
+        guchar* decoded = g_base64_decode(payload.c_str(), &out_len);
+        if (!decoded) return nullptr;
+        defer([decoded]{ g_free(decoded); });
+        return decode_favicon_bytes(decoded, out_len);
+    }
+    char* unescaped = g_uri_unescape_string(payload.c_str(), nullptr);
+    if (!unescaped) return nullptr;
+    defer([unescaped]{ g_free(unescaped); });
+    return decode_favicon_bytes(reinterpret_cast<const uint8_t*>(unescaped), std::strlen(unescaped));
+}
+
+// One cache entry per site (host); pages without a host are keyed by their URL
+std::string
+favicon_cache_key(const std::string& url)
+{
+    std::string host = orion::design::host_of(url);
+    return !host.empty() ? host : url;
+}
+
+// Bumped by forget_favicon_for_url. A lookup belongs to the generation it started in, and is keyed
+// "<cache key>\n<generation>": one started before a forget still answers its own callers, but it no
+// longer fills the cache nor serves callers that come after the forget.
+std::unordered_map<std::string, uint64_t>&
+favicon_generations()
+{
+    static std::unordered_map<std::string, uint64_t> generations;
+    return generations;
+}
+
+std::string
+favicon_lookup_key(const std::string& cache_key)
+{
+    return cache_key + '\n' + std::to_string(favicon_generations()[cache_key]);
+}
+
+void
+finish_inflight(const std::string& lookup_key, GdkTexture* texture)
+{
+    std::string cache_key = lookup_key.substr(0, lookup_key.rfind('\n'));
+    if (texture && favicon_lookup_key(cache_key) == lookup_key) {
+        favicon_memory_cache()[cache_key] = GObjectPtr(G_OBJECT(g_object_ref(texture)));
+    }
+    auto it = inflight_favicon_callbacks().find(lookup_key);
+    if (it == inflight_favicon_callbacks().end()) return;
+    auto callbacks = std::move(it->second);
+    inflight_favicon_callbacks().erase(it);
+    for (auto& cb : callbacks) {
+        if (cb) cb(texture ? G_ICON(texture) : nullptr);
+    }
+}
+
+// Only the site's favicon is stored, under its root: full page addresses stay out of the favicon table
+void
+persist_favicon_bytes(const std::string& site_root, const std::string& icon_url, const uint8_t* data, size_t len)
+{
+    if (!global_core_api || site_root.empty() || !data || len == 0) return;
+    orion::SetFaviconQuery query;
+    query.page_url = site_root;
+    query.icon_url = icon_url;
+    query.data = std::vector<uint8_t>(data, data + len);
+    global_core_api->set_favicon(std::move(query), [](orion::Error){});
+}
+
+//------------------------------------------------------------------------------
+// Size- and time-limited GET: the body is read in chunks and the read stops at max_bytes or at the
+// deadline, so a huge, endless or trickling response never holds the lookup. (Each send or read also
+// times out after the session's 6 s of silence.)
+//------------------------------------------------------------------------------
+
+// status (0 when no response), body (up to max_bytes, may be null), final URI after redirects, and
+// whether the body was cut at max_bytes
+using BoundedFetchCb = std::function<void(guint status, GBytes* body, GUri* final_uri, bool truncated)>;
+
+struct BoundedFetch {
+    SoupMessage* msg = nullptr;
+    GInputStream* stream = nullptr;
+    GByteArray* data = g_byte_array_new();
+    gsize max_bytes = 0;
+    gint64 deadline = 0; // monotonic time
+    BoundedFetchCb cb;
+
+    ~BoundedFetch()
+    {
+        if (stream) {
+            // Closing before the end drops the connection instead of downloading the rest
+            g_input_stream_close_async(stream, G_PRIORITY_DEFAULT_IDLE, nullptr, nullptr, nullptr);
+            g_object_unref(stream);
+        }
+        if (msg) g_object_unref(msg);
+        if (data) g_byte_array_unref(data);
+    }
+};
+
+void
+bounded_fetch_finish(std::unique_ptr<BoundedFetch> f, bool truncated)
+{
+    guint status = f->msg ? soup_message_get_status(f->msg) : 0;
+    GBytes* body = g_byte_array_free_to_bytes(f->data);
+    f->data = nullptr;
+    defer([body]{ g_bytes_unref(body); });
+    f->cb(status, body, f->msg ? soup_message_get_uri(f->msg) : nullptr, truncated);
+}
+
+void
+bounded_fetch_read(std::unique_ptr<BoundedFetch> f)
+{
+    // Ask for one byte past the limit, to tell "exactly max_bytes" from "too long"
+    gsize chunk = std::min<gsize>(f->max_bytes + 1 - f->data->len, 16 * 1024);
+    BoundedFetch* raw = f.release();
+    g_input_stream_read_bytes_async(raw->stream, chunk, G_PRIORITY_DEFAULT_IDLE, nullptr,
+        [](GObject* source, GAsyncResult* res, gpointer user_data) {
+            std::unique_ptr<BoundedFetch> f(static_cast<BoundedFetch*>(user_data));
+            GBytes* bytes = g_input_stream_read_bytes_finish(G_INPUT_STREAM(source), res, nullptr);
+            gsize n = 0;
+            if (bytes) {
+                const auto* chunk_data = static_cast<const guint8*>(g_bytes_get_data(bytes, &n));
+                if (n > 0) g_byte_array_append(f->data, chunk_data, static_cast<guint>(n));
+                g_bytes_unref(bytes);
+            }
+            if (n == 0) { // end of body, or a read error
+                bounded_fetch_finish(std::move(f), false);
+            } else if (f->data->len > f->max_bytes) {
+                g_byte_array_set_size(f->data, static_cast<guint>(f->max_bytes));
+                bounded_fetch_finish(std::move(f), true);
+            } else if (g_get_monotonic_time() > f->deadline) {
+                bounded_fetch_finish(std::move(f), true); // out of time: the body is incomplete
+            } else {
+                bounded_fetch_read(std::move(f));
+            }
+        }, raw);
+}
+
+void
+bounded_fetch(const std::string& url, gsize max_bytes, gint64 deadline, BoundedFetchCb cb)
+{
+    SoupMessage* msg = soup_message_new("GET", url.c_str());
+    if (!msg) {
+        cb(0, nullptr, nullptr, false);
+        return;
+    }
+    auto* f = new BoundedFetch();
+    f->msg = msg;
+    f->max_bytes = max_bytes;
+    f->deadline = deadline;
+    f->cb = std::move(cb);
+    soup_session_send_async(shared_favicon_soup_session(), msg, G_PRIORITY_DEFAULT_IDLE, nullptr,
+        [](GObject* source, GAsyncResult* res, gpointer user_data) {
+            std::unique_ptr<BoundedFetch> f(static_cast<BoundedFetch*>(user_data));
+            f->stream = soup_session_send_finish(SOUP_SESSION(source), res, nullptr);
+            guint status = soup_message_get_status(f->msg);
+            if (!f->stream || status < 200 || status >= 400) {
+                bounded_fetch_finish(std::move(f), false);
+                return;
+            }
+            bounded_fetch_read(std::move(f));
+        }, f);
+}
+
+//------------------------------------------------------------------------------
+// HTTP lookup: the site root's <link rel="icon"> candidates, then /favicon.ico and
+// /apple-touch-icon.png, tried in order within one time budget.
+//------------------------------------------------------------------------------
+
+constexpr gsize k_max_html_bytes = 128 * 1024;
+constexpr gsize k_max_icon_bytes = 512 * 1024;
+constexpr size_t k_max_html_icon_candidates = 4; // the two conventional paths always get a turn too
+constexpr gint64 k_lookup_budget_us = 15 * G_USEC_PER_SEC;
+
+struct CandidateFetchState {
+    std::string cache_key;
+    std::string site_root;
+    std::vector<std::string> icon_urls;
+    size_t index = 0;
+    gint64 deadline = 0;
+};
+
+void
+fetch_next_icon_candidate(std::shared_ptr<CandidateFetchState> st)
+{
+    while (st->index < st->icon_urls.size()) {
+        if (g_get_monotonic_time() > st->deadline) break;
+
+        const std::string& icon_url = st->icon_urls[st->index];
+        if (g_ascii_strncasecmp(icon_url.c_str(), "data:", 5) == 0) {
+            if (GdkTexture* tex = decode_data_uri_favicon(icon_url)) {
+                defer([tex]{ g_object_unref(tex); });
+                finish_inflight(st->cache_key, tex);
+                return;
+            }
+            st->index++;
+            continue;
+        }
+
+        bounded_fetch(icon_url, k_max_icon_bytes, st->deadline, [st](guint status, GBytes* body, GUri*, bool truncated) {
+            if (body && !truncated && status >= 200 && status < 400) {
+                gsize len = 0;
+                const auto* raw = static_cast<const uint8_t*>(g_bytes_get_data(body, &len));
+                if (GdkTexture* tex = decode_favicon_bytes(raw, len)) {
+                    defer([tex]{ g_object_unref(tex); });
+                    persist_favicon_bytes(st->site_root, st->icon_urls[st->index], raw, len);
+                    finish_inflight(st->cache_key, tex);
+                    return;
+                }
+            }
+            st->index++;
+            fetch_next_icon_candidate(st);
+        });
+        return;
+    }
+
+    finish_inflight(st->cache_key, nullptr);
+}
+
+void
+add_icon_candidate(CandidateFetchState* st, std::string url)
+{
+    if (std::find(st->icon_urls.begin(), st->icon_urls.end(), url) == st->icon_urls.end()) {
+        st->icon_urls.push_back(std::move(url));
+    }
+}
+
+void
+fetch_favicon_over_http(const std::string& cache_key, const std::string& site_root)
+{
+    // Only ever request the site's home page, never the page itself: history and bookmark rows can
+    // hold one-time links (sign-in, password reset, unsubscribe) that a background GET would use up,
+    // and full addresses would tell sites which pages are open here.
+    if (site_root.empty()) {
+        finish_inflight(cache_key, nullptr);
+        return;
+    }
+
+    auto st = std::make_shared<CandidateFetchState>();
+    st->cache_key = cache_key;
+    st->site_root = site_root;
+    st->deadline = g_get_monotonic_time() + k_lookup_budget_us;
+
+    bounded_fetch(site_root, k_max_html_bytes, st->deadline, [st](guint status, GBytes* body, GUri* final_uri, bool) {
+        if (body && status >= 200 && status < 400) {
+            gsize len = 0;
+            const char* data = static_cast<const char*>(g_bytes_get_data(body, &len));
+            std::vector<std::string> found = extract_html_icon_urls(data, len, final_uri, st->site_root);
+            if (found.size() > k_max_html_icon_candidates) found.resize(k_max_html_icon_candidates);
+            for (std::string& url : found) add_icon_candidate(st.get(), std::move(url));
+        }
+        add_icon_candidate(st.get(), st->site_root + "favicon.ico");
+        add_icon_candidate(st.get(), st->site_root + "apple-touch-icon.png");
+        fetch_next_icon_candidate(st);
+    });
+}
+
+void
+check_core_db_then_http(const std::string& cache_key, const std::string& page_url, const std::string& site_root)
+{
+    if (!global_core_api) {
+        if (orion::design::is_web_url(page_url)) {
+            fetch_favicon_over_http(cache_key, site_root);
+        } else {
+            finish_inflight(cache_key, nullptr);
+        }
+        return;
+    }
+
+    global_core_api->get_favicon(page_url,
+        [cache_key, page_url, site_root](orion::GetFaviconReply reply) {
+            if (!reply.err && reply.found && !reply.data.empty()) {
+                if (GdkTexture* tex = decode_favicon_bytes(reply.data.data(), reply.data.size())) {
+                    defer([tex]{ g_object_unref(tex); });
+                    finish_inflight(cache_key, tex);
+                    return;
+                }
+            }
+
+            if (!site_root.empty() && site_root != page_url) {
+                global_core_api->get_favicon(site_root,
+                    [cache_key, page_url, site_root](orion::GetFaviconReply root_reply) {
+                        if (!root_reply.err && root_reply.found && !root_reply.data.empty()) {
+                            if (GdkTexture* tex = decode_favicon_bytes(root_reply.data.data(), root_reply.data.size())) {
+                                defer([tex]{ g_object_unref(tex); });
+                                finish_inflight(cache_key, tex);
+                                return;
+                            }
+                        }
+                        if (orion::design::is_web_url(page_url)) {
+                            fetch_favicon_over_http(cache_key, site_root);
+                        } else {
+                            finish_inflight(cache_key, nullptr);
+                        }
+                    });
+                return;
+            }
+
+            if (orion::design::is_web_url(page_url)) {
+                fetch_favicon_over_http(cache_key, site_root);
+            } else {
+                finish_inflight(cache_key, nullptr);
+            }
+        });
+}
+
+} // namespace
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
 
@@ -21,6 +570,7 @@ icon_callback(GObject* source, GAsyncResult* result, gpointer user_data)
     if(!err)
     {
         gtk_image_set_from_gicon(image, G_ICON(icon));
+        g_object_unref(icon);
     }
     else
     {
@@ -45,7 +595,7 @@ load_gtk_image_favicon_from_uri(OrionWindow* win, GtkImage* image, const gchar* 
     else if(strlen(uri))
     {
         WebExtensionWebViewFactory& factory = orion_window_get_webview_factory(win);
-        WebKitNetworkSession* session = (WebKitNetworkSession*)factory.network_session();
+        WebKitNetworkSession* session = reinterpret_cast<WebKitNetworkSession*>(factory.network_session());
         WebKitFaviconDatabase* db = webkit_website_data_manager_get_favicon_database(webkit_network_session_get_website_data_manager(session));
         g_object_ref(image);
         
@@ -74,7 +624,7 @@ get_icon_for_uri(OrionWindow* win, const orion::Uri& uri)
     {
         WebExtensionWebViewFactory& factory = orion_window_get_webview_factory(win);
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-        WebKitNetworkSession* session = (WebKitNetworkSession*)factory.network_session();
+        WebKitNetworkSession* session = reinterpret_cast<WebKitNetworkSession*>(factory.network_session());
         WebKitFaviconDatabase* db = webkit_website_data_manager_get_favicon_database(webkit_network_session_get_website_data_manager(session));
 
         GlibResult res = co_await orion::gtk::await<webkit_favicon_database_get_favicon, webkit_favicon_database_get_favicon_finish>(
@@ -97,5 +647,104 @@ get_icon_for_uri(OrionWindow* win, const orion::Uri& uri)
     }
 }
 
+void
+forget_favicon_for_url(const std::string& url)
+{
+    std::string cache_key = favicon_cache_key(url);
+    favicon_memory_cache().erase(cache_key);
+    favicon_generations()[cache_key]++;
+}
+
+void
+load_favicon_for_url(OrionWindow* win, const std::string& url, std::function<void(GIcon*)> cb)
+{
+    if (url.empty()) {
+        if (cb) cb(nullptr);
+        return;
+    }
+
+    orion::Uri parsed = orion::Uri::parse_strict(url.c_str());
+    if (parsed.known_scheme() == orion::Uri::Scheme::orion) {
+        GIcon* icon = custom_uri_get_corresponding_icon(parsed.uri());
+        if (cb) cb(icon);
+        if (icon) g_object_unref(icon);
+        return;
+    }
+
+    std::string site_root = orion::design::site_root_of(url);
+    std::string cache_key = favicon_cache_key(url);
+
+    auto mem_it = favicon_memory_cache().find(cache_key);
+    if (mem_it != favicon_memory_cache().end() && mem_it->second) {
+        if (cb) cb(G_ICON(mem_it->second.get()));
+        return;
+    }
+
+    // Same-generation callers share one lookup
+    std::string lookup_key = favicon_lookup_key(cache_key);
+    auto& inflight = inflight_favicon_callbacks();
+    auto inf_it = inflight.find(lookup_key);
+    if (inf_it != inflight.end()) {
+        inf_it->second.push_back(std::move(cb));
+        return;
+    }
+    inflight[lookup_key].push_back(std::move(cb));
+
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    if (win) {
+        WebExtensionWebViewFactory& factory = orion_window_get_webview_factory(win);
+        WebKitNetworkSession* session = reinterpret_cast<WebKitNetworkSession*>(factory.network_session());
+        WebKitFaviconDatabase* db = session
+            ? webkit_website_data_manager_get_favicon_database(
+                webkit_network_session_get_website_data_manager(session))
+            : nullptr;
+        if (db) {
+            struct WkCheckCtx {
+                std::string lookup_key;
+                std::string page_url;
+                std::string site_root;
+            };
+            auto* ctx = new WkCheckCtx{lookup_key, url, site_root};
+            webkit_favicon_database_get_favicon(db, url.c_str(), nullptr,
+                [](GObject* source, GAsyncResult* res, gpointer user_data) {
+                    std::unique_ptr<WkCheckCtx> ctx(static_cast<WkCheckCtx*>(user_data));
+                    WebKitFaviconDatabase* db = WEBKIT_FAVICON_DATABASE(source);
+                    GError* err = nullptr;
+                    GdkTexture* tex = webkit_favicon_database_get_favicon_finish(db, res, &err);
+                    if (err) g_error_free(err);
+                    if (tex) {
+                        defer([tex]{ g_object_unref(tex); });
+                        finish_inflight(ctx->lookup_key, tex);
+                        return;
+                    }
+
+                    if (!ctx->site_root.empty() && ctx->site_root != ctx->page_url) {
+                        auto* ctx2 = new WkCheckCtx(std::move(*ctx));
+                        webkit_favicon_database_get_favicon(db, ctx2->site_root.c_str(), nullptr,
+                            [](GObject* source2, GAsyncResult* res2, gpointer user_data2) {
+                                std::unique_ptr<WkCheckCtx> ctx2(static_cast<WkCheckCtx*>(user_data2));
+                                GError* err2 = nullptr;
+                                GdkTexture* tex2 = webkit_favicon_database_get_favicon_finish(
+                                    WEBKIT_FAVICON_DATABASE(source2), res2, &err2);
+                                if (err2) g_error_free(err2);
+                                if (tex2) {
+                                    defer([tex2]{ g_object_unref(tex2); });
+                                    finish_inflight(ctx2->lookup_key, tex2);
+                                    return;
+                                }
+                                check_core_db_then_http(ctx2->lookup_key, ctx2->page_url, ctx2->site_root);
+                            }, ctx2);
+                        return;
+                    }
+
+                    check_core_db_then_http(ctx->lookup_key, ctx->page_url, ctx->site_root);
+                }, ctx);
+            return;
+        }
+    }
+#endif
+
+    check_core_db_then_http(lookup_key, url, site_root);
+}
 
 } // namespace orion::gtk
