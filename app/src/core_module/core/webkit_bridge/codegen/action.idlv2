@@ -66,11 +66,18 @@ interface Action {
         ActionStringCallback callback
     );
 
+    // JSON.stringify drops ImageData, so a JavaScript shim turns imageData
+    // into plain {width, height, data[]} before calling __setIcon.
+    [Implementation=JavaScript("Action.setIcon")]
     function Promise<void> setIcon(ActionSetIconDetails details);
 
     [Tags=Chrome]
+    [Implementation=JavaScript("Action.setIcon")]
     function void setIcon(
         ActionSetIconDetails details,
         ActionVoidCallback callback
     );
+
+    [Internal]
+    function Promise<void> __setIcon(ActionSetIconDetails details);
 };

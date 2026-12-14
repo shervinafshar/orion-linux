@@ -126,6 +126,11 @@ public:
     {
         return ActionV2Impl::badge_for(extension_id.value, tab_id);
     }
+    std::optional<ActionIcon> action_icon(
+        const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const override
+    {
+        return ActionV2Impl::icon_for(extension_id.value, tab_id);
+    }
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);

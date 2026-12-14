@@ -20,11 +20,15 @@ public:
     void getBadgeText(
         v2::Promise<std::string> promise,
         const v2::ActionTabDetails& details) override;
-    void setIcon(
+    void __setIcon(
         v2::Promise<void> promise,
         const v2::ActionSetIconDetails& details) override;
 
+    static std::string script_source_for_extension(WebExtension* extension);
+
     WebExtensionsRuntime::ActionBadge badge_for(
+        const std::string& extension_id, std::optional<int64_t> tab_id) const;
+    std::optional<WebExtensionsRuntime::ActionIcon> icon_for(
         const std::string& extension_id, std::optional<int64_t> tab_id) const;
 
 private:
@@ -37,6 +41,12 @@ private:
         std::map<int64_t, BadgeState> per_tab;
     };
     std::map<std::string, ExtensionBadges> m_badges;
+
+    struct ExtensionIcons {
+        std::optional<WebExtensionsRuntime::ActionIcon> global;
+        std::map<int64_t, WebExtensionsRuntime::ActionIcon> per_tab;
+    };
+    std::map<std::string, ExtensionIcons> m_icons;
 
     void notify_changed(const std::string& extension_id);
 };
