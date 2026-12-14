@@ -1216,3 +1216,15 @@ dimming {
 #erase-elements-bar popover.flush-popover > contents revealer.bottom-bar {
   padding: 8px;
 }
+
+/* Privacy Report badge: known trackers on the current page */
+.privacy-badge {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  border-radius: 6px;
+  font-size: 8px;
+  font-weight: bold;
+  min-width: 10px;
+  padding: 0 2px;
+  margin: -4px -6px 0 0;
+}
