@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <core/webextensions/request_event.h>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -41,6 +43,9 @@ public:
         WebExtensionDocumentKind kind) const = 0;
 
     virtual void configure_web_view(orion::bridge::WebViewBridge& web_view) = 0;
+
+    // A tab's network request (observe-only), raised as webRequest events.
+    virtual void web_view_request(int64_t tab_id, const WebRequestEvent& event) = 0;
 
 protected:
     static std::shared_ptr<WebExtension> make_extension(

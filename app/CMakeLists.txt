@@ -318,6 +318,27 @@ add_subdirectory(src)
 
 add_dependencies(${APPLICATION_COMMAND} webextensions)
 
+# WebKit web process extension: reports page requests for webRequest.
+# Built into <build>/app/web-process-extensions/, next to the binary; the
+# browser also looks in lib/web-process-extensions/ (release tarball) and in
+# the install directory below.
+pkg_check_modules(WEBKIT_WEB_PROCESS_EXTENSION IMPORTED_TARGET webkitgtk-web-process-extension-6.0)
+if(WEBKIT_WEB_PROCESS_EXTENSION_FOUND)
+    add_library(orion-web-process-extension MODULE
+        src/web_process_extension/orion_web_process_extension.cpp
+    )
+    set_target_properties(orion-web-process-extension PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/web-process-extensions
+    )
+    target_link_libraries(orion-web-process-extension PRIVATE PkgConfig::WEBKIT_WEB_PROCESS_EXTENSION)
+    add_dependencies(${APPLICATION_COMMAND} orion-web-process-extension)
+    install(TARGETS orion-web-process-extension
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/${APPLICATION_COMMAND}/web-process-extensions)
+    target_compile_definitions(${APPLICATION_COMMAND} PRIVATE
+        ORION_WEB_PROCESS_EXTENSIONS_INSTALL_DIR="${CMAKE_INSTALL_FULL_LIBDIR}/${APPLICATION_COMMAND}/web-process-extensions")
+endif()
+
 target_link_libraries(${APPLICATION_COMMAND}
     PRIVATE PkgConfig::GTK4
     PRIVATE PkgConfig::LIBADWAITA1

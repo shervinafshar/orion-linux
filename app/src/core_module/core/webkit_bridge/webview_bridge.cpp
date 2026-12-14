@@ -1,4 +1,5 @@
 #include <core/webkit_bridge/API/bridge.h>
+#include <core/webextensions/runtime.h>
 
 #include <cassert>
 
@@ -103,6 +104,20 @@ std::optional<int64_t>
 WebViewBridge::web_view_active_tab_id() const
 {
     return m_host ? m_host->web_view_active_tab_id() : std::nullopt;
+}
+
+void
+WebViewBridge::web_view_request(const WebExtensions::WebRequestEvent& event) const
+{
+    // Extension pages (background, popup) are not tabs: Chrome reports their
+    // requests with tabId -1. They are skipped here.
+    const std::optional<int64_t> tab_id = web_view_tab_id();
+    if(!tab_id) return;
+    auto parent = m_parent.lock();
+    if(!parent) return;
+    if(auto* runtime = parent->runtime()) {
+        runtime->web_view_request(*tab_id, event);
+    }
 }
 
 } // namespace orion::bridge

@@ -1,5 +1,296 @@
 #include <core/webextensions/private/webrequest_v2.h>
+#include <core/webextensions/runtime_impl.h>
+
+#include <rfl/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <optional>
 
 namespace WebExtensions {
+
+namespace {
+
+double
+now_ms()
+{
+    using namespace std::chrono;
+    return static_cast<double>(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
+}
+
+struct UrlParts {
+    std::string scheme;
+    std::string host;
+    std::string path; // path, query included, starting with "/"
+};
+
+UrlParts
+split_url(const std::string& url)
+{
+    UrlParts parts;
+    const std::string u = url.substr(0, url.find('#'));
+    const size_t colon = u.find("://");
+    if(colon == std::string::npos) return parts;
+    parts.scheme = u.substr(0, colon);
+    const size_t host_start = colon + 3;
+    const size_t path_start = u.find_first_of("/?", host_start);
+    std::string authority = u.substr(host_start, path_start == std::string::npos ? std::string::npos : path_start - host_start);
+    if(const size_t at = authority.rfind('@'); at != std::string::npos) authority.erase(0, at + 1);
+    const bool ipv6 = !authority.empty() && authority.front() == '[';
+    const size_t port = authority.rfind(':');
+    if(port != std::string::npos && (!ipv6 || port > authority.find(']'))) authority.erase(port);
+    parts.host = authority;
+    for(auto& c : parts.scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for(auto& c : parts.host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    parts.path = path_start == std::string::npos ? "/" : u.substr(path_start);
+    if(!parts.path.empty() && parts.path.front() == '?') parts.path = "/" + parts.path;
+    return parts;
+}
+
+// Glob with '*' only (match patterns use no other wildcard).
+bool
+glob_match(const std::string& pattern, const std::string& text)
+{
+    size_t p = 0, t = 0, star = std::string::npos, mark = 0;
+    while(t < text.size()) {
+        if(p < pattern.size() && (pattern[p] == text[t])) { ++p; ++t; }
+        else if(p < pattern.size() && pattern[p] == '*') { star = p++; mark = t; }
+        else if(star != std::string::npos) { p = star + 1; t = ++mark; }
+        else return false;
+    }
+    while(p < pattern.size() && pattern[p] == '*') ++p;
+    return p == pattern.size();
+}
+
+// A WebExtension match pattern: <all_urls> or scheme://host/path.
+bool
+pattern_matches(const std::string& pattern, const UrlParts& url)
+{
+    if(url.scheme.empty()) return false;
+    const bool web_scheme = url.scheme == "http" || url.scheme == "https" || url.scheme == "ws" || url.scheme == "wss";
+    if(pattern == "<all_urls>") return web_scheme;
+    const size_t sep = pattern.find("://");
+    if(sep == std::string::npos) return false;
+    const std::string scheme = pattern.substr(0, sep);
+    const size_t path_start = pattern.find('/', sep + 3);
+    const std::string host = pattern.substr(sep + 3, path_start == std::string::npos ? std::string::npos : path_start - sep - 3);
+    const std::string path = path_start == std::string::npos ? "/*" : pattern.substr(path_start);
+
+    if(scheme == "*") {
+        if(!web_scheme) return false;
+    } else if(scheme != url.scheme) {
+        return false;
+    }
+    if(host != "*") {
+        if(host.rfind("*.", 0) == 0) {
+            const std::string base = host.substr(2);
+            if(url.host != base && !(url.host.size() > base.size()
+                && url.host.compare(url.host.size() - base.size() - 1, base.size() + 1, "." + base) == 0)) return false;
+        } else if(host != url.host) {
+            return false;
+        }
+    }
+    return glob_match(path, url.path);
+}
+
+struct HostPermissionManifest {
+    std::optional<std::vector<std::string>> host_permissions;
+    std::optional<std::vector<rfl::Generic>> permissions;
+};
+
+std::optional<std::vector<std::string>>
+string_list(const rfl::Generic::Object& object, const char* key)
+{
+    auto value = object.get(key);
+    if(!value) return std::nullopt;
+    auto list = value->to_array();
+    if(!list) return std::nullopt;
+    std::vector<std::string> out;
+    for(const auto& item : *list) {
+        if(auto s = item.to_string()) out.push_back(*s);
+    }
+    return out;
+}
+
+// addListener(callback, filter, extraInfoSpec): {"filter": {urls, types, tabId, ...}}.
+bool
+registration_matches(const std::string& arguments_json, int64_t tab_id, const UrlParts& url, const std::string& type)
+{
+    auto arguments = rfl::json::read<rfl::Generic>(arguments_json);
+    if(!arguments) return false;
+    auto object = arguments->to_object();
+    if(!object) return false;
+    auto filter_value = object->get("filter");
+    if(!filter_value) return false; // the filter is required
+    auto filter = filter_value->to_object();
+    if(!filter) return false;
+
+    auto urls = string_list(*filter, "urls");
+    if(!urls) return false;
+    if(!std::any_of(urls->begin(), urls->end(), [&](const std::string& p){ return pattern_matches(p, url); })) return false;
+
+    if(auto types = string_list(*filter, "types"); types && !types->empty()) {
+        if(std::find(types->begin(), types->end(), type) == types->end()) return false;
+    }
+    if(auto tab = filter->get("tabId")) {
+        if(auto id = tab->to_int(); id && *id != tab_id) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+const std::vector<std::string>&
+WebRequestV2Impl::host_patterns(const std::shared_ptr<WebExtension>& extension)
+{
+    const std::string id = extension->extension_id().value;
+    if(auto it = m_host_patterns.find(id); it != m_host_patterns.end()) return it->second;
+
+    std::vector<std::string> patterns;
+    for(const auto& permission : extension->permissions()) {
+        if(permission == "<all_urls>" || permission.find("://") != std::string::npos) patterns.push_back(permission);
+    }
+    if(const auto data = extension->resources().data_for_path("manifest.json")) {
+        const std::string json(reinterpret_cast<const char*>(data->data), data->datalen);
+        if(auto manifest = rfl::json::read<HostPermissionManifest>(json)) {
+            for(const auto& p : manifest->host_permissions.value_or(std::vector<std::string>())) patterns.push_back(p);
+            // Manifest V2 lists host patterns among "permissions".
+            for(const auto& p : manifest->permissions.value_or(std::vector<rfl::Generic>())) {
+                if(auto s = p.to_string(); s && (*s == "<all_urls>" || s->find("://") != std::string::npos)) {
+                    patterns.push_back(*s);
+                }
+            }
+        }
+    }
+    return m_host_patterns.emplace(id, std::move(patterns)).first->second;
+}
+
+void
+WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    const UrlParts url = split_url(event.url);
+    const int tab = static_cast<int>(tab_id);
+    const double time_stamp = now_ms();
+    const int frame_id = event.main_frame ? 0 : (event.resource_type == "sub_frame" ? 1 : 0);
+    const int parent_frame_id = event.main_frame ? -1 : (event.resource_type == "sub_frame" ? 0 : -1);
+
+    std::string request_id;
+    if(event.type == WebRequestEventType::completed) {
+        auto it = m_main_request_ids.find(tab_id);
+        if(it == m_main_request_ids.end()) return; // no request seen for this document
+        request_id = it->second;
+        m_main_request_ids.erase(it);
+    } else {
+        request_id = std::to_string(m_next_request_id++);
+        if(event.main_frame) m_main_request_ids[tab_id] = request_id;
+    }
+
+    // Each extension gets the event only for URLs within its host permissions.
+    auto for_each_allowed = [&](auto&& notify) {
+        for(const auto& weak_extension : runtime->get_extensions().value_or(WebExtensionList())) {
+            auto extension = weak_extension.lock();
+            if(!extension) continue;
+            const auto& patterns = host_patterns(extension);
+            if(!std::any_of(patterns.begin(), patterns.end(), [&](const std::string& p){ return pattern_matches(p, url); })) continue;
+            notify(extension->extension_id().value);
+        }
+    };
+    auto matches = [&](orion::bridge::WebViewBridge&, const auto& registration) {
+        return registration_matches(registration.arguments_json, tab_id, url, event.resource_type);
+    };
+
+    if(event.type == WebRequestEventType::before_request) {
+        const v2::WebRequestOnBeforeRequestDetailsStorage before{
+            .requestId = request_id,
+            .url = event.url,
+            .method = event.method,
+            .frameId = frame_id,
+            .parentFrameId = parent_frame_id,
+            .tabId = tab,
+            .type = event.resource_type,
+            .timeStamp = time_stamp,
+            .requestBody = std::nullopt,
+            .documentId = std::nullopt,
+            .parentDocumentId = std::nullopt,
+            .documentLifecycle = std::string("active"),
+            .frameType = event.main_frame ? std::string("outermost_frame") : std::string("sub_frame"),
+            .initiator = std::nullopt,
+            .incognito = std::nullopt,
+            .cookieStoreId = std::nullopt,
+            .originUrl = std::nullopt,
+            .documentUrl = std::nullopt,
+            .urlClassification = std::nullopt,
+            .thirdParty = false,
+        };
+        std::vector<rfl::Generic> headers;
+        for(const auto& [name, value] : event.request_headers) {
+            rfl::Generic::Object header;
+            header["name"] = name;
+            header["value"] = value;
+            headers.emplace_back(header);
+        }
+        const v2::WebRequestOnBeforeSendHeadersDetailsStorage send_headers{
+            .requestId = request_id,
+            .url = event.url,
+            .method = event.method,
+            .frameId = frame_id,
+            .parentFrameId = parent_frame_id,
+            .tabId = tab,
+            .type = event.resource_type,
+            .timeStamp = time_stamp,
+            .requestHeaders = std::move(headers),
+            .documentId = std::nullopt,
+            .parentDocumentId = std::nullopt,
+            .documentLifecycle = std::string("active"),
+            .frameType = event.main_frame ? std::string("outermost_frame") : std::string("sub_frame"),
+            .initiator = std::nullopt,
+            .incognito = std::nullopt,
+            .cookieStoreId = std::nullopt,
+            .originUrl = std::nullopt,
+            .documentUrl = std::nullopt,
+            .urlClassification = std::nullopt,
+            .thirdParty = false,
+        };
+        for_each_allowed([&](const std::string& extension_id) {
+            onBeforeRequest.notify_extension_if(extension_id, matches, v2::from_storage(before));
+            onBeforeSendHeaders.notify_extension_if(extension_id, matches, v2::from_storage(send_headers));
+        });
+        return;
+    }
+
+    const v2::WebRequestOnCompletedDetailsStorage completed{
+        .requestId = request_id,
+        .url = event.url,
+        .method = event.method,
+        .frameId = 0,
+        .parentFrameId = -1,
+        .tabId = tab,
+        .type = std::string("main_frame"),
+        .timeStamp = time_stamp,
+        .fromCache = false,
+        .statusCode = event.status_code,
+        .statusLine = std::string(),
+        .ip = std::nullopt,
+        .responseHeaders = std::nullopt,
+        .documentId = std::nullopt,
+        .parentDocumentId = std::nullopt,
+        .documentLifecycle = std::string("active"),
+        .frameType = std::string("outermost_frame"),
+        .initiator = std::nullopt,
+        .incognito = std::nullopt,
+        .cookieStoreId = std::nullopt,
+        .originUrl = std::nullopt,
+        .documentUrl = std::nullopt,
+        .urlClassification = rfl::Generic(rfl::Generic::Object()),
+        .thirdParty = false,
+        .requestSize = 0,
+        .responseSize = 0,
+    };
+    for_each_allowed([&](const std::string& extension_id) {
+        onCompleted.notify_extension_if(extension_id, matches, v2::from_storage(completed));
+    });
+}
 
 } // namespace WebExtensions
