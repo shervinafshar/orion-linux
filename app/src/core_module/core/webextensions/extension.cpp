@@ -3,6 +3,7 @@
 #include <common/src/coalesce.h>
 #include <core/webextensions/extension.h>
 #include <core/webextensions/repository.h>
+#include <core/webextensions/locale.h>
 
 #include <algorithm>
 #include <cctype>
@@ -308,7 +309,9 @@ WebExtensionImpl::can_access_url(const std::string& url) const
 std::optional<std::string>
 WebExtensionImpl::default_title() const
 {
-    return coalesce(action().default_title, m_resources->manifest().name);
+    auto title = coalesce(action().default_title, m_resources->manifest().name);
+    if(title) title = localize_manifest_string(*this, *title);
+    return title;
 }
 
 std::optional<WebExtensionResourceData>
