@@ -1738,6 +1738,50 @@ orion_app_open_uris(OrionApp* self, std::vector<std::string> uris)
     }, pending);
 }
 
+std::string
+orion_app_web_app_from_args(int argc, char** argv)
+{
+    static constexpr std::string_view prefix = "--web-app=";
+    for (int i = 1; i < argc; ++i) {
+        std::string_view arg = argv[i] ? argv[i] : "";
+        if (arg.starts_with(prefix)) return std::string(arg.substr(prefix.size()));
+    }
+    return {};
+}
+
+// Open a web app: its site in a window without the browser's toolbars
+// (a focus-mode window), in the profile of the active window.
+static bool
+orion_app_open_web_app_now(OrionApp* self, const std::string& uri)
+{
+    GtkWindow* active = gtk_application_get_active_window(GTK_APPLICATION(self));
+    if (!active || !MAIN_IS_WINDOW(active) || !gtk_widget_get_mapped(GTK_WIDGET(active))) return false;
+    orion::ProfileId profile_id = main_window_get_current_profile_id(MAIN_WINDOW(active));
+    orion::log_info("opening web app %s", uri.c_str());
+    orion::profile::open_new_window_with_uri(profile_id, orion::profile::FocusMode::yes, orion::PrivateMode::no, uri);
+    return true;
+}
+
+void
+orion_app_open_web_app(OrionApp* self, std::string uri)
+{
+    if (uri.empty()) return;
+    if (orion_app_open_web_app_now(self, uri)) return;
+
+    // At startup the first window is created asynchronously; wait for it.
+    struct PendingWebApp { OrionApp* app; std::string uri; int attempts; };
+    auto* pending = new PendingWebApp{ ORION_APP(g_object_ref(self)), std::move(uri), 0 };
+    g_timeout_add(100, [](gpointer data) -> gboolean {
+        auto* pending = static_cast<PendingWebApp*>(data);
+        bool done = orion_app_open_web_app_now(pending->app, pending->uri);
+        if (!done && ++pending->attempts < 300) return G_SOURCE_CONTINUE;
+        if (!done) orion::log_warning("no window to open the web app from");
+        g_object_unref(pending->app);
+        delete pending;
+        return G_SOURCE_REMOVE;
+    }, pending);
+}
+
 static void
 on_remote_activate(GAction* action, GVariant* parameter, OrionApp* self)
 {
@@ -1745,11 +1789,17 @@ on_remote_activate(GAction* action, GVariant* parameter, OrionApp* self)
     //remote instance (see main.cpp)
     gsize argc = 0;
     const gchar** argv = g_variant_get_strv(parameter, &argc);
+    std::string web_app = orion_app_web_app_from_args((int)argc, const_cast<char**>(argv));
     std::vector<std::string> uris;
     for (gsize i = 1; i < argc; ++i) {
         if (argv[i] && *argv[i] && argv[i][0] != '-') uris.emplace_back(argv[i]);
     }
     g_free(argv);
+
+    if (!web_app.empty()) {
+        orion_app_open_web_app(self, std::move(web_app));
+        return;
+    }
 
     if (!uris.empty()) {
         orion_app_open_uris(self, std::move(uris));
