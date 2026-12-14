@@ -6,6 +6,7 @@
 #include <chrono>
 #include <type_traits>
 #include <common/src/coalesce.h>
+#include <core/dto/note_dto.h>
 #include <core/dto/bookmark_dto.h>
 #include <core/dto/bookmark_folder_dto.h>
 #include <core/dto/history_entry_dto.h>
@@ -1072,6 +1073,15 @@ public:
     Observable<SearchEnginesChange>& search_engines_change() const { return *m_search_engines_change; }
     // Tries to find matches in both search_engines and bookmarks tables
     void match_search_engines(MatchSearchEnginesQuery query, Cb<MatchSearchEnginesReply> cb);
+
+    //-------------------------------------------------------------------------
+    // Notes (orion://notes/)
+    //-------------------------------------------------------------------------
+
+    void get_notes(ProfileId profile_id, Cb<GetNotesReply> cb);
+    void create_note(ProfileId profile_id, Cb<CreateNoteReply> cb);
+    void update_note(int64_t id, std::string text, std::string format, Cb<Error> cb);
+    void delete_note(int64_t id, Cb<Error> cb);
 
     //-------------------------------------------------------------------------
     // Filter Lists

@@ -3918,6 +3918,56 @@ CoreApi::delete_search_engines(const std::vector<SearchEngineId>& ids, Cb<Error>
     });
 }
 
+//-------------------------------------------------------------------------
+// Notes
+//-------------------------------------------------------------------------
+
+void
+CoreApi::get_notes(ProfileId profile_id, Cb<GetNotesReply> cb)
+{
+    auto notes = std::make_shared<std::vector<NoteDto>>();
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,profile_id,notes] {
+        VERIFY(m_profiles_db->get_notes(profile_id, notes.get()));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb),notes](Error err) {
+        cb(GetNotesReply{ .notes = *notes, .err = err });
+    });
+}
+
+void
+CoreApi::create_note(ProfileId profile_id, Cb<CreateNoteReply> cb)
+{
+    auto note = std::make_shared<NoteDto>();
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,profile_id,note] {
+        VERIFY(m_profiles_db->create_note(profile_id, note.get()));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb),note](Error err) {
+        cb(CreateNoteReply{ .note = *note, .err = err });
+    });
+}
+
+void
+CoreApi::update_note(int64_t id, std::string text, std::string format, Cb<Error> cb)
+{
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,id,text=std::move(text),format=std::move(format)] {
+        VERIFY(m_profiles_db->update_note(id, text, format));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb)](Error err) {
+        cb(std::move(err));
+    });
+}
+
+void
+CoreApi::delete_note(int64_t id, Cb<Error> cb)
+{
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,id] {
+        VERIFY(m_profiles_db->delete_note(id));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb)](Error err) {
+        cb(std::move(err));
+    });
+}
+
 void
 CoreApi::match_search_engines(MatchSearchEnginesQuery query, Cb<MatchSearchEnginesReply> cb)
 {

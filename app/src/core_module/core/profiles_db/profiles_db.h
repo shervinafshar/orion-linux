@@ -27,6 +27,7 @@
 #include <common/src/dto/totp.h>
 #include <core/dto/download_dto.h>
 #include <core/dto/search_engine_dto.h>
+#include <core/dto/note_dto.h>
 #include <core/dto/filter_list_dto.h>
 #include <core/dto/overflow_menu_item_dto.h>
 #include <core/dto/favicon_dto.h>
@@ -513,6 +514,15 @@ public:
     Error update_search_engine(UpdateSearchEngineQuery query, SearchEnginesChange* change);
     Error delete_search_engines(const std::vector<SearchEngineId>& ids, TxMode tx_mode, SearchEnginesChange* change);
     Error match_search_engines(MatchSearchEnginesQuery query, std::vector<SearchEngineMatch>* out_matches);
+
+    //-------------------------------------------------------------------------
+    // Notes (orion://notes/)
+    //-------------------------------------------------------------------------
+
+    Error get_notes(ProfileId profile_id, std::vector<NoteDto>* notes);
+    Error create_note(ProfileId profile_id, NoteDto* note);
+    Error update_note(int64_t id, const std::string& text, const std::string& format);
+    Error delete_note(int64_t id);
 
     //-------------------------------------------------------------------------
     // Filter Lists

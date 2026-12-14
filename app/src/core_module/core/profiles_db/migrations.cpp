@@ -1741,6 +1741,26 @@ profiles_db_migrations()
                     ON windows(profile_id, seq_num);
             )")
         },
+        DbMigration{
+            "0089.b3e7d4a1-6c2f-4f0e-8a95-1d6e2c7b9f30",
+            DbUp(R"(
+                -- Notes page (orion://notes/)
+                CREATE TABLE notes (
+                    id INTEGER PRIMARY KEY,
+                    profile_id INTEGER NOT NULL,
+                    text TEXT NOT NULL DEFAULT '',
+                    format TEXT NOT NULL DEFAULT 'txt' CHECK (format IN ('txt', 'md')),
+                    created_at INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+                );
+                CREATE INDEX idx_notes_profile_id ON notes(profile_id);
+            )"),
+            DbDown(R"(
+                DROP INDEX IF EXISTS idx_notes_profile_id;
+                DROP TABLE IF EXISTS notes;
+            )")
+        },
     };
 }
 
