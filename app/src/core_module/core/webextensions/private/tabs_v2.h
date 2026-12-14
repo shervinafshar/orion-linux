@@ -15,6 +15,9 @@ public:
     void query(
         v2::Promise<std::vector<rfl::Generic>> promise,
         const v2::TabsQueryInfo& query_info) override;
+    void sendMessage(
+        v2::Promise<rfl::Generic> promise, const int& tabId,
+        const rfl::Generic& message, const v2::TabsSendMessageOptions* options) override;
 private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };

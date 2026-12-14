@@ -29,6 +29,11 @@ public:
     void setUninstallURL(v2::Promise<void> promise, const std::string* url) override;
     void reload(v2::Promise<void> promise) override;
 
+    // tabs.sendMessage: delivers to the calling extension's content scripts
+    // in the given tab (all frames) and resolves with the first response.
+    void send_message_to_tab(
+        v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message);
+
 private:
     detached_task reload_extension(
         std::weak_ptr<orion::bridge::ProfileWorld> profile_world,
