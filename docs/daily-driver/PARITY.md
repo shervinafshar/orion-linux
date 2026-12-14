@@ -19,7 +19,7 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Tabs & windows | Float on Top | stub | `app/src/window/main_menu/main_menu.blp:1916` | Menu item win.float-on-top; no action registered |
 | Tabs & windows | Custom window borders | n-a | `app/src/window/get_orion_plus_dialog.cpp` | Orion+ paid cosmetic; no border code found |
 | Tabs & windows | Private tabs/windows | present | `app/src/action/main_window/action.cpp:1006` | new_private_window and new_private_tab handlers |
-| Navigation & address bar | Quick Searches | partial | `app/src/window/add_bookmark_dialog.cpp:55` | Keyword stored on bookmarks; no address bar use found |
+| Navigation & address bar | Quick Searches | present | `app/src/core_module/core/profiles_db/search_engine.cpp:250` | Bookmark keywords match in match_search_engines (checked by hand) |
 | Navigation & address bar | Default search engine selection | present | `app/src/window/manage_search_engines_dialog.cpp` | Many engines, custom engines, per-profile default |
 | Navigation & address bar | Link Previews | partial | `app/src/window/orion_webview_tabview_widgets/context_menu_helper.cpp:57` | Context-menu preview window; external-link setting disabled |
 | Navigation & address bar | External link previews | stub | `app/src/window/settings_dialog.blp:1437` | Setting disabled, TODO: wire this |
