@@ -88,6 +88,8 @@
 #include "window/fill_password_dialog.h"
 #include "window/tab_switcher.h"
 #include "window/set_default_search_engine_dialog.h"
+#include "window/add_web_extension_dialog.h"
+#include "util/extension_store.h"
 #include "content_block/embedded_filter_lists.h"
 
 //#define ENABLE_WEBKIT 1 //TODO: temporary hack to enable code autocompletion, remove 
@@ -170,6 +172,7 @@ struct _MainWindow
     EraseElementsBar* erase_elements_bar;
     BookmarksBar* bookmarks_bar;
     FindBar* find_bar;
+    AdwBanner* extension_store_banner;
     AdwOverlaySplitView* overlay_split_view;
     Sidebar* sidebar;
     AdwOverlaySplitView* js_sidebar_split_view;
@@ -3767,6 +3770,85 @@ title_binding_transform_to(GBinding* binding, const GValue* from, GValue* to, gp
     return true;
 }
 
+// Extension store pages: offer to install the extension the page shows.
+static void
+main_window_update_extension_store_banner(MainWindow* self)
+{
+    if(!self->extension_store_banner) return;
+    const auto page = orion::store_extension_page_for_uri(orion_window_get_uri(ORION_WINDOW(self)));
+    if(!page) {
+        adw_banner_set_revealed(self->extension_store_banner, FALSE);
+        return;
+    }
+    adw_banner_set_title(self->extension_store_banner, _("Add this extension to Orion?"));
+    adw_banner_set_button_label(self->extension_store_banner, _("Install"));
+    adw_banner_set_revealed(self->extension_store_banner, TRUE);
+}
+
+static void
+on_uri_notify_update_extension_store_banner(MainWindow* self, GParamSpec*, gpointer)
+{
+    main_window_update_extension_store_banner(self);
+}
+
+static void
+set_extension_store_banner_message(MainWindow* self, const char* title, const char* button_label)
+{
+    adw_banner_set_title(self->extension_store_banner, title);
+    adw_banner_set_button_label(self->extension_store_banner, button_label);
+}
+
+static void
+on_extension_store_install_dialog_closed(AddWebExtensionDialog* dialog, MainWindow* self)
+{
+    if(add_web_extension_dialog_response(dialog) != GTK_RESPONSE_OK) {
+        main_window_update_extension_store_banner(self);
+        return;
+    }
+    std::shared_ptr<WebExtensions::WebExtensionInstallSource> source = add_web_extension_dialog_source(dialog);
+    if(!source) return;
+    set_extension_store_banner_message(self, _("Installing the extension\u2026"), NULL);
+    orion::gtk::WeakRefWrapper weak(self);
+    source->install(main_window_get_current_profile_id(self), [weak](orion::InstallExtensionReply reply) {
+        auto ref = weak.lock();
+        if(!ref) return;
+        MainWindow* win = MAIN_WINDOW(ref.get());
+        if(reply.err) {
+            VERIFY_LOG(reply.err);
+            set_extension_store_banner_message(win, _("Could not install the extension."), _("Try Again"));
+            return;
+        }
+        set_extension_store_banner_message(win, _("The extension is installed."), NULL);
+    });
+}
+
+static void
+on_extension_store_banner_button_clicked(AdwBanner* banner, MainWindow* self)
+{
+    const auto page = orion::store_extension_page_for_uri(orion_window_get_uri(ORION_WINDOW(self)));
+    if(!page) return;
+    OrionWebviewTabView* view = main_window_get_webview_tab_view(self);
+    const char* title = view ? orion_webview_tab_view_get_title(view) : nullptr;
+    const WebExtensions::ExtensionInfo info = orion::store_extension_info(*page, title ? title : "");
+
+    set_extension_store_banner_message(self, _("Downloading the extension\u2026"), NULL);
+    orion::gtk::WeakRefWrapper weak(self);
+    global_core_api->internal_store().fetch_extension(info,
+        [weak, info](std::shared_ptr<WebExtensions::WebExtensionInstallSource> source) {
+            auto ref = weak.lock();
+            if(!ref) return;
+            MainWindow* win = MAIN_WINDOW(ref.get());
+            if(!source) {
+                set_extension_store_banner_message(win, _("Could not download the extension."), _("Try Again"));
+                return;
+            }
+            // The same confirmation as Popular Extensions before anything is installed.
+            AdwDialog* dialog = add_web_extension_dialog_new(info, source);
+            g_signal_connect(dialog, "closed", G_CALLBACK(on_extension_store_install_dialog_closed), win);
+            adw_dialog_present(dialog, GTK_WIDGET(win));
+        });
+}
+
 static void notify_uri(MainWindow* self) { g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_URI]); }
 static void notify_tls_status(MainWindow* self) { g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_TLS_STATUS]); }
 static void notify_back_list(MainWindow* self) { g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_BACK_LIST]); }
@@ -4348,6 +4430,8 @@ main_window_constructed(GObject* object)
 
 	gtk_widget_init_template(GTK_WIDGET(self));
 
+    g_signal_connect(self, "notify::uri", G_CALLBACK(on_uri_notify_update_extension_store_banner), NULL);
+
     GType types[1] = {ADW_TYPE_TAB_PAGE};
     gtk_drop_target_set_gtypes(self->drop_target, types, 1);
 
@@ -4715,6 +4799,7 @@ main_window_class_init(MainWindowClass* klass)
     gtk_widget_class_bind_template_child(widget_class, MainWindow, header_bar);
     gtk_widget_class_bind_template_child(widget_class, MainWindow, bookmarks_bar);
     gtk_widget_class_bind_template_child(widget_class, MainWindow, find_bar);
+    gtk_widget_class_bind_template_child(widget_class, MainWindow, extension_store_banner);
 	gtk_widget_class_bind_template_child(widget_class, MainWindow, page_content_box);
 	gtk_widget_class_bind_template_child(widget_class, MainWindow, tab_overview);
 	// TODO: bind right-click context menu dynamically to Previous and Next page toolbar buttons
@@ -4738,6 +4823,7 @@ main_window_class_init(MainWindowClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, main_window_realize);
     gtk_widget_class_bind_template_callback(widget_class, main_window_unrealize);
     gtk_widget_class_bind_template_callback(widget_class, get_window_id_label);
+    gtk_widget_class_bind_template_callback(widget_class, on_extension_store_banner_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_main_window_drop_controller_motion_enter);
     gtk_widget_class_bind_template_callback(widget_class, on_main_window_drop_controller_motion_leave);
     gtk_widget_class_bind_template_callback(widget_class, on_main_window_drop_target_accept);
