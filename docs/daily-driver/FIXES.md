@@ -16,8 +16,14 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `feat/https-upgrade` | "Automatic HTTPS upgrade" was a disabled toggle with no code. Now http:// navigations try https:// first and fall back to http on failure or on a redirect back to http. | Xvfb: http://example.com loads over https; http://neverssl.com falls back to http | needs-cleanup (fallback waits for the network timeout; add a short timer) |
 
 | `docs/runtime-packages` | Development.md listed build packages only. Adds the runtime packages for video (incl. H.264), camera, spell check, file dialogs and passwords. | Package names checked with apt-cache on Ubuntu 26.04 | upstreamable |
+| `fix/download-missing-folder` | A missing download folder made every download cancel after 99 failed file names. Now the folder is created; other errors fail at once. | Xvfb: download into a non-existent XDG_DOWNLOAD_DIR creates it; file matches byte for byte | upstreamable |
 
 ## Findings without a fix yet
+
+- Downloads default to "Ask for each download" with a folder picker that
+  opens on "Recent", not on Downloads. Safari and Orion on macOS save to
+  Downloads by default. Changing the default is a product decision.
+- Typed-URL downloads first ask "Do you want to allow downloads on <site>?".
 
 - Video and GPU (Phase 2 item 6): H.264 (MP4) and VP9 (WebM) play under Xvfb
   with no GPU, so the forced `hardware-acceleration-policy` ALWAYS works with
