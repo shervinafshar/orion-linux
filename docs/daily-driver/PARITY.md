@@ -62,7 +62,7 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Productivity | Low Power Mode | present | `app/src/action/main_window/action.cpp:3153` | Setting and dialog; tab suspension TODO at line 6351 |
 | Productivity | Built-in password manager | present | `docs/daily-driver/FIXES.md` | libsecret store, save/autofill, Passwords window; PAM/polkit unlock |
 | Productivity | Safari password import | partial | `app/src/window/import_csv_passwords_dialog.cpp` | CSV import works; no Safari menu path |
-| Productivity | Import from other browsers | stub | `app/src/window/import_from_browser_dialog.cpp:29` | Import button only closes dialog; HTML bookmark import works |
+| Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks+history from Firefox/Chromium: `feat/import-from-browsers`; passwords via CSV |
 | Productivity | App integrations (Raycast) | n-a |  | Raycast is macOS-only launcher |
 | Productivity | 1Password integration | partial | `app/src/window/import_from_extension_dialog.blp` | Works as extension on disk; no trusted-browser setup |
 | Sync & accounts | Cross-device sync | stub | `app/src/window/settings_dialog.blp:1646` | Checkbox disabled until sync implemented; README confirms |
