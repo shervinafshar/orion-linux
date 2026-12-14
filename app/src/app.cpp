@@ -1667,10 +1667,95 @@ orion_app_dbus_unregister(GApplication* app, GDBusConnection* conn, const char* 
     orion::log_verbose("orion_app_dbus_unregister");
 }
 
+std::vector<std::string>
+orion_app_uris_from_args(int argc, char** argv)
+{
+    std::vector<std::string> uris;
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        if (!arg || !*arg || arg[0] == '-') continue;
+
+        // g_uri_peek_scheme returns an interned string; do not free it.
+        const char* scheme = g_uri_peek_scheme(arg);
+        if (scheme) {
+            uris.emplace_back(arg);
+            continue;
+        }
+
+        GFile* file = g_file_new_for_commandline_arg(arg);
+        char* uri = g_file_get_uri(file);
+        if (uri) uris.emplace_back(uri);
+        g_free(uri);
+        g_object_unref(file);
+    }
+    return uris;
+}
+
+struct PendingUris {
+    OrionApp* app;
+    std::vector<std::string> uris;
+    int attempts;
+};
+
+static bool
+orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
+{
+    GtkWindow* active = gtk_application_get_active_window(GTK_APPLICATION(self));
+    if (!active || !MAIN_IS_WINDOW(active)) return false;
+
+    // A new window becomes active before its tab view is in the widget tree,
+    // and opening a tab then crashes. Wait until the window is mapped and
+    // the tab view belongs to it.
+    if (!gtk_widget_get_mapped(GTK_WIDGET(active))) return false;
+    OrionWebviewTabView* view = main_window_get_webview_tab_view(MAIN_WINDOW(active));
+    if (!view || gtk_widget_get_root(GTK_WIDGET(view)) != GTK_ROOT(active)) return false;
+
+    for (const auto& uri : uris) {
+        orion::log_info("opening URI from command line: %s", uri.c_str());
+        g_action_group_activate_action(G_ACTION_GROUP(active), "open-uri-in-new-tab", g_variant_new_string(uri.c_str()));
+    }
+    gtk_window_present(active);
+    return true;
+}
+
+void
+orion_app_open_uris(OrionApp* self, std::vector<std::string> uris)
+{
+    if (uris.empty()) return;
+    if (orion_app_open_uris_now(self, uris)) return;
+
+    // At startup the first window is created asynchronously (session restore),
+    // so wait for it. Give up after about 30 s.
+    auto* pending = new PendingUris{ ORION_APP(g_object_ref(self)), std::move(uris), 0 };
+    g_timeout_add(100, [](gpointer data) -> gboolean {
+        auto* pending = static_cast<PendingUris*>(data);
+        bool done = orion_app_open_uris_now(pending->app, pending->uris);
+        if (!done && ++pending->attempts < 300) return G_SOURCE_CONTINUE;
+        if (!done) orion::log_warning("no window to open command-line URIs in");
+        g_object_unref(pending->app);
+        delete pending;
+        return G_SOURCE_REMOVE;
+    }, pending);
+}
+
 static void
 on_remote_activate(GAction* action, GVariant* parameter, OrionApp* self)
 {
-    //parameter should always be argv
+    //parameter should always be argv; URIs were already resolved by the
+    //remote instance (see main.cpp)
+    gsize argc = 0;
+    const gchar** argv = g_variant_get_strv(parameter, &argc);
+    std::vector<std::string> uris;
+    for (gsize i = 1; i < argc; ++i) {
+        if (argv[i] && *argv[i] && argv[i][0] != '-') uris.emplace_back(argv[i]);
+    }
+    g_free(argv);
+
+    if (!uris.empty()) {
+        orion_app_open_uris(self, std::move(uris));
+        return;
+    }
+
     OrionWindow* win = ORION_WINDOW(gtk_application_get_active_window(GTK_APPLICATION(self)));
     if(!win) return;
 
