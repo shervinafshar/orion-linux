@@ -31,6 +31,7 @@
 #include <core/webextensions/runtime.h>
 
 #include "main_window.h"
+#include "util/tab_group_shortcuts.h"
 #include "app.h"
 #include "orion_window_iface.h"
 #include "action/main_window/action.h"
@@ -4939,6 +4940,10 @@ static void
 main_window_init(MainWindow* win)
 {
     std::construct_at(&win->wrapper);
+    // Tab Group keyboard shortcuts; needs the window's profile, set by map time.
+    g_signal_connect(win, "map", G_CALLBACK(+[](GtkWidget* widget, gpointer) {
+        orion::tab_group_shortcuts::attach(MAIN_WINDOW(widget));
+    }), NULL);
     win->wrapper.tab_view_map = new std::map<orion::WindowId, OrionWebviewTabView*>();
     win->wrapper.programmable_button_shortcut_map = new std::map<orion::ProgrammableButtonId, orion::gtk::StrongRefWrapper>();
 
