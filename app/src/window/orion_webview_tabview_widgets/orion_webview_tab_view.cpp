@@ -63,6 +63,7 @@ struct _OrionWebviewTabView
     bool is_tab_group = false;
     bool is_readerable = false;
     bool reader_mode_enabled = false;
+    guint console_errors = 0; // of the selected tab
 
     //aggregate audio state across every tab in this view, kept live via per-container notify listeners
     bool any_tab_playing_audio = false;
@@ -77,6 +78,7 @@ enum {
     PROP_TITLE,
     PROP_URI,
     PROP_IS_READERABLE,
+    PROP_CONSOLE_ERRORS,
     PROP_READER_MODE_ENABLED,
     PROP_CAN_GO_BACK,
     PROP_CAN_GO_FORWARD,
@@ -567,6 +569,7 @@ on_page_selected(AdwTabView* self, GParamSpec* pspec, gpointer user_data)
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "uri", view, "uri", G_BINDING_SYNC_CREATE)));
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "tls-status", view, "tls-status", G_BINDING_SYNC_CREATE)));
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "is-readerable", view, "is-readerable", G_BINDING_SYNC_CREATE)));
+    property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "console-errors", view, "console-errors", G_BINDING_SYNC_CREATE)));
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "reader-mode-enabled", view, "reader-mode-enabled", G_BINDING_SYNC_CREATE)));
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "back-list", view, "back-list", G_BINDING_SYNC_CREATE)));
     property_bindings.emplace_back(g_object_ref(g_object_bind_property(child, "forward-list", view, "forward-list", G_BINDING_SYNC_CREATE)));
@@ -2098,6 +2101,12 @@ orion_webview_tab_view_set_property(GObject* object, guint prop_id, const GValue
             self->is_readerable = g_value_get_boolean(value);
             g_object_notify_by_pspec(object, pspec);
             break;
+        case PROP_CONSOLE_ERRORS:
+            if(self->console_errors != g_value_get_uint(value)) {
+                self->console_errors = g_value_get_uint(value);
+                g_object_notify_by_pspec(object, pspec);
+            }
+            break;
         case PROP_READER_MODE_ENABLED:
             self->reader_mode_enabled = g_value_get_boolean(value);
             //orion::log_debug("reader enabled: %s", self->reader_mode_enabled?"true":"false");
@@ -2136,6 +2145,9 @@ orion_webview_tab_view_get_property(GObject* object, guint prop_id, GValue* valu
         }
         case PROP_IS_READERABLE:
             g_value_set_boolean(value, self->is_readerable);
+            break;
+        case PROP_CONSOLE_ERRORS:
+            g_value_set_uint(value, self->console_errors);
             break;
         case PROP_READER_MODE_ENABLED:
             g_value_set_boolean(value, self->reader_mode_enabled);
@@ -2196,6 +2208,9 @@ orion_webview_tab_view_class_init(OrionWebviewTabViewClass* klass)
             NULL,
             "",
             GParamFlags(G_PARAM_STATIC_STRINGS | G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY));
+    obj_properties[PROP_CONSOLE_ERRORS] = g_param_spec_uint(
+        "console-errors", NULL, NULL, 0, G_MAXUINT, 0,
+        GParamFlags(G_PARAM_STATIC_STRINGS | G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY));
     obj_properties[PROP_IS_READERABLE] = 
         g_param_spec_boolean(
             "is-readerable",

@@ -129,6 +129,8 @@ struct _OrionWebviewTabContent
     guint prev_webkit_forward_list_len;
     gboolean is_on_custom_widget; // is Start Page?
     gboolean is_readerable;
+    // JavaScript errors the current page logged (reset when a page starts loading).
+    guint console_errors;
     gboolean next_load_finished_should_show_webview;
     gboolean show_favicons_inside_tabs;
     orion::ObserverId show_favicons_inside_tabs_observer;
@@ -191,6 +193,7 @@ enum {
     PROP_TLS_STATUS,
     PROP_BACK_LIST,
     PROP_FORWARD_LIST,
+    PROP_CONSOLE_ERRORS,
     N_PROPS,
 };
 
@@ -4525,10 +4528,33 @@ orion_webview_tab_content_new_from_dto(
 }
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+// Console errors indicator: Orion's web process extension reports each
+// console error of the page ("orion-console-error").
+static gboolean
+on_content_webview_user_message(WebKitWebView* view, WebKitUserMessage* message, OrionWebviewTabContent* self)
+{
+    if (g_strcmp0(webkit_user_message_get_name(message), "orion-console-error") != 0) return FALSE;
+    self->console_errors++;
+    g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_CONSOLE_ERRORS]);
+    return TRUE;
+}
+
+static void
+on_content_webview_load_changed_console(WebKitWebView* view, WebKitLoadEvent event, OrionWebviewTabContent* self)
+{
+    if (event != WEBKIT_LOAD_STARTED || self->console_errors == 0) return;
+    self->console_errors = 0;
+    g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_CONSOLE_ERRORS]);
+}
+
 static void
 orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool run_constructed)
 {
     gtk_widget_set_parent(GTK_WIDGET(self->content_webview), GTK_WIDGET(self));
+    g_signal_connect_object(self->content_webview, "user-message-received",
+        G_CALLBACK(on_content_webview_user_message), self, G_CONNECT_DEFAULT);
+    g_signal_connect_object(self->content_webview, "load-changed",
+        G_CALLBACK(on_content_webview_load_changed_console), self, G_CONNECT_DEFAULT);
     orion_webkit_webview_set_page_tweaks_enabled(ORION_WEBKIT_WEBVIEW(self->content_webview), TRUE);
 
     g_signal_connect_object(
@@ -4926,6 +4952,9 @@ orion_webview_tab_content_get_property(GObject* object, guint property_id, GValu
             break;
         case PROP_BLOCKED_POPUPS_COUNT:
             g_value_set_uint(value, (guint)self->blocked_popup_urls.size());
+            break;
+        case PROP_CONSOLE_ERRORS:
+            g_value_set_uint(value, self->console_errors);
             break;
         case PROP_IS_READERABLE:
             g_value_set_boolean(value, self->is_on_custom_widget?false:self->is_readerable);
@@ -5485,6 +5514,8 @@ orion_webview_tab_content_class_init(OrionWebviewTabContentClass* klass)
         "can-go-back", NULL, NULL, false, GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_CAN_GO_FORWARD] = g_param_spec_boolean(
         "can-go-forward", NULL, NULL, false, GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
+    obj_properties[PROP_CONSOLE_ERRORS] = g_param_spec_uint(
+        "console-errors", NULL, NULL, 0, G_MAXUINT, 0, GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_BLOCKED_POPUPS_COUNT] = g_param_spec_uint(
         "blocked-popups-count", NULL, NULL, 0, G_MAXUINT, 0, GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_READERABLE] = g_param_spec_boolean("is-readerable", NULL, NULL, false,

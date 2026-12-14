@@ -246,7 +246,7 @@ static std::vector<ActionCallback> action_callbacks
     ACTION(toggle_web_inspector),
 	// TODO: ACTION(show_design_tools),
 	// TODO: ACTION(enter_responsive_design_mode),
-	// TODO: ACTION(open_console),
+	ACTION(open_console),
 	// TODO: ACTION(open_network),
 	// TODO: ACTION(open_storage),
 	// TODO: ACTION(open_resources),

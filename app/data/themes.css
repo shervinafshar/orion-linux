@@ -476,6 +476,11 @@ dimming {
   opacity: 1;
 }
 
+/* Console errors indicator: the page logged errors */
+#main-window #header-bar-box .address-entry-container .console-errors-button {
+  color: @error_color;
+}
+
 #main-window #header-bar-box .popup-blocked-message {
   background-color: @view_bg_color;
   border-radius: 8px;
