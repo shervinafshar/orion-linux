@@ -2828,6 +2828,19 @@ get_header_bar_center_alignment(gboolean show_compact_tab_bar)
     return show_compact_tab_bar?GTK_ALIGN_FILL:GTK_ALIGN_CENTER;
 }
 
+// Console errors indicator (bound in header_bar.blp).
+static gboolean
+console_errors_visible(HeaderBar* self, guint errors)
+{
+    return errors > 0;
+}
+
+static gchar*
+console_errors_label(HeaderBar* self, guint errors)
+{
+    return errors > 99 ? g_strdup("99+") : g_strdup_printf("%u", errors);
+}
+
 static void
 header_bar_class_init(HeaderBarClass* klass)
 {
@@ -2984,6 +2997,8 @@ header_bar_class_init(HeaderBarClass* klass)
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, back_forward_buttons_box);
 
     gtk_widget_class_bind_template_callback(widget_class, on_header_bar_map);
+    gtk_widget_class_bind_template_callback(widget_class, console_errors_visible);
+    gtk_widget_class_bind_template_callback(widget_class, console_errors_label);
     gtk_widget_class_bind_template_callback(widget_class, on_header_bar_unmap);
     gtk_widget_class_bind_template_callback(widget_class, get_header_bar_center_alignment);
     gtk_widget_class_bind_template_callback(widget_class, on_sidebar_button_clicked);

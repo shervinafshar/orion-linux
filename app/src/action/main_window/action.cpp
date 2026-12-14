@@ -3184,7 +3184,12 @@ void
 enter_responsive_design_mode(GSimpleAction* self, GVariant* parameter, gpointer user_data) {}
 
 void
-open_console(GSimpleAction* self, GVariant* parameter, gpointer user_data) {}
+open_console(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    // The Web Inspector of the current tab (its console shows the errors).
+    MainWindow* win = MAIN_WINDOW(user_data);
+    orion_webview_tab_view_show_web_inspector(main_window_get_webview_tab_view(win));
+}
 
 void
 open_network(GSimpleAction* self, GVariant* parameter, gpointer user_data) {}

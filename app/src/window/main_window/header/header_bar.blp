@@ -280,6 +280,24 @@ template $HeaderBar : Box {
                     clicked => $on_reader_button_clicked();
                   }
 
+                  // Console errors indicator: the current page logged errors.
+                  Button console_errors_button {
+                    // Always shown while there are errors (not a hover-only button).
+                    styles ["opaque-background", "console-errors-button"]
+                    tooltip-text: _("This page has errors. Show the console.");
+                    action-name: "win.open-console";
+                    visible: bind $console_errors_visible(template.root as <$MainWindow>.tab-view as <$OrionWebviewTabView>.console-errors as <uint>) as <bool>;
+                    Box {
+                      spacing: 3;
+                      Image {
+                        icon-name: "dialog-warning-symbolic";
+                      }
+                      Label {
+                        label: bind $console_errors_label(template.root as <$MainWindow>.tab-view as <$OrionWebviewTabView>.console-errors as <uint>) as <string>;
+                      }
+                    }
+                  }
+
                   Button rss_feeds_button {
                     visible: false; // TODO: does not work properly yet
                     styles ["hidden-button", "opaque-background"]

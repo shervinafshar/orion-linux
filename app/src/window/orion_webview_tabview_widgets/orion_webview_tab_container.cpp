@@ -26,6 +26,7 @@ namespace {
         orion::TabId parent_id;
         std::vector<orion::gtk::GObjectPtr> property_bindings;
         orion::UnixTimeUtc64 last_active_time;
+        guint console_errors = 0; // mirrors the content's "console-errors"
     };
 }
 
@@ -68,6 +69,7 @@ enum {
     PROP_TLS_STATUS,
     PROP_BACK_LIST,
     PROP_FORWARD_LIST,
+    PROP_CONSOLE_ERRORS,
     N_PROPS,
 };
 
@@ -224,6 +226,7 @@ orion_webview_tab_container_set_child_content(OrionWebviewTabContainer* containe
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "can-go-back", container, "can-go-back", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "can-go-forward", container, "can-go-forward", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-readerable", container, "is-readerable", G_BINDING_SYNC_CREATE))));
+            property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "console-errors", container, "console-errors", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "reader-mode-enabled", container, "reader-mode-enabled", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-playing-audio", container, "is-playing-audio", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-muted", container, "is-muted", G_BINDING_SYNC_CREATE))));
@@ -514,6 +517,12 @@ orion_webview_tab_container_set_property(GObject* object, guint property_id, con
             break;
         case PROP_IS_READERABLE:
             break;
+        case PROP_CONSOLE_ERRORS:
+            if(self->cpp_data.console_errors != g_value_get_uint(value)) {
+                self->cpp_data.console_errors = g_value_get_uint(value);
+                g_object_notify_by_pspec(object, pspec);
+            }
+            break;
         case PROP_READER_MODE_ENABLED:
             break;
         case PROP_IS_PLAYING_AUDIO:
@@ -780,6 +789,9 @@ orion_webview_tab_container_get_property(GObject* object, guint prop_id, GValue*
         case PROP_IS_READERABLE:
             g_value_set_boolean(value, orion_webview_tab_container_get_is_readerable(self));
             break;
+        case PROP_CONSOLE_ERRORS:
+            g_value_set_uint(value, self->cpp_data.console_errors);
+            break;
         case PROP_READER_MODE_ENABLED:
             g_value_set_boolean(value, orion_webview_tab_container_get_reader_mode_enabled(self));
             break;
@@ -836,6 +848,8 @@ orion_webview_tab_container_class_init(OrionWebviewTabContainerClass* klass)
         "can-go-back", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_CAN_GO_FORWARD] = g_param_spec_boolean(
         "can-go-forward", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+    obj_properties[PROP_CONSOLE_ERRORS] = g_param_spec_uint(
+        "console-errors", NULL, NULL, 0, G_MAXUINT, 0, GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_READERABLE] = g_param_spec_boolean(
         "is-readerable", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_READER_MODE_ENABLED] = g_param_spec_boolean(
