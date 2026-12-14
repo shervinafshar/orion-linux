@@ -4,6 +4,7 @@
 #include <core/webextensions/extension.h>
 #include <core/webextensions/private/permissions.h>
 #include <core/webextensions/repository.h>
+#include <core/webextensions/granted_permissions.h>
 #include <core/webextensions/runtime_impl.h>
 #include <rfl/json.hpp>
 
@@ -75,28 +76,106 @@ void
 PermissionsImpl::request(
     v2::Promise<bool> promise, const v2::PermissionSet& permissions)
 {
-    if(!extension_for(promise.extension_id())) {
-        promise.reject("No extension with id " + promise.extension_id());
+    const std::string extension_id = promise.extension_id();
+    auto extension = extension_for(extension_id);
+    if(!extension) {
+        promise.reject("No extension with id " + extension_id);
+        return;
+    }
+    const v2::PermissionSetStorage active = active_permissions_for(extension_id);
+    if(contains_all(active, permissions)) {
+        promise.resolve(true); // nothing new to ask for
         return;
     }
 
-    // The shim never grants new privileges without a browser permission prompt.
-    // A request for permissions which are already active succeeds without one.
-    promise.resolve(contains_all(active_permissions_for(promise.extension_id()), permissions));
+    // Only optional permissions from the manifest may be requested. Manifest
+    // V2 lists optional host patterns among optional_permissions.
+    std::vector<std::string> optional_named;
+    std::vector<std::string> optional_hosts = extension->optional_host_permissions();
+    for(const auto& permission : extension->optional_permissions()) {
+        (is_origin_permission(permission) ? optional_hosts : optional_named).push_back(permission);
+    }
+    const auto in = [](const std::vector<std::string>& list, const std::string& value) {
+        return std::find(list.begin(), list.end(), value) != list.end();
+    };
+    const auto active_named = active.permissions.value_or(std::vector<std::string>());
+    std::vector<std::string> ask_permissions;
+    std::vector<std::string> ask_origins;
+    if(permissions.permissions) {
+        for(const auto& permission : *permissions.permissions) {
+            if(in(active_named, permission)) continue;
+            if(!in(optional_named, permission)) {
+                promise.reject("Only permissions specified in the manifest may be requested.");
+                return;
+            }
+            ask_permissions.push_back(permission);
+        }
+    }
+    if(permissions.origins) {
+        const bool optional_all = in(optional_hosts, "<all_urls>") || in(optional_hosts, "*://*/*");
+        for(const auto& origin : *permissions.origins) {
+            const std::vector<std::string> one{origin};
+            const v2::PermissionSetStorage just_origin{.permissions = std::nullopt, .origins = one, .data_collection = std::nullopt};
+            if(contains_all(active, v2::from_storage(just_origin))) continue;
+            if(!in(optional_hosts, origin) && !optional_all) {
+                promise.reject("Only permissions specified in the manifest may be requested.");
+                return;
+            }
+            ask_origins.push_back(origin);
+        }
+    }
+    if(ask_permissions.empty() && ask_origins.empty()) {
+        promise.resolve(true);
+        return;
+    }
+
+    auto world = m_profile_world.lock();
+    orion::PermissionPromptProvider* provider = world ? world->core_api().permission_prompt_provider() : nullptr;
+    if(!provider) {
+        promise.resolve(false); // nobody can say yes
+        return;
+    }
+    const orion::PermissionPromptRequest prompt{
+        .extension_id = extension_id,
+        .extension_name = extension->default_title().value_or(extension_id),
+        .permissions = ask_permissions,
+        .origins = ask_origins,
+    };
+    std::weak_ptr<bool> alive = m_alive;
+    provider->prompt(prompt, [this, alive, promise, extension_id, ask_permissions, ask_origins](bool allowed) {
+        auto a = alive.lock();
+        if(!a || !*a) return;
+        if(!allowed) {
+            promise.resolve(false);
+            return;
+        }
+        GrantedPermissions::instance().add(extension_id, {.permissions = ask_permissions, .origins = ask_origins});
+        promise.resolve(true);
+        const v2::PermissionSetStorage added{.permissions = ask_permissions, .origins = ask_origins, .data_collection = std::nullopt};
+        onAdded.notify_extension(extension_id, v2::from_storage(added));
+    });
 }
 
 void
 PermissionsImpl::remove(
-    v2::Promise<bool> promise, const v2::PermissionSet&)
+    v2::Promise<bool> promise, const v2::PermissionSet& permissions)
 {
-    if(!extension_for(promise.extension_id())) {
-        promise.reject("No extension with id " + promise.extension_id());
+    const std::string extension_id = promise.extension_id();
+    if(!extension_for(extension_id)) {
+        promise.reject("No extension with id " + extension_id);
         return;
     }
-
-    // Required manifest permissions cannot be removed, and this shim does not
-    // yet persist optional grants.
-    promise.resolve(false);
+    // Only granted optional permissions can be removed; required ones stay.
+    GrantedPermissions::Grants grants{
+        .permissions = permissions.permissions ? *permissions.permissions : std::vector<std::string>(),
+        .origins = permissions.origins ? *permissions.origins : std::vector<std::string>(),
+    };
+    const bool removed = GrantedPermissions::instance().remove(extension_id, grants);
+    promise.resolve(removed);
+    if(removed) {
+        const v2::PermissionSetStorage set{.permissions = grants.permissions, .origins = grants.origins, .data_collection = std::nullopt};
+        onRemoved.notify_extension(extension_id, v2::from_storage(set));
+    }
 }
 
 void
@@ -176,6 +255,9 @@ PermissionsImpl::active_permissions_for(const std::string& extension_id) const
 
     for(const auto& content_script : extension->content_scripts()) {
         origins.insert(content_script.matches.begin(), content_script.matches.end());
+    }
+    for(const auto& origin : GrantedPermissions::instance().get(extension_id).origins) {
+        origins.insert(origin);
     }
 
     return {

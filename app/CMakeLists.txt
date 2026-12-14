@@ -28,6 +28,7 @@ add_executable(${APPLICATION_COMMAND}
   src/app.cpp
   src/app_downloader.cpp
   src/app_password_storage.cpp
+  src/app_permission_prompt.cpp
   src/app_profile_data_holder.cpp
   src/platform/libsecret/libsecret.cpp
   src/accel/accel.cpp

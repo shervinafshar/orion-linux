@@ -3,6 +3,7 @@
 #include <common/src/coalesce.h>
 #include <core/webextensions/extension.h>
 #include <core/webextensions/repository.h>
+#include <core/webextensions/granted_permissions.h>
 
 #include <algorithm>
 #include <cctype>
@@ -31,6 +32,9 @@ public:
     std::vector<std::string> background_script_uris() const override;
     std::vector<WebExtensionContentScript> content_scripts() const override;
     std::vector<std::string> permissions() const override;
+    std::vector<std::string> api_permissions() const override;
+    std::vector<std::string> optional_permissions() const override;
+    std::vector<std::string> optional_host_permissions() const override;
     bool can_access_url(const std::string& url) const override;
 
     std::optional<std::string> default_title() const override;
@@ -207,7 +211,37 @@ WebExtensionImpl::permissions() const
     if (!m_debug_mode) {
         std::erase(permissions, "debug");
     }
+    // Optional permissions the user granted (only those still declared).
+    const auto optional = optional_permissions();
+    for (const auto& granted : GrantedPermissions::instance().get(m_extension_id.value).permissions) {
+        if (std::find(optional.begin(), optional.end(), granted) != optional.end()
+            && std::find(permissions.begin(), permissions.end(), granted) == permissions.end()) {
+            permissions.push_back(granted);
+        }
+    }
     return permissions;
+}
+
+std::vector<std::string>
+WebExtensionImpl::optional_permissions() const
+{
+    return m_resources->manifest().optional_permissions.value_or(std::vector<std::string>());
+}
+
+std::vector<std::string>
+WebExtensionImpl::optional_host_permissions() const
+{
+    return m_resources->manifest().optional_host_permissions.value_or(std::vector<std::string>());
+}
+
+std::vector<std::string>
+WebExtensionImpl::api_permissions() const
+{
+    auto all = permissions();
+    for (const auto& optional : optional_permissions()) {
+        if (std::find(all.begin(), all.end(), optional) == all.end()) all.push_back(optional);
+    }
+    return all;
 }
 
 namespace {
@@ -300,6 +334,10 @@ WebExtensionImpl::can_access_url(const std::string& url) const
     // Content script matches also grant access to those hosts, as in Chrome.
     for(const auto& script : content_scripts()) {
         patterns.insert(patterns.end(), script.matches.begin(), script.matches.end());
+    }
+    // Hosts the user granted through permissions.request.
+    for(const auto& origin : GrantedPermissions::instance().get(m_extension_id.value).origins) {
+        patterns.push_back(origin);
     }
     return std::any_of(patterns.begin(), patterns.end(),
         [&uri](const std::string& pattern) { return match_pattern_matches(pattern, uri); });

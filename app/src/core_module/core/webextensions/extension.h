@@ -50,7 +50,15 @@ public:
     virtual bool uses_background_service_worker() const = 0;
     virtual std::vector<std::string> background_script_uris() const = 0;
     virtual std::vector<WebExtensionContentScript> content_scripts() const = 0;
+    // Declared permissions plus optional ones the user granted.
     virtual std::vector<std::string> permissions() const = 0;
+    // Declared plus all optional permissions: the APIs the bridge script
+    // creates, so a later grant works without reloading. Calls still check
+    // permissions().
+    virtual std::vector<std::string> api_permissions() const = 0;
+    // optional_permissions / optional_host_permissions from the manifest.
+    virtual std::vector<std::string> optional_permissions() const = 0;
+    virtual std::vector<std::string> optional_host_permissions() const = 0;
     // Whether the extension's host permissions (host_permissions, host
     // patterns in permissions, content script matches) cover url.
     virtual bool can_access_url(const std::string& url) const = 0;

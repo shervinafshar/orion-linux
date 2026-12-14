@@ -40,6 +40,7 @@
 #include <core/dto/programmable_button_dto.h>
 #include <core/webkit_bridge/API/bridge.h>
 #include <core/notification_provider.h>
+#include <core/permission_prompt_provider.h>
 
 // New coroutine style (see coroutine.h for details):
 #define AWAIT(function, ...) co_await async(invoke(global_core_api,&orion::CoreApi::function),##__VA_ARGS__)
@@ -130,6 +131,10 @@ public:
     // with shown notifications through notification_event().
     void set_notification_provider(NotificationProvider* provider);
     NotificationProvider& notification_provider() const;
+    // Host-provided prompt for permissions.request (permission_prompt_provider.h);
+    // null denies every request.
+    void set_permission_prompt_provider(PermissionPromptProvider* provider) { m_permission_prompt_provider = provider; }
+    PermissionPromptProvider* permission_prompt_provider() const { return m_permission_prompt_provider; }
     Observable<NotificationEvent>& notification_event() const { return *m_notification_event; }
     void set_downloader_factory(DownloaderFactory* factory);
     std::shared_ptr<Downloader> create_downloader();
@@ -1201,6 +1206,7 @@ private:
     PasswordStorage* m_password_storage = nullptr;
     DownloaderFactory* m_downloader_factory = nullptr;
     NotificationProvider* m_notification_provider = nullptr;
+    PermissionPromptProvider* m_permission_prompt_provider = nullptr;
     std::shared_ptr<ProfilesDb> m_profiles_db;
     std::shared_ptr<SyncService> m_sync_service;
     //this could've been unique_ptr if we didn't safeguard asynch callbacks with shared ptr ref guard

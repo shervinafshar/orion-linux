@@ -46,5 +46,7 @@ message Manifest {
     ManifestBackground background;
     repeatable string permissions;
     repeatable string host_permissions;
+    repeatable string optional_permissions;
+    repeatable string optional_host_permissions;
     repeatable ManifestContentScript content_scripts;
 }

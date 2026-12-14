@@ -10,6 +10,7 @@
 #include "app.h"
 #include "app_downloader.h"
 #include "app_password_storage.h"
+#include "app_permission_prompt.h"
 #include "webextensions/webview_factory_host.h"
 #include "util/webkit_util.h"
 
@@ -216,6 +217,7 @@ init(int argc, char** argv, char** envp, int* exit_status)
         auto core_api = global_core_api;
         core_api->set_debug_mode(debug_mode);
         core_api->set_password_storage(orion::app_password_storage());
+        core_api->set_permission_prompt_provider(orion::app_permission_prompt_provider());
         core_api->set_downloader_factory(orion::app_downloader_factory());
 
         VERIFY(core_api->init());
