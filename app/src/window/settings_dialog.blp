@@ -505,7 +505,6 @@ template $SettingsDialog: Adw.Dialog {
                 }
                 margin-end:140;
                 Button {
-                  sensitive: false; // TODO: implement this
                   halign:start; 
                   label:_("Import…");
                   clicked => $on_import_browser_data_clicked();
@@ -522,7 +521,7 @@ template $SettingsDialog: Adw.Dialog {
                   halign:fill;
                   hexpand:true;
                   wrap:true;
-                  label:_("Import your bookmarks, history, passwords and more from other browsers.");
+                  label:_("Import your bookmarks and history from other browsers.");
                 }
               }
 

@@ -22,6 +22,8 @@
 #include <common/src/filter_list.h>
 #include <core/bookmark_html_exporter.h>
 #include <core/bookmark_html_importer.h>
+#include <common/src/time_util.h>
+#include <cstdlib>
 #include <core/filter_list_metadata.h>
 #include <core/settings.h>
 
@@ -960,6 +962,68 @@ CoreApi::import_bookmarks_from_html(
         SUCCEED();
     }).then_or_error([reply=std::move(reply),num_imported](Error err) {
         reply(*num_imported, err);
+    });
+}
+
+std::vector<BrowserImportSource>
+CoreApi::find_browser_import_sources() const
+{
+    const char* home = std::getenv("HOME");
+    return home && *home ? orion::find_browser_import_sources(home) : std::vector<BrowserImportSource>{};
+}
+
+void
+CoreApi::import_from_browser(
+    ProfileId profile_id, BrowserImportSource source, bool bookmarks, bool history,
+    std::function<void(ImportFromBrowserReply)> reply)
+{
+    auto result = std::make_shared<ImportFromBrowserReply>();
+    auto html = std::make_shared<std::string>();
+    auto entries_change = std::make_shared<HistoryEntriesChange>();
+    auto days_change = std::make_shared<HistoryEntryDaysChange>();
+
+    dispatch(on_disk_thread(), [=,guard=shared_from_this(),this] {
+        if (history) {
+            // The last 90 days, newest first, one entry per page.
+            constexpr int64_t history_days = 90;
+            constexpr size_t max_history_entries = 20000;
+            const int64_t since = orion::tm::unix_time_utc64_now().value - history_days * 24 * 60 * 60;
+            std::vector<CreateHistoryEntryQuery> entries;
+            VERIFY(browser_history(source, since, max_history_entries, &entries));
+
+            DbTx tx{};
+            VERIFY(m_profiles_db->begin(&tx));
+            for (auto& entry : entries) {
+                entry.profile_id = profile_id;
+                VERIFY(m_profiles_db->create_history_entry(entry, nullptr, entries_change.get(), days_change.get()));
+            }
+            VERIFY(tx.commit());
+            result->history = static_cast<int>(entries.size());
+        }
+        if (bookmarks) {
+            int count = 0;
+            VERIFY(browser_bookmarks_as_html(source, html.get(), &count));
+        }
+        SUCCEED();
+    }).then_or_error([=,guard=shared_from_this(),this](Error err) {
+        if (!entries_change->created.empty()) {
+            m_history_entries_change->notify(std::move(*entries_change));
+        }
+        if (!days_change->created.empty() || !days_change->updated.empty() || !days_change->deleted.empty()) {
+            m_history_entry_days_change->notify(std::move(*days_change));
+        }
+        if (err || !bookmarks || html->empty()) {
+            result->err = err;
+            reply(*result);
+            return;
+        }
+        // Into a new folder named after the browser, like an HTML import.
+        import_bookmarks_from_html(profile_id, *html, "Imported from " + source.browser_name,
+            [result, reply](int num_imported, Error err) {
+                result->err = err;
+                result->bookmarks = num_imported;
+                reply(*result);
+            });
     });
 }
 

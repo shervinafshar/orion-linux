@@ -9,6 +9,7 @@
 #include <core/dto/bookmark_dto.h>
 #include <core/dto/bookmark_folder_dto.h>
 #include <core/dto/history_entry_dto.h>
+#include <core/browser_import.h>
 #include <core/dto/profile_dto.h>
 #include <core/dto/reading_list_entry_dto.h>
 #include <core/profiles_db/download_cleanup_service.h>
@@ -247,6 +248,17 @@ public:
         const std::string& html,
         const std::string& folder_name_prefix,
         std::function<void(int num_imported, Error err)> reply);
+
+    // Other browsers' profiles on this computer (browser_import.h).
+    std::vector<BrowserImportSource> find_browser_import_sources() const;
+    struct ImportFromBrowserReply {
+        Error err;
+        int bookmarks = 0; // imported into a new "Imported from <browser>" folder
+        int history = 0;   // pages from the last 90 days
+    };
+    void import_from_browser(
+        ProfileId profile_id, BrowserImportSource source, bool bookmarks, bool history,
+        std::function<void(ImportFromBrowserReply)> reply);
 
     //-------------------------------------------------------------------------
     // Bookmarks
