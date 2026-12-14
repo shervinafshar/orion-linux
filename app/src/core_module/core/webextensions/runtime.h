@@ -31,6 +31,20 @@ public:
     typedef GetExtensionsCompletionHandler OnExtensionsUpdateDelegate;
 
     MulticastDelegate<WebExtensionList> on_extensions_update;
+
+    // Toolbar badge set through action.setBadgeText/setBadgeBackgroundColor.
+    // on_action_update fires with the extension id when it changes.
+    struct ActionBadge {
+        std::string text;
+        std::optional<std::string> background_color; // CSS color
+    };
+    typedef std::function<void(std::string)> OnActionUpdateDelegate;
+    MulticastDelegate<std::string> on_action_update;
+    // The badge for tab_id (falls back to the extension-wide badge), or
+    // the extension-wide badge when tab_id is empty.
+    virtual ActionBadge action_badge(
+        const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const = 0;
+
     virtual std::optional<WebExtensionList> get_extensions() = 0;
     virtual bool is_ready() const = 0;
     virtual void when_ready(std::function<void()> reply) = 0;

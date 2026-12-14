@@ -26,7 +26,16 @@ dictionary ActionSetIconDetails {
     optional integer windowId;
 };
 
+[AdditionalProperties=false]
+dictionary ActionTabDetails {
+    optional integer tabId;
+
+    [Tags=Firefox]
+    optional integer windowId;
+};
+
 callback ActionVoidCallback = void();
+callback ActionStringCallback = void(string result);
 
 [Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
 [Global="action"]
@@ -47,6 +56,14 @@ interface Action {
     function void setBadgeText(
         ActionBadgeTextDetails details,
         ActionVoidCallback callback
+    );
+
+    function Promise<string> getBadgeText(ActionTabDetails details);
+
+    [Tags=Chrome]
+    function void getBadgeText(
+        ActionTabDetails details,
+        ActionStringCallback callback
     );
 
     function Promise<void> setIcon(ActionSetIconDetails details);

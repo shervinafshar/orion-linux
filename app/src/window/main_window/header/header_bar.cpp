@@ -40,6 +40,7 @@ namespace {
 
         std::vector<ExtensionButton> extension_buttons;
         std::shared_ptr<WebExtensionsRuntime::OnExtensionsUpdateDelegate> on_extensions_update_delegate;
+        std::shared_ptr<WebExtensionsRuntime::OnActionUpdateDelegate> on_action_update_delegate;
     };
 }
 
@@ -1107,12 +1108,76 @@ extension_button_new(const WebExtension& extension)
     }
     gtk_widget_add_css_class(GTK_WIDGET(extension_button), "toolbar-button");
     gtk_widget_add_css_class(GTK_WIDGET(extension_button), "extension-button");
+
+    // Badge (action.setBadgeText) drawn over the bottom-right of the icon.
+    {
+        GtkWidget* content = gtk_button_get_child(extension_button);
+        GtkWidget* overlay = gtk_overlay_new();
+        if (content) {
+            g_object_ref(content);
+            gtk_button_set_child(extension_button, NULL);
+            gtk_overlay_set_child(GTK_OVERLAY(overlay), content);
+            g_object_unref(content);
+        }
+        GtkWidget* badge = gtk_label_new(NULL);
+        gtk_widget_add_css_class(badge, "extension-badge");
+        gtk_widget_set_halign(badge, GTK_ALIGN_END);
+        gtk_widget_set_valign(badge, GTK_ALIGN_END);
+        gtk_widget_set_can_target(badge, FALSE);
+        gtk_widget_set_visible(badge, FALSE);
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), badge);
+        gtk_button_set_child(extension_button, overlay);
+        g_object_set_data(G_OBJECT(extension_button), "orion-extension-badge", badge);
+    }
+
     gtk_box_append(box, GTK_WIDGET(extension_button));
     GtkLabel* label = GTK_LABEL(gtk_label_new(extension.default_title().value_or("<null>").c_str()));
     gtk_widget_add_css_class(GTK_WIDGET(label), "toolbar-item-label");
     gtk_widget_set_visible(GTK_WIDGET(label), FALSE);
     gtk_box_append(box, GTK_WIDGET(label));
     return orion::gtk::GObjectPtr((GObject*)g_object_ref(box));
+}
+
+// Shows each extension's badge for the window's current tab.
+static void
+update_extension_badges(HeaderBar* self)
+{
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(self));
+    if (!root || !MAIN_IS_WINDOW(root)) return;
+    MainWindow* win = MAIN_WINDOW(root);
+    WebExtensionsRuntime& runtime = main_window_get_current_extensions_runtime(win);
+    const orion::TabId tab_id = main_window_get_current_tab_id(win);
+    std::optional<int64_t> tab = tab_id.value ? std::optional<int64_t>(tab_id.value) : std::nullopt;
+
+    for (auto& extension_button : self->cpp_wrapper.extension_buttons) {
+        auto extension = extension_button.extension.lock();
+        if (!extension) continue;
+        GtkWidget* button = gtk_widget_get_first_child(GTK_WIDGET(extension_button.widget.get()));
+        if (!button) continue;
+        auto* badge = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(button), "orion-extension-badge"));
+        if (!badge) continue;
+
+        const auto state = runtime.action_badge(extension->extension_id(), tab);
+        if (state.text.empty()) {
+            gtk_widget_set_visible(badge, FALSE);
+            continue;
+        }
+        const std::string background = state.background_color.value_or("#d00000");
+        char* escaped_text = g_markup_escape_text(state.text.c_str(), -1);
+        char* escaped_bg = g_markup_escape_text(background.c_str(), -1);
+        std::string markup = std::string("<span background=\"") + escaped_bg
+            + "\" foreground=\"white\" size=\"small\" weight=\"bold\"> " + escaped_text + " </span>";
+        g_free(escaped_text);
+        g_free(escaped_bg);
+        gtk_label_set_markup(GTK_LABEL(badge), markup.c_str());
+        gtk_widget_set_visible(badge, TRUE);
+    }
+}
+
+static void
+on_window_uri_notify_update_badges(GObject*, GParamSpec*, gpointer user_data)
+{
+    update_extension_badges(APP_HEADER_BAR(user_data));
 }
 
 static void
@@ -1148,6 +1213,7 @@ on_extensions_change(HeaderBar* self, WebExtensionList extension_list)
     }
 
     update_toolbar_item_label_visibility(self);
+    update_extension_badges(self);
 }
 
 static void
@@ -1165,6 +1231,13 @@ header_bar_reload_profile(HeaderBar* self)
     WebExtensionsRuntime& runtime = main_window_get_current_extensions_runtime(MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(self))));
     self->cpp_wrapper.on_extensions_update_delegate = std::make_shared<WebExtensionsRuntime::OnExtensionsUpdateDelegate>(on_extensions_update_cb);
     runtime.on_extensions_update += self->cpp_wrapper.on_extensions_update_delegate;
+    self->cpp_wrapper.on_action_update_delegate = std::make_shared<WebExtensionsRuntime::OnActionUpdateDelegate>(
+        [weak_ref](std::string) {
+            auto ref = weak_ref.lock();
+            if (!ref) return;
+            update_extension_badges(APP_HEADER_BAR(ref.get()));
+        });
+    runtime.on_action_update += self->cpp_wrapper.on_action_update_delegate;
     std::optional<WebExtensionList> extension_list = runtime.get_extensions();
     if(extension_list) {
         on_extensions_change(self, extension_list.value());
@@ -2634,6 +2707,8 @@ header_bar_root(GtkWidget* widget)
     }
 
     g_signal_connect(win, "notify::profile-id", G_CALLBACK(on_profile_id_notify), self);
+    // Tab switches change the window URI; per-tab badges follow the tab.
+    g_signal_connect_object(win, "notify::uri", G_CALLBACK(on_window_uri_notify_update_badges), self, G_CONNECT_DEFAULT);
     header_bar_reload_profile(self);
     
     GActionMap* map = G_ACTION_MAP(gtk_widget_get_root(widget));
