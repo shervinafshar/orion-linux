@@ -69,15 +69,9 @@ ContextMenuHelper::ContextMenuHelper(OrionWebkitWebview* view, OrionWindow* win,
         }
     }
 
-    media_items = {
-        webkit_context_menu_item_new_from_stock_action_with_label(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_GO_BACK, "NOT IMPLEMENTED")
-        //TODO cant play media
-    };
-
-    scrollbar_items = {
-        webkit_context_menu_item_new_from_stock_action_with_label(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_GO_BACK, "NOT IMPLEMENTED")
-        //TODO wont show a contextmenu for some reason
-    };
+    // media_items are taken from WebKit's own menu in populate(): only WebKit
+    // knows the element's state (Play or Pause, Mute or Unmute, ...).
+    // Scrollbars get no items of their own.
 
     selection_items = {
         webkit_context_menu_item_new_from_stock_action(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_COPY),
@@ -103,30 +97,75 @@ ContextMenuHelper::ContextMenuHelper(OrionWebkitWebview* view, OrionWindow* win,
     }
 }
 
+static bool
+is_media_action(WebKitContextMenuAction action)
+{
+    switch (action) {
+    case WEBKIT_CONTEXT_MENU_ACTION_MEDIA_PLAY:
+    case WEBKIT_CONTEXT_MENU_ACTION_MEDIA_PAUSE:
+    case WEBKIT_CONTEXT_MENU_ACTION_MEDIA_MUTE:
+    case WEBKIT_CONTEXT_MENU_ACTION_TOGGLE_MEDIA_CONTROLS:
+    case WEBKIT_CONTEXT_MENU_ACTION_TOGGLE_MEDIA_LOOP:
+    case WEBKIT_CONTEXT_MENU_ACTION_ENTER_VIDEO_FULLSCREEN:
+    case WEBKIT_CONTEXT_MENU_ACTION_OPEN_VIDEO_IN_NEW_WINDOW:
+    case WEBKIT_CONTEXT_MENU_ACTION_OPEN_AUDIO_IN_NEW_WINDOW:
+    case WEBKIT_CONTEXT_MENU_ACTION_COPY_VIDEO_LINK_TO_CLIPBOARD:
+    case WEBKIT_CONTEXT_MENU_ACTION_COPY_AUDIO_LINK_TO_CLIPBOARD:
+    case WEBKIT_CONTEXT_MENU_ACTION_DOWNLOAD_VIDEO_TO_DISK:
+    case WEBKIT_CONTEXT_MENU_ACTION_DOWNLOAD_AUDIO_TO_DISK:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void
 ContextMenuHelper::populate(WebKitContextMenu* menu, const std::vector<HitTestUtil::Element>& elements, bool inspector)
 {
+    // Keep WebKit's media items (in WebKit's order) before clearing the menu.
+    for (auto* item : media_items) {
+        g_object_unref(item);
+    }
+    media_items.clear();
+    for (GList* l = webkit_context_menu_get_items(menu); l; l = l->next) {
+        auto* item = static_cast<WebKitContextMenuItem*>(l->data);
+        if (is_media_action(webkit_context_menu_item_get_stock_action(item))) {
+            media_items.push_back(WEBKIT_CONTEXT_MENU_ITEM(g_object_ref(item)));
+        }
+    }
+
     webkit_context_menu_remove_all(menu);
 
+    bool any_group = false;
     for (size_t element_index = 0; element_index < elements.size(); element_index++)
     {
         const auto & vector = get_correct_vector(elements.at(element_index));
+        if (vector.empty()) {
+            continue;
+        }
+        // Separators only between groups that have items.
+        if (any_group) {
+            webkit_context_menu_append(menu, webkit_context_menu_item_new_separator());
+        }
         for (size_t i = 0; i < vector.size(); i++)
         {
             webkit_context_menu_append(menu, vector.at(i));
         }
-
-        if (element_index < elements.size() - 1)
-        {
-            webkit_context_menu_append(menu, webkit_context_menu_item_new_separator());
-        }
-        
+        any_group = true;
     }
 
     if (inspector) {
-        webkit_context_menu_append(menu, webkit_context_menu_item_new_separator());
+        if (any_group) {
+            webkit_context_menu_append(menu, webkit_context_menu_item_new_separator());
+        }
         webkit_context_menu_append(menu, webkit_context_menu_item_new_from_stock_action(WEBKIT_CONTEXT_MENU_ACTION_INSPECT_ELEMENT));
     }
+
+    // The menu holds its own references to the media items it uses.
+    for (auto* item : media_items) {
+        g_object_unref(item);
+    }
+    media_items.clear();
 }
 
 std::vector<WebKitContextMenuItem*>&
@@ -144,11 +183,9 @@ ContextMenuHelper::get_correct_vector(HitTestUtil::Element element)
         return link_items;
         break;
     case HitTestUtil::Element::media:
-        orion::log_warning("TODO: Implement this context menu");
         return media_items;
         break;
     case HitTestUtil::Element::scrollbar:
-        orion::log_warning("TODO: Implement this context menu");
         return scrollbar_items;
         break;
     case HitTestUtil::Element::selection:
