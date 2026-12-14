@@ -15,7 +15,17 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/printing` | Print and Export as PDF were stubs. Print now runs WebKit's print dialog; Export as PDF prints to a PDF file. | Xvfb: Ctrl+P shows the print dialog; Export as PDF writes a PDF whose text matches the page | upstreamable |
 | `feat/https-upgrade` | "Automatic HTTPS upgrade" was a disabled toggle with no code. Now http:// navigations try https:// first and fall back to http on failure or on a redirect back to http. | Xvfb: http://example.com loads over https; http://neverssl.com falls back to http | needs-cleanup (fallback waits for the network timeout; add a short timer) |
 
+| `docs/runtime-packages` | Development.md listed build packages only. Adds the runtime packages for video (incl. H.264), camera, spell check, file dialogs and passwords. | Package names checked with apt-cache on Ubuntu 26.04 | upstreamable |
+
 ## Findings without a fix yet
+
+- Video and GPU (Phase 2 item 6): H.264 (MP4) and VP9 (WebM) play under Xvfb
+  with no GPU, so the forced `hardware-acceleration-policy` ALWAYS works with
+  Mesa software rendering on X11. WebKitGTK 2.52 offers only ALWAYS or NEVER.
+- Wayland without a GPU: under headless Weston (pixman renderer, no EGL) the
+  window draws but web content stays blank, even with `LIBGL_ALWAYS_SOFTWARE=1`.
+  This is not a normal desktop setup, so it needs a check on a real Wayland
+  session (GPU and no-GPU) before any code change.
 
 - Camera and microphone remembered choices: the code reads and writes the
   per-site setting (`orion_webkit_webview.cpp`, user media handler). The
