@@ -48,6 +48,7 @@
 #include "scripts/console_redirect_scripts.h"
 #include "scripts/page_tweaks_scripts.h"
 #include <jsc/jsc.h>
+#include <rfl/json.hpp>
 #endif
 
 #define READER_MODE_TRANSITION_DURATION_US 300000
@@ -144,6 +145,7 @@ struct _OrionWebviewTabContent
     bool reader_mode_enabled;
 
     std::vector<std::string> blocked_popup_urls;
+    std::vector<OrionRssFeed> rss_feeds; // feeds the current page links to
 
     GtkWidget* current_widget;
 
@@ -3513,6 +3515,41 @@ on_webview_resource_load_started(
         g_signal_emit(content, obj_signals[SIG_CURRENT_PAGE_RESOURCES_CHANGED], 0);
 }
 
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+// Feeds the page announces with <link rel="alternate" type="application/rss+xml" ...>.
+// Runs in its own script world, so page scripts cannot see or change it.
+static void
+detect_rss_feeds(OrionWebviewTabContent* content, WebKitWebView* web_view)
+{
+    static const char* script = R"js(JSON.stringify(Array.from(
+        document.querySelectorAll('link[rel~="alternate" i][href]'))
+        .filter(l => /^(application\/(rss|atom|feed|rdf)\+xml|application\/(feed\+)?json)$/i.test((l.type || '').trim()))
+        .slice(0, 20)
+        .map(l => ({title: (l.title || '').trim(), url: l.href})))
+    )js";
+    orion::gtk::WeakRefWrapper* weak = new orion::gtk::WeakRefWrapper(content);
+    webkit_web_view_evaluate_javascript(web_view, script, -1, "orion-feed-detection", nullptr, nullptr,
+        [](GObject* source, GAsyncResult* result, gpointer data) {
+            std::unique_ptr<orion::gtk::WeakRefWrapper> weak(static_cast<orion::gtk::WeakRefWrapper*>(data));
+            JSCValue* value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, nullptr);
+            if (!value) return;
+            char* json = jsc_value_is_string(value) ? jsc_value_to_string(value) : nullptr;
+            g_object_unref(value);
+            if (!json) return;
+            auto parsed = rfl::json::read<std::vector<OrionRssFeed>>(json);
+            g_free(json);
+            auto ref = weak->lock();
+            if (!ref || !parsed) return;
+            std::vector<OrionRssFeed> feeds;
+            for (auto& feed : *parsed) {
+                if (feed.url.rfind("http://", 0) == 0 || feed.url.rfind("https://", 0) == 0) feeds.push_back(std::move(feed));
+            }
+            orion_webview_tab_content_set_rss_feeds(ORION_WEBVIEW_TAB_CONTENT(ref.get()), std::move(feeds));
+        },
+        weak);
+}
+#endif
+
 static void
 on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer user_data)
 {
@@ -3541,6 +3578,7 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
     }
     else if (event == WEBKIT_LOAD_COMMITTED)
     {
+        orion_webview_tab_content_set_rss_feeds(content, {});
         orion::log_verbose(
             "on_webview_load_changed: load committed: tab_id=%lld url=%s",
             tab_id.value,
@@ -3573,6 +3611,8 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
     }
     else if (event == WEBKIT_LOAD_FINISHED)
     {
+        detect_rss_feeds(content, self);
+
         if (content->edit_text_on_page) {
             evaluate_edit_text_on_page_script(content, content->edit_text_on_page);
         }
@@ -4529,6 +4569,23 @@ orion_webview_tab_content_get_blocked_popup_urls(OrionWebviewTabContent* content
 }
 
 void
+orion_webview_tab_content_set_rss_feeds(OrionWebviewTabContent* content, std::vector<OrionRssFeed> feeds)
+{
+    if (feeds.empty() && content->rss_feeds.empty()) return;
+    content->rss_feeds = std::move(feeds);
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(content));
+    MainWindow* win = root && MAIN_IS_WINDOW(root) ? MAIN_WINDOW(root) : nullptr;
+    if (win && orion_webview_tab_content_get_id(content) == main_window_get_current_tab_id(win))
+        main_window_update_rss_feeds_button(win, !content->rss_feeds.empty());
+}
+
+const std::vector<OrionRssFeed>&
+orion_webview_tab_content_get_rss_feeds(OrionWebviewTabContent* content)
+{
+    return content->rss_feeds;
+}
+
+void
 orion_webview_tab_content_clear_blocked_popups(OrionWebviewTabContent* content)
 {
     if (content->blocked_popup_urls.empty()) return;
@@ -4732,6 +4789,7 @@ orion_webview_tab_content_finalize(GObject* gobject)
     std::destroy_at(&self->title);
     std::destroy_at(&self->login_url);
     std::destroy_at(&self->blocked_popup_urls);
+    std::destroy_at(&self->rss_feeds);
     std::destroy_at(&self->settings_observer);
 
     std::destroy_at(&self->cpp_data);
@@ -5231,6 +5289,7 @@ orion_webview_tab_content_init(OrionWebviewTabContent* self)
     std::construct_at(&self->title);
     std::construct_at(&self->login_url);
     std::construct_at(&self->blocked_popup_urls);
+    std::construct_at(&self->rss_feeds);
     std::construct_at(&self->settings_observer);
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT

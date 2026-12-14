@@ -345,6 +345,18 @@ main_window_sync_popup_blocked_button(MainWindow* self)
 }
 
 static void
+main_window_sync_rss_feeds_button(MainWindow* self)
+{
+    OrionWebviewTabContent* content = main_window_get_current_tab_content(self);
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    const bool has_feeds = content && !orion_webview_tab_content_get_rss_feeds(content).empty();
+#else
+    const bool has_feeds = false;
+#endif
+    main_window_update_rss_feeds_button(self, has_feeds);
+}
+
+static void
 main_window_set_property(GObject* object, guint property_id, const GValue* value, GParamSpec* pspec)
 {
     MainWindow* self = MAIN_WINDOW(object);
@@ -417,6 +429,7 @@ main_window_set_property(GObject* object, guint property_id, const GValue* value
                         main_window_refresh_bookmark_icon(self);
                         main_window_sync_page_zoom_button(self);
                         main_window_sync_popup_blocked_button(self);
+                        main_window_sync_rss_feeds_button(self);
                     });
                     main_window_set_current_tab_view_by_window_id(self, self->wrapper.window_id, true);
                     g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_WINDOW_ID]);
@@ -2624,6 +2637,7 @@ on_windows_change(MainWindow* self, const orion::WindowsChange& change)
             main_window_refresh_bookmark_icon(self);
             main_window_sync_page_zoom_button(self);
             main_window_sync_popup_blocked_button(self);
+            main_window_sync_rss_feeds_button(self);
             main_window_on_current_website_change(self);
         }
 
@@ -2762,6 +2776,9 @@ on_rss_feeds_button_clicked(GtkButton* button, gpointer user_data)
 	if (win->rss_feeds_popover == NULL) {
 		win->rss_feeds_popover = rss_feeds_popover_new();
 		gtk_widget_set_parent(GTK_WIDGET(win->rss_feeds_popover), GTK_WIDGET(win));
+	}
+	if (OrionWebviewTabContent* content = main_window_get_current_tab_content(win)) {
+		rss_feeds_popover_set_feeds(RSS_FEEDS_POPOVER(win->rss_feeds_popover), orion_webview_tab_content_get_rss_feeds(content));
 	}
 	graphene_point_t zero{};
 	graphene_point_t pos{};
@@ -3466,6 +3483,28 @@ main_window_update_page_zoom_button(MainWindow* self, int64_t zoom_percent)
     std::string label = std::to_string(zoom_percent) + "%";
     gtk_button_set_label(button, label.c_str());
     gtk_widget_set_visible(GTK_WIDGET(button), zoom_percent != 100);
+}
+
+void
+main_window_update_rss_feeds_button(MainWindow* self, bool has_feeds)
+{
+    GtkButton* button = header_bar_get_rss_feeds_button(self->header_bar);
+    if (!has_feeds) {
+        gtk_widget_set_visible(GTK_WIDGET(button), FALSE);
+        return;
+    }
+    // Shown only with Settings > Appearance > Display RSS Feeds indicator.
+    orion::gtk::WeakRefWrapper weak(self);
+    global_core_api->get_setting(self->wrapper.profile_id, orion::settings::appearance::display_rss_feeds_indicator,
+        [weak](orion::GetSettingReply<bool> reply) {
+            auto ref = weak.lock();
+            if (!ref) return;
+            MainWindow* win = MAIN_WINDOW(ref.get());
+            OrionWebviewTabContent* content = main_window_get_current_tab_content(win);
+            const bool still_has_feeds = content && !orion_webview_tab_content_get_rss_feeds(content).empty();
+            gtk_widget_set_visible(GTK_WIDGET(header_bar_get_rss_feeds_button(win->header_bar)),
+                still_has_feeds && (reply.err ? true : reply.value));
+        });
 }
 
 void
