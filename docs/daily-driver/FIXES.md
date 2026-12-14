@@ -17,8 +17,18 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 
 | `docs/runtime-packages` | Development.md listed build packages only. Adds the runtime packages for video (incl. H.264), camera, spell check, file dialogs and passwords. | Package names checked with apt-cache on Ubuntu 26.04 | upstreamable |
 | `fix/download-missing-folder` | A missing download folder made every download cancel after 99 failed file names. Now the folder is created; other errors fail at once. | Xvfb: download into a non-existent XDG_DOWNLOAD_DIR creates it; file matches byte for byte | upstreamable |
+| `feat/ext-live-content-scripts` | Content scripts of a newly installed or enabled extension only ran after a restart. Web views are now reconfigured when the extension list changes. | Xvfb: install test MV3 extension, navigate existing tab: script runs once, no restart | upstreamable |
 
 ## Findings without a fix yet
+
+- Crash (also on `daily` before any extension work): with an in-process file
+  dialog (`GDK_DEBUG=no-portals`, i.e. no portal), opening Tools > Extensions >
+  Install from Disk, cancelling, then loading a URL in a new tab segfaults in
+  `main_window_get_current_webview_factory`. Repro script:
+  `test-dialog-cancel.sh` in the agent workspace. Matters on desktops without
+  an xdg-desktop-portal file chooser.
+- Extensions: content scripts do run (the README says they do not). The
+  WebExtensions API gaps listed in the README still need checking one by one.
 
 - Downloads default to "Ask for each download" with a folder picker that
   opens on "Recent", not on Downloads. Safari and Orion on macOS save to
