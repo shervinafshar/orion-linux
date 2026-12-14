@@ -676,7 +676,6 @@ template $SettingsDialog: Adw.Dialog {
                 }
                 margin-bottom:15;
                 CheckButton showWebsiteColorCheckButton {
-                  sensitive: false; // TODO: implement this
                   label:_("Show website color for compact & vertical tabs");
                   map => $on_show_website_color_check_button_map();
                   toggled => $on_show_website_color_check_button_toggled();
