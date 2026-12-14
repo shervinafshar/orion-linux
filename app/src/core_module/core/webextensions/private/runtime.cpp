@@ -417,6 +417,47 @@ RuntimeImpl::__sendMessageExternal(
 }
 
 void
+RuntimeImpl::send_message_to_tab(
+    v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message)
+{
+    const std::string extension_id = promise.extension_id();
+    if(!has_extension(extension_id)) {
+        promise.reject("No extension with id " + extension_id);
+        return;
+    }
+    auto webview = promise.webview().lock();
+    if(!webview) {
+        promise.reject("Web view is unavailable");
+        return;
+    }
+
+    v2::RuntimeInternalMessageSenderStorage sender = sender_for(extension_id, *webview);
+    sender.requestId = extension_id + ":" + std::to_string(m_next_request_id++);
+
+    // Content scripts of this extension run in this isolated world (see
+    // content_script_world() in webextensions/runtime.cpp).
+    const std::string content_world = "WebExtensionContentScript:" + extension_id;
+    auto in_tab_content_script = [tab_id, content_world](
+                                     orion::bridge::WebViewBridge& candidate,
+                                     const auto& registration) {
+        if(registration.script_world != content_world) return false;
+        const auto candidate_tab = candidate.web_view_tab_id();
+        return candidate_tab && *candidate_tab == tab_id;
+    };
+
+    const size_t listener_count = __onMessage.count_extension_if(extension_id, in_tab_content_script);
+    if(listener_count == 0) {
+        // Same text as Chrome, which extensions check for.
+        promise.reject("Could not establish connection. Receiving end does not exist.");
+        return;
+    }
+
+    m_pending_messages.emplace(sender.requestId.value(), PendingMessage {promise, listener_count, extension_id});
+    const v2::RuntimeInternalMessageSender sender_view = v2::from_storage(sender);
+    __onMessage.notify_extension_if(extension_id, in_tab_content_script, message, sender_view);
+}
+
+void
 RuntimeImpl::__sendMessageResponse(
     v2::Promise<void> promise, const std::string& request_id, const bool& responded,
     const rfl::Generic* response, const std::string* error)
