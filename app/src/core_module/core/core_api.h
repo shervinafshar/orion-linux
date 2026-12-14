@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <common/src/coalesce.h>
 #include <core/dto/container_dto.h>
+#include <core/dto/note_dto.h>
 #include <core/dto/bookmark_dto.h>
 #include <core/dto/bookmark_folder_dto.h>
 #include <core/dto/history_entry_dto.h>
@@ -1110,6 +1111,15 @@ public:
     void update_container(ContainerDto query, Cb<Error> cb);
     void delete_container(int64_t id, Cb<Error> cb);
     Observable<ContainersChange>& containers_change() const { return *m_containers_change; }
+
+    //-------------------------------------------------------------------------
+    // Notes (orion://notes/)
+    //-------------------------------------------------------------------------
+
+    void get_notes(ProfileId profile_id, Cb<GetNotesReply> cb);
+    void create_note(ProfileId profile_id, Cb<CreateNoteReply> cb);
+    void update_note(int64_t id, std::string text, std::string format, Cb<Error> cb);
+    void delete_note(int64_t id, Cb<Error> cb);
 
     //-------------------------------------------------------------------------
     // Filter Lists

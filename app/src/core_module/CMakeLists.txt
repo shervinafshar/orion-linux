@@ -268,6 +268,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/profiles_db/download.cpp
     core/profiles_db/search_engine.cpp
     core/profiles_db/container.cpp
+    core/profiles_db/note.cpp
     core/profiles_db/filter_list.cpp
     core/profiles_db/overflow_menu_item.cpp
     core/profiles_db/toolbar_item.cpp

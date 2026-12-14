@@ -28,6 +28,7 @@
 #include <core/dto/download_dto.h>
 #include <core/dto/search_engine_dto.h>
 #include <core/dto/container_dto.h>
+#include <core/dto/note_dto.h>
 #include <core/dto/filter_list_dto.h>
 #include <core/dto/overflow_menu_item_dto.h>
 #include <core/dto/favicon_dto.h>
@@ -527,6 +528,15 @@ public:
     Error create_container(ContainerDto query, int64_t* out_id, ContainersChange* change);
     Error update_container(ContainerDto query, ContainersChange* change);
     Error delete_container(int64_t id, ContainersChange* change);
+
+    //-------------------------------------------------------------------------
+    // Notes (orion://notes/)
+    //-------------------------------------------------------------------------
+
+    Error get_notes(ProfileId profile_id, std::vector<NoteDto>* notes);
+    Error create_note(ProfileId profile_id, NoteDto* note);
+    Error update_note(int64_t id, const std::string& text, const std::string& format);
+    Error delete_note(int64_t id);
 
     //-------------------------------------------------------------------------
     // Filter Lists

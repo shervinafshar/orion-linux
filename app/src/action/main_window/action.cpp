@@ -3302,8 +3302,27 @@ install_from_disk(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 	g_object_unref(file_dialog);
 }
 
+// Open the Notes page (orion://notes/), or switch to it when it is open.
 void
-notes(GSimpleAction* self, GVariant* parameter, gpointer user_data) {}
+notes(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    OrionWebviewTabView* view = main_window_get_webview_tab_view(win);
+    AdwTabView* tab_view = orion_webview_tab_view_get_actual_view(view);
+    int n = adw_tab_view_get_n_pages(tab_view);
+    for (int i = 0; i < n; ++i) {
+        AdwTabPage* page = adw_tab_view_get_nth_page(tab_view, i);
+        OrionWebviewTabContainer* container = ORION_WEBVIEW_TAB_CONTAINER(adw_tab_page_get_child(page));
+        if (orion_webview_tab_container_get_uri(container).uri() == "orion://notes/") {
+            adw_tab_view_set_selected_page(tab_view, page);
+            return;
+        }
+    }
+    orion_webview_tab_view_new_tab_with_uri(view, "orion://notes/", {
+        .autoselect = true,
+        .ignore_when_opening_setting = true,
+    });
+}
 
 void
 enable_compatibility_mode(GSimpleAction* self, GVariant* parameter, gpointer user_data)

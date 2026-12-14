@@ -61,6 +61,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/bookmarks_util.cpp
   src/util/menu_util.cpp
   src/util/container_util.cpp
+  src/window/notes_view.cpp
   src/util/profile_manager.cpp
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp
