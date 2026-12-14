@@ -1,6 +1,8 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
+#include <optional>
 
 #include <core/core_api.h>
 
@@ -21,11 +23,20 @@ private:
         std::string extension_id;
         bool valid = true;
         bool scheduled = false;
+        int listener_waits = 0; // see the timer in scheduleTimer
     };
     void triggerAlarm(const std::shared_ptr<AlarmImpl>& alarm);
     void pruneAlarms();
     void scheduleTimer();
     void updateNowTime();
+
+    // Persistence: alarms with persistAcrossSessions are kept in one JSON
+    // file per extension under the data directory (not in private mode),
+    // loaded when the runtime is ready.
+    std::optional<std::filesystem::path> storage_directory() const;
+    void load();
+    void save(const std::string& extension_id);
+    bool m_loaded = false;
 private:
     typedef std::map<std::string, std::shared_ptr<AlarmImpl>> Alarms;
     struct ExtensionAlarms {
