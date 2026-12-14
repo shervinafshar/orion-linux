@@ -6,6 +6,7 @@
 #include <vector>
 #include <set>
 
+#include "util/uri_util.h"
 #include "util/variant_util.h"
 
 static void
@@ -59,6 +60,13 @@ ContextMenuHelper::ContextMenuHelper(OrionWebkitWebview* view, OrionWindow* win,
 
         link_items.push_back(webkit_context_menu_item_new_from_stock_action(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_DOWNLOAD_LINK_TO_DISK));
         link_items.push_back(webkit_context_menu_item_new_from_stock_action(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_COPY_LINK_TO_CLIPBOARD));
+
+        // Only offered when the link carries tracking parameters, as on macOS.
+        const std::string clean_uri = orion::strip_tracking_data(link_uri);
+        if(!link_uri.empty() && clean_uri != link_uri)
+        {
+            push_back_item_from_gaction(link_items, map, "clipboard-copy", _("Copy Clean Link"), orion::gtk::VariantWrapper(clean_uri));
+        }
     }
 
     media_items = {
