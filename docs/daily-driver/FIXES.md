@@ -25,6 +25,17 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
   Downloads by default. Changing the default is a product decision.
 - Typed-URL downloads first ask "Do you want to allow downloads on <site>?".
 
+## Checked and working (no change needed)
+
+- Saved passwords (Phase 2 item 7): with gnome-keyring as the Secret Service,
+  the save prompt stores the login, the username field offers it on the next
+  visit, and picking it fills and submits the form.
+- Session restore (Phase 2 item 8): after `kill -9` of the app with two tabs
+  open, a restart restores both tabs and the selected tab.
+- Web process crash (Phase 2 item 8): killing one tab's WebKitWebProcess
+  leaves the app and the other tab running; the crashed tab shows
+  "Failed to open page".
+
 - Video and GPU (Phase 2 item 6): H.264 (MP4) and VP9 (WebM) play under Xvfb
   with no GPU, so the forced `hardware-acceleration-policy` ALWAYS works with
   Mesa software rendering on X11. WebKitGTK 2.52 offers only ALWAYS or NEVER.
