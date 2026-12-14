@@ -101,6 +101,22 @@ ProfilesDb::get_containers(ProfileId profile_id, std::vector<ContainerDto>* cont
 }
 
 Error
+ProfilesDb::get_container(int64_t id, ContainerDto* container)
+{
+    DbStmt stmt;
+    VERIFY(m_db->query(R"(
+        SELECT id, profile_id, name, color, icon_name, seq_num FROM containers WHERE id = ?1;
+    )", {id}, &stmt));
+    bool has_row = stmt.next();
+    VERIFY(stmt.error());
+    if (!has_row) {
+        RAISE(ErrorCode::not_found, "container with id %lld not found", (long long)id);
+    }
+    load_container_from_stmt(stmt, container);
+    SUCCEED();
+}
+
+Error
 ProfilesDb::create_container(ContainerDto query, int64_t* out_id, ContainersChange* change)
 {
     if (query.profile_id == ProfileId(0)) {
@@ -174,15 +190,19 @@ ProfilesDb::delete_container(int64_t id, ContainersChange* change)
     DbTx tx;
     VERIFY(m_db->begin(&tx));
 
-    DbStmt stmt;
-    VERIFY(m_db->query(R"(DELETE FROM containers WHERE id = ?1 RETURNING profile_id;)", {id}, &stmt));
-    bool has_row = stmt.next();
-    VERIFY(stmt.error());
-    if (has_row && change) {
-        change->profile_id = ProfileId(stmt.integer("profile_id"));
-        change->deleted.push_back(id);
+    {
+        // Scoped so the statement is finished before the commit.
+        DbStmt stmt;
+        VERIFY(m_db->query(R"(DELETE FROM containers WHERE id = ?1 RETURNING profile_id;)", {id}, &stmt));
+        bool has_row = stmt.next();
+        VERIFY(stmt.error());
+        if (has_row && change) {
+            change->profile_id = ProfileId(stmt.integer("profile_id"));
+            change->deleted.push_back(id);
+        }
+        while (stmt.next()) {}
+        VERIFY(stmt.error());
     }
-    stmt = DbStmt();
 
     // Stored tabs of a deleted container fall back to the default jar.
     VERIFY(m_db->exec(R"(UPDATE tabs SET container_id = 0 WHERE container_id = ?1;)", {id}));

@@ -21,6 +21,7 @@
 
 #include "filter_lists_dialog.h"
 #include "manage_search_engines_dialog.h"
+#include "manage_containers_dialog.h"
 #include "manage_website_data_dialog.h"
 #include "bookmarks_dialog.h"
 #include "reset_orion_dialog.h"
@@ -339,6 +340,13 @@ static void
 on_manage_filter_lists_button_clicked(GtkButton* button, gpointer user_data)
 {
     AdwDialog* dialog = filter_lists_dialog_new();
+    adw_dialog_present(dialog, GTK_WIDGET(user_data));
+}
+
+static void
+on_manage_containers_clicked(GtkButton* button, gpointer user_data)
+{
+    AdwDialog* dialog = manage_containers_dialog_new();
     adw_dialog_present(dialog, GTK_WIDGET(user_data));
 }
 
@@ -1491,6 +1499,7 @@ settings_dialog_class_init(SettingsDialogClass* klass)
 
 
     gtk_widget_class_bind_template_callback(widget_class, on_manage_search_engines_clicked);
+    gtk_widget_class_bind_template_callback(widget_class, on_manage_containers_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_manage_website_data_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_manage_profiles_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_manage_passwords_clicked);

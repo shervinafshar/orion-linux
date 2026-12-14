@@ -35,6 +35,7 @@
 #include "window/about_dialog.h"
 #include "window/reset_orion_dialog.h"
 #include "window/settings_dialog.h"
+#include "window/manage_containers_dialog.h"
 #include "window/check_for_updates_dialog.h"
 #include "window/settings_for_website_dialog.h"
 #include "window/bookmarks_dialog.h"
@@ -989,6 +990,64 @@ new_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_dat
         .ignore_when_opening_setting = true,
         .container_id = g_variant_get_int64(parameter),
     });
+}
+
+// Parameter (xx): tab id, target container id. A web view cannot change its
+// cookie jar, so this opens the tab's page in a new tab in the target
+// container, next to the old one, then closes the old tab.
+void
+reopen_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    TabId tab_id{};
+    int64_t container_id = 0;
+    g_variant_get(parameter, "(xx)", &tab_id.value, &container_id);
+
+    OrionWebviewTabView* view = main_window_get_webview_tab_view(win);
+    AdwTabPage* page = orion_webview_tab_view_get_page_with_tab_id(view, tab_id);
+    if (!page) return;
+    OrionWebviewTabContainer* container = ORION_WEBVIEW_TAB_CONTAINER(adw_tab_page_get_child(page));
+    std::string uri = orion_webview_tab_container_get_uri(container).uri();
+    if (uri.empty()) uri = "orion://newtab/";
+
+    CreateTabQuery query{};
+    query.window_id = main_window_get_window_id(win);
+    query.uri = uri;
+    query.seq_num = orion_webview_tab_container_get_seq_num(container); // placed right after the old tab
+    query.parent_tab_id = orion_webview_tab_container_get_parent_id(container);
+    query.container_id = container_id;
+
+    WeakRefWrapper win_weak(win);
+    global_core_api->create_tab(query, [win_weak, tab_id](CreateTabReply reply){
+        VERIFY_LOG(reply.err);
+        auto win_strong = win_weak.lock();
+        if (!win_strong) return;
+        MainWindow* win = MAIN_WINDOW(win_strong.get());
+        main_window_autoselect_next_created_tab_with_id(win, reply.id);
+        // This reply comes before the tab change reaches the tab view. Close
+        // the old tab a moment later, so it is never the window's last tab.
+        struct ReopenData { WeakRefWrapper win; TabId old_id; TabId new_id; };
+        auto* data = new ReopenData{WeakRefWrapper(win), tab_id, reply.id};
+        g_timeout_add_once(300, [](gpointer user_data){
+            std::unique_ptr<ReopenData> data(static_cast<ReopenData*>(user_data));
+            auto win_strong = data->win.lock();
+            if (!win_strong) return;
+            MainWindow* win = MAIN_WINDOW(win_strong.get());
+            gtk_widget_activate_action(GTK_WIDGET(win), "win.close-tab", "x", data->old_id.value);
+            // Closing selects a neighbour; select the reopened tab instead.
+            OrionWebviewTabView* view = main_window_get_webview_tab_view(win);
+            if (AdwTabPage* page = orion_webview_tab_view_get_page_with_tab_id(view, data->new_id)) {
+                adw_tab_view_set_selected_page(orion_webview_tab_view_get_actual_view(view), page);
+            }
+        }, data);
+    });
+}
+
+void
+manage_containers(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    adw_dialog_present(manage_containers_dialog_new(), GTK_WIDGET(win));
 }
 
 void

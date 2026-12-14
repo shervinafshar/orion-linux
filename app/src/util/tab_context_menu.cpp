@@ -4,11 +4,13 @@
 #include "util/ref_util.h"
 #include "util/menu_util.h"
 #include "util/text_util.h"
+#include "util/container_util.h"
 
 #include <core/core_api.h>
 #include <core/settings.h>
 
 #include "window/orion_webview_tabview_widgets/orion_webview_tab_container.h"
+#include "window/orion_webview_tabview_widgets/orion_webview_tab_content.h"
 
 namespace orion::gtk {
 
@@ -272,6 +274,18 @@ fill_tab_context_menu(GMenu* menu, MainWindow* win, AdwTabView* tab_view, AdwTab
                     if (!is_pinned) {
                         // Move Tab submenu should not be available for pinned tabs
                         append_move_tab_submenu(win, tab_id, section, TabType::normal);
+                    }
+
+                    if (main_window_get_private_mode(win) != PrivateMode::yes) {
+                        // Reopen in Container: one item per other container, plus
+                        // "No Container" when the tab is in one.
+                        OrionWebviewTabContent* content = orion_webview_tab_container_get_content(container);
+                        int64_t current_container_id = content ? orion_webview_tab_content_get_container_id(content) : 0;
+                        GMenu* containers = g_menu_new();
+                        defer([containers]{ g_object_unref(containers); });
+                        orion::containers::fill_menu_with_tab_target(containers, profile_id, "win.reopen-tab-in-container",
+                            tab_id.value, current_container_id);
+                        g_menu_append_submenu(section, _("Reopen in Container"), G_MENU_MODEL(containers));
                     }
 
                     g_menu_append_section(menu, NULL, G_MENU_MODEL(section));

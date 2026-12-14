@@ -26,6 +26,8 @@ namespace {
         orion::TabId parent_id;
         std::vector<orion::gtk::GObjectPtr> property_bindings;
         orion::UnixTimeUtc64 last_active_time;
+        // Color name of the tab's container ("" = default jar, no mark).
+        std::string container_color;
     };
 }
 
@@ -68,6 +70,7 @@ enum {
     PROP_TLS_STATUS,
     PROP_BACK_LIST,
     PROP_FORWARD_LIST,
+    PROP_CONTAINER_COLOR,
     N_PROPS,
 };
 
@@ -176,6 +179,33 @@ orion_webview_tab_container_remove_child_content(OrionWebviewTabContainer* conta
     }
 }
 
+static void
+orion_webview_tab_container_set_container_color(OrionWebviewTabContainer* self, const std::string& color)
+{
+    if(self->cpp_data.container_color == color) return;
+    self->cpp_data.container_color = color;
+    g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_CONTAINER_COLOR]);
+}
+
+// Look up the color of the content's container and show it on the tab.
+static void
+orion_webview_tab_container_update_container_color(OrionWebviewTabContainer* self, OrionWebviewTabContent* content)
+{
+    int64_t container_id = orion_webview_tab_content_get_container_id(content);
+    if(container_id == 0) {
+        orion_webview_tab_container_set_container_color(self, "");
+        return;
+    }
+    orion::gtk::WeakRefWrapper self_weak(self);
+    global_core_api->get_container(container_id, [self_weak](orion::GetContainerReply reply){
+        auto self_strong = self_weak.lock();
+        if(!self_strong) return;
+        // A deleted container shows no mark; its tab still uses its own jar until closed.
+        std::string color = reply.err ? std::string() : (reply.container.color.empty() ? std::string("gray") : reply.container.color);
+        orion_webview_tab_container_set_container_color(ORION_WEBVIEW_TAB_CONTAINER(self_strong.get()), color);
+    });
+}
+
 void
 orion_webview_tab_container_set_child_content(OrionWebviewTabContainer* container, OrionWebviewTabContent* content)
 {
@@ -230,6 +260,7 @@ orion_webview_tab_container_set_child_content(OrionWebviewTabContainer* containe
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "tls-status", container, "tls-status", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "back-list", container, "back-list", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "forward-list", container, "forward-list", G_BINDING_SYNC_CREATE))));
+            orion_webview_tab_container_update_container_color(container, content);
         }
     }
     else
@@ -771,6 +802,9 @@ orion_webview_tab_container_get_property(GObject* object, guint prop_id, GValue*
         case PROP_URI:
             g_value_set_string(value, orion_webview_tab_container_get_uri(self).uri().c_str());
             break;
+        case PROP_CONTAINER_COLOR:
+            g_value_set_string(value, self->cpp_data.container_color.c_str());
+            break;
         case PROP_CAN_GO_BACK:
             g_value_set_boolean(value, orion_webview_tab_container_get_can_go_back(self));
             break;
@@ -832,6 +866,8 @@ orion_webview_tab_container_class_init(OrionWebviewTabContainerClass* klass)
         "indent", NULL, NULL, 0, INT_MAX, 0, GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_URI] = g_param_spec_string(
         "uri", NULL, NULL, "", GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+    obj_properties[PROP_CONTAINER_COLOR] = g_param_spec_string(
+        "container-color", NULL, NULL, "", GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_CAN_GO_BACK] = g_param_spec_boolean(
         "can-go-back", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_CAN_GO_FORWARD] = g_param_spec_boolean(

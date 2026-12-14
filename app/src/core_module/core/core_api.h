@@ -1079,6 +1079,7 @@ public:
     //-------------------------------------------------------------------------
 
     void get_containers(ProfileId profile_id, Cb<GetContainersReply> cb);
+    void get_container(int64_t id, Cb<GetContainerReply> cb);
     void create_container(ContainerDto query, Cb<CreateContainerReply> cb);
     void update_container(ContainerDto query, Cb<Error> cb);
     void delete_container(int64_t id, Cb<Error> cb);

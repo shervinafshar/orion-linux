@@ -521,6 +521,7 @@ public:
 
     // Creates the default containers the first time it is called for a profile.
     Error get_containers(ProfileId profile_id, std::vector<ContainerDto>* containers, ContainersChange* change);
+    Error get_container(int64_t id, ContainerDto* container);
     Error create_container(ContainerDto query, int64_t* out_id, ContainersChange* change);
     Error update_container(ContainerDto query, ContainersChange* change);
     Error delete_container(int64_t id, ContainersChange* change);

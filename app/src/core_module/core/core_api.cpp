@@ -3944,6 +3944,22 @@ CoreApi::get_containers(ProfileId profile_id, Cb<GetContainersReply> cb)
 }
 
 void
+CoreApi::get_container(int64_t id, Cb<GetContainerReply> cb)
+{
+    auto container = std::make_shared<ContainerDto>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,id,container] {
+        VERIFY(m_profiles_db->get_container(id, container.get()));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb),container](Error err) {
+        cb(GetContainerReply{
+            .container = *container,
+            .err = err,
+        });
+    });
+}
+
+void
 CoreApi::create_container(ContainerDto query, Cb<CreateContainerReply> cb)
 {
     auto id = std::make_shared<int64_t>(0);

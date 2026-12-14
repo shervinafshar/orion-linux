@@ -57,6 +57,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/file_util.cpp
   src/util/bookmarks_util.cpp
   src/util/menu_util.cpp
+  src/util/container_util.cpp
   src/util/profile_manager.cpp
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp
@@ -214,6 +215,7 @@ add_executable(${APPLICATION_COMMAND}
   src/window/reader_mode_settings_popover.cpp
   src/config/default_config.cpp
   src/window/manage_search_engines_dialog.cpp
+  src/window/manage_containers_dialog.cpp
   src/window/add_search_engine_dialog.cpp
   src/window/filter_lists_dialog.cpp
   src/window/custom_filter_url_dialog.cpp

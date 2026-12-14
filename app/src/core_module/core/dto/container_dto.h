@@ -24,6 +24,11 @@ struct GetContainersReply {
     DTO_MEMBER(err, Error);
 };
 
+struct GetContainerReply {
+    DTO_MEMBER(container, ContainerDto);
+    DTO_MEMBER(err, Error);
+};
+
 struct CreateContainerReply {
     DTO_MEMBER(id, int64_t, 0);
     DTO_MEMBER(err, Error);
