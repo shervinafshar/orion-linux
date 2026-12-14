@@ -100,14 +100,24 @@ dictionary ScriptingRegisteredContentScript {
 [Permissions=scripting]
 [Global="scripting"]
 interface ScriptingV2 {
+    // JSON.stringify drops functions, so a JavaScript shim sends func as
+    // source text to __executeScript.
+    [Implementation=JavaScript("Scripting.executeScript")]
     function Promise<sequence<ScriptingInjectionResult>> executeScript(
         ScriptingScriptInjection injection
     );
 
     [Tags=Chrome]
+    [Implementation=JavaScript("Scripting.executeScript")]
     function void executeScript(
         ScriptingScriptInjection injection,
         ScriptingResultsCallback callback
+    );
+
+    [Internal]
+    function Promise<sequence<ScriptingInjectionResult>> __executeScript(
+        ScriptingScriptInjection injection,
+        optional string func
     );
 
     function Promise<void> insertCSS(ScriptingCSSInjection injection);

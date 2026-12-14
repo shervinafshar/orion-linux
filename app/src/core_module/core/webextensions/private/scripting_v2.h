@@ -1,12 +1,44 @@
 #pragma once
 
+#include <memory>
+#include <string>
+
 #include <core/core_api.h>
 
 namespace WebExtensions {
 
-// Native v2 registration harness. The generated ScriptingV2 defaults reject
-// every operation until the real implementation is added.
+class WebExtension;
+
+// scripting.executeScript / insertCSS / removeCSS for the main frame of a
+// tab. Code runs in the extension's isolated world (the content script
+// world, where the extension API is installed on demand) or in the page's
+// main world. Access needs host permission for the tab's URL, or activeTab
+// for the active tab. Dynamic content script registration is not
+// implemented yet.
 class ScriptingV2Impl : public v2::ScriptingV2 {
+public:
+    void set_profile_world(std::weak_ptr<orion::bridge::ProfileWorld> profile_world);
+    static std::string script_source_for_extension(WebExtension* extension);
+
+    void __executeScript(
+        v2::Promise<std::vector<v2::ScriptingInjectionResult>> promise,
+        const v2::ScriptingScriptInjection& injection,
+        const std::string* func) override;
+    void insertCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
+    void removeCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
+
+private:
+    struct Target {
+        std::shared_ptr<orion::bridge::WebViewBridge> web_view;
+        std::shared_ptr<WebExtension> extension;
+    };
+    // The tab's web view if the extension may script it; else error is set.
+    std::optional<Target> resolve_target(
+        const std::string& extension_id, const v2::ScriptingInjectionTarget& target, std::string& error);
+    std::optional<std::string> css_source(
+        const WebExtension& extension, const v2::ScriptingCSSInjection& injection, std::string& error);
+
+    std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };
 
 } // namespace WebExtensions

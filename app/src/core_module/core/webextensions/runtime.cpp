@@ -828,7 +828,14 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 isolated_api_matches.begin(), isolated_api_matches.end()),
             isolated_api_matches.end());
 
-        if(!isolated_api_matches.empty()) {
+        // scripting.executeScript runs code in the isolated world of any
+        // page, so its message handlers must exist even without content
+        // scripts; the API itself is installed on demand (see
+        // isolated_world_bootstrap).
+        const auto extension_permissions = extension->permissions();
+        const bool uses_scripting = std::find(extension_permissions.begin(),
+            extension_permissions.end(), "scripting") != extension_permissions.end();
+        if(!isolated_api_matches.empty() || uses_scripting) {
             const std::string native_call_handler =
                 content_script_handler_name(
                     "nativeCallBridgeContentScript",
@@ -837,20 +844,22 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 content_script_handler_name(
                     "nativeEventBridgeContentScript",
                     extension->extension_id());
-            const auto bridge_frames = isolated_api_all_frames
-                ? WebViewScriptFrames::all_frames
-                : WebViewScriptFrames::top_frame;
-            web_view_bridge.web_view_add_script(
-                isolated_api_matches, {},
-                content_script_bridge_configuration(
-                    native_call_handler, native_event_handler),
-                isolated_world, WebViewScriptInjectionTime::document_start,
-                bridge_frames);
-            for(const auto& script : script_source_for_extension(
-                extension.get(), v2::SecurityProfile::ContentScript)) {
+            if(!isolated_api_matches.empty()) {
+                const auto bridge_frames = isolated_api_all_frames
+                    ? WebViewScriptFrames::all_frames
+                    : WebViewScriptFrames::top_frame;
                 web_view_bridge.web_view_add_script(
-                    isolated_api_matches, {}, script, isolated_world,
-                    WebViewScriptInjectionTime::document_start, bridge_frames);
+                    isolated_api_matches, {},
+                    content_script_bridge_configuration(
+                        native_call_handler, native_event_handler),
+                    isolated_world, WebViewScriptInjectionTime::document_start,
+                    bridge_frames);
+                for(const auto& script : script_source_for_extension(
+                    extension.get(), v2::SecurityProfile::ContentScript)) {
+                    web_view_bridge.web_view_add_script(
+                        isolated_api_matches, {}, script, isolated_world,
+                        WebViewScriptInjectionTime::document_start, bridge_frames);
+                }
             }
             content_script_bridges.push_back({
                 .extension_id = extension->extension_id(),
@@ -1014,6 +1023,35 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 bridge.extension_id.value.c_str());
         }
     }
+}
+
+std::string
+WebExtensionsRuntimeImpl::isolated_world_name(const orion::ExtensionId& extension_id)
+{
+    return content_script_world(extension_id);
+}
+
+std::string
+WebExtensionsRuntimeImpl::isolated_world_bootstrap(WebExtension& extension)
+{
+    // The same sources configure_web_view installs for content scripts,
+    // run once: a world that already has the API is left alone, so
+    // existing listeners keep working. Indirect eval runs each source at
+    // global scope, as a user script would.
+    std::string source = "(function(){if(typeof chrome!==\"undefined\"&&chrome.runtime)return;"
+        "const run=(0,eval);";
+    std::vector<std::string> scripts;
+    scripts.push_back(content_script_bridge_configuration(
+        content_script_handler_name("nativeCallBridgeContentScript", extension.extension_id()),
+        content_script_handler_name("nativeEventBridgeContentScript", extension.extension_id())));
+    for(auto& script : script_source_for_extension(&extension, v2::SecurityProfile::ContentScript)) {
+        scripts.push_back(std::move(script));
+    }
+    for(const auto& script : scripts) {
+        source += "run(" + rfl::json::write(script) + ");";
+    }
+    source += "})();";
+    return source;
 }
 
 std::shared_ptr<WebExtension>

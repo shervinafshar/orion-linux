@@ -1,1 +1,249 @@
 #include <core/webextensions/private/scripting_v2.h>
+#include <core/webextensions/runtime_impl.h>
+
+#include <rfl/json.hpp>
+
+#include <algorithm>
+#include <functional>
+
+namespace WebExtensions {
+
+namespace {
+
+std::optional<std::string>
+resource_text(const WebExtension& extension, std::string path, std::string& error)
+{
+    while(!path.empty() && path.front() == '/') path.erase(0, 1);
+    auto data = extension.resources().data_for_path(path);
+    if(!data || !data->data) {
+        error = "Could not load file: '" + path + "'.";
+        return std::nullopt;
+    }
+    return std::string(reinterpret_cast<const char*>(data->data), data->datalen);
+}
+
+std::string
+css_key(const std::string& extension_id, const std::string& css)
+{
+    return extension_id + ":" + std::to_string(std::hash<std::string>{}(css));
+}
+
+} // namespace
+
+void
+ScriptingV2Impl::set_profile_world(std::weak_ptr<orion::bridge::ProfileWorld> profile_world)
+{
+    m_profile_world = profile_world;
+}
+
+std::optional<ScriptingV2Impl::Target>
+ScriptingV2Impl::resolve_target(
+    const std::string& extension_id, const v2::ScriptingInjectionTarget& target, std::string& error)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    auto world = m_profile_world.lock();
+    auto extension = runtime->extension_for_id(orion::ExtensionId(extension_id));
+    if(!world || !extension) {
+        error = "Extension is not available.";
+        return std::nullopt;
+    }
+    if(target.frameIds) {
+        for(const int frame_id : *target.frameIds) {
+            if(frame_id != 0) {
+                // Only the main frame is reachable from the host.
+                error = "No frame with id " + std::to_string(frame_id) + " in tab with id "
+                    + std::to_string(target.tabId) + ".";
+                return std::nullopt;
+            }
+        }
+    }
+    auto web_view = world->web_view_for_tab(target.tabId);
+    if(!web_view) {
+        error = "No tab with id: " + std::to_string(target.tabId) + ".";
+        return std::nullopt;
+    }
+    const std::string url = web_view->web_view_uri();
+    bool allowed = extension->can_access_url(url);
+    if(!allowed) {
+        // activeTab: Chrome grants it on a user gesture; Orion has no gesture
+        // tracking yet, so it covers the window's active tab.
+        const auto permissions = extension->permissions();
+        const bool active_tab = std::find(permissions.begin(), permissions.end(), "activeTab") != permissions.end();
+        const auto scheme_end = url.find(':');
+        const std::string scheme = scheme_end == std::string::npos ? "" : url.substr(0, scheme_end);
+        allowed = active_tab && (scheme == "http" || scheme == "https" || scheme == "file")
+            && web_view->web_view_active_tab_id() == web_view->web_view_tab_id();
+    }
+    if(!allowed) {
+        error = "Cannot access contents of the page. Extension manifest must request permission to access the respective host.";
+        return std::nullopt;
+    }
+    return Target{.web_view = web_view, .extension = extension};
+}
+
+void
+ScriptingV2Impl::__executeScript(
+    v2::Promise<std::vector<v2::ScriptingInjectionResult>> promise,
+    const v2::ScriptingScriptInjection& injection,
+    const std::string* func)
+{
+    std::string error;
+    auto target = resolve_target(promise.extension_id(), injection.target, error);
+    if(!target) {
+        promise.reject(error);
+        return;
+    }
+    const bool has_files = injection.files && !injection.files->empty();
+    if(static_cast<bool>(func) == has_files) {
+        promise.reject("Exactly one of 'func' and 'files' must be specified.");
+        return;
+    }
+
+    std::string source;
+    if(func) {
+        const std::string args = injection.args ? rfl::json::write(*injection.args) : "[]";
+        source = "return (" + *func + ").apply(null, " + args + ");";
+    } else {
+        // Chrome reports the completion value of the last file.
+        for(const auto& path : *injection.files) {
+            auto text = resource_text(*target->extension, path, error);
+            if(!text) {
+                promise.reject(error);
+                return;
+            }
+            source += *text + "\n;\n";
+        }
+    }
+
+    const bool main_world = injection.world && *injection.world == "MAIN";
+    const std::string world = main_world
+        ? std::string()
+        : WebExtensionsRuntimeImpl::isolated_world_name(target->extension->extension_id());
+    const int tab_id = injection.target.tabId;
+    auto web_view = target->web_view;
+    auto run = [promise, web_view, source, world, func_mode = static_cast<bool>(func), tab_id]() {
+        web_view->web_view_run_javascript(source, func_mode, world,
+            [promise, tab_id](bool ok, const std::string& json_or_error) {
+                if(!ok) {
+                    promise.reject(json_or_error);
+                    return;
+                }
+                v2::ScriptingInjectionResultStorage storage{
+                    .documentId = "orion-tab-" + std::to_string(tab_id),
+                    .frameId = 0,
+                    .result = std::nullopt,
+                    .error = std::nullopt,
+                };
+                if(!json_or_error.empty()) {
+                    if(auto value = rfl::json::read<rfl::Generic>(json_or_error)) storage.result = *value;
+                }
+                promise.resolve(std::vector<v2::ScriptingInjectionResult>{v2::from_storage(storage)});
+            });
+    };
+    if(main_world) {
+        run();
+        return;
+    }
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    web_view->web_view_run_javascript(runtime->isolated_world_bootstrap(*target->extension), false, world,
+        [run, promise](bool ok, const std::string& error_message) {
+            if(!ok) {
+                promise.reject("Could not prepare the content script world: " + error_message);
+                return;
+            }
+            run();
+        });
+}
+
+std::optional<std::string>
+ScriptingV2Impl::css_source(
+    const WebExtension& extension, const v2::ScriptingCSSInjection& injection, std::string& error)
+{
+    const bool has_files = injection.files && !injection.files->empty();
+    if(static_cast<bool>(injection.css) == has_files) {
+        error = "Exactly one of 'css' and 'files' must be specified.";
+        return std::nullopt;
+    }
+    if(injection.css) return *injection.css;
+    std::string css;
+    for(const auto& path : *injection.files) {
+        auto text = resource_text(extension, path, error);
+        if(!text) return std::nullopt;
+        css += *text + "\n";
+    }
+    return css;
+}
+
+void
+ScriptingV2Impl::insertCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection)
+{
+    std::string error;
+    auto target = resolve_target(promise.extension_id(), injection.target, error);
+    std::optional<std::string> css;
+    if(target) css = css_source(*target->extension, injection, error);
+    if(!target || !css) {
+        promise.reject(error);
+        return;
+    }
+    // A <style> element tagged with a key, so removeCSS finds the same text.
+    // origin "USER" is treated as author CSS.
+    const std::string source =
+        "const style = document.createElement('style');"
+        "style.setAttribute('data-orion-extension-css', " + rfl::json::write(css_key(promise.extension_id(), *css)) + ");"
+        "style.textContent = " + rfl::json::write(*css) + ";"
+        "(document.head || document.documentElement).appendChild(style);";
+    target->web_view->web_view_run_javascript(source, true,
+        WebExtensionsRuntimeImpl::isolated_world_name(target->extension->extension_id()),
+        [promise](bool ok, const std::string& message) {
+            if(ok) promise.resolve();
+            else promise.reject(message);
+        });
+}
+
+void
+ScriptingV2Impl::removeCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection)
+{
+    std::string error;
+    auto target = resolve_target(promise.extension_id(), injection.target, error);
+    std::optional<std::string> css;
+    if(target) css = css_source(*target->extension, injection, error);
+    if(!target || !css) {
+        promise.reject(error);
+        return;
+    }
+    const std::string source =
+        "const key = " + rfl::json::write(css_key(promise.extension_id(), *css)) + ";"
+        "for (const style of document.querySelectorAll('style[data-orion-extension-css]')) {"
+        "  if (style.getAttribute('data-orion-extension-css') === key) style.remove();"
+        "}";
+    target->web_view->web_view_run_javascript(source, true,
+        WebExtensionsRuntimeImpl::isolated_world_name(target->extension->extension_id()),
+        [promise](bool ok, const std::string& message) {
+            if(ok) promise.resolve();
+            else promise.reject(message);
+        });
+}
+
+std::string
+ScriptingV2Impl::script_source_for_extension(WebExtension*)
+{
+    return R"v2scripting(
+(function(){
+    const implementations = window.__webextensions_v2_implementations__ =
+        window.__webextensions_v2_implementations__ || {};
+    // JSON.stringify drops functions: send func as its source text.
+    implementations["Scripting.executeScript"] = (context) => {
+        const injection = Object.assign({}, context.args.injection || {});
+        const func = injection.func;
+        delete injection.func;
+        if(func !== undefined && typeof func !== "function") {
+            return Promise.reject(new TypeError("'func' must be a function"));
+        }
+        return context.invokeNative("__executeScript",
+            func ? {injection, func: func.toString()} : {injection});
+    };
+})();
+)v2scripting";
+}
+
+} // namespace WebExtensions

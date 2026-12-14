@@ -185,6 +185,55 @@ public:
         return true;
     }
 
+    void
+    web_view_run_javascript(
+        const std::string& source, bool as_function_body,
+        const std::string& script_world, WebViewJavaScriptReply reply) override
+    {
+        // The reply outlives this host if the tab closes first; GTask keeps
+        // the web view alive until the callback runs.
+        auto* data = new WebViewJavaScriptReply(std::move(reply));
+        const char* world = script_world.empty() ? nullptr : script_world.c_str();
+        auto finish = [](GObject* object, GAsyncResult* result, gpointer user_data, bool function_body) {
+            std::unique_ptr<WebViewJavaScriptReply> reply(static_cast<WebViewJavaScriptReply*>(user_data));
+            GError* error = nullptr;
+            JSCValue* value = function_body
+                ? webkit_web_view_call_async_javascript_function_finish(WEBKIT_WEB_VIEW(object), result, &error)
+                : webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(object), result, &error);
+            if(!value) {
+                const std::string message = error && error->message ? error->message : "Script failed";
+                if(error) g_error_free(error);
+                (*reply)(false, message);
+                return;
+            }
+            std::string json;
+            if(!jsc_value_is_undefined(value)) {
+                char* text = jsc_value_to_json(value, 0);
+                if(text) {
+                    json = text;
+                    g_free(text);
+                }
+            }
+            g_object_unref(value);
+            (*reply)(true, json);
+        };
+        if(as_function_body) {
+            webkit_web_view_call_async_javascript_function(
+                WEBKIT_WEB_VIEW(m_web_view), source.c_str(), -1, nullptr, world, nullptr, nullptr,
+                [](GObject* object, GAsyncResult* result, gpointer user_data) {
+                    decltype(finish)()(object, result, user_data, true);
+                },
+                data);
+        } else {
+            webkit_web_view_evaluate_javascript(
+                WEBKIT_WEB_VIEW(m_web_view), source.c_str(), -1, world, nullptr, nullptr,
+                [](GObject* object, GAsyncResult* result, gpointer user_data) {
+                    decltype(finish)()(object, result, user_data, false);
+                },
+                data);
+        }
+    }
+
     std::string
     web_view_security_origin_get_host() override
     {
