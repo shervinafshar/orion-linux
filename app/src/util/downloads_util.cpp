@@ -20,6 +20,8 @@ namespace {
         std::filesystem::path path;
         int index;
         orion::DownloadDestinationCallback cb;
+        orion::ProfileId profile_id = orion::ProfileId(0);
+        bool remember = false; // "Don't ask again" was ticked
         bool created_directory = false;
     };
 }
@@ -145,9 +147,95 @@ on_download_path_file_dialog_finished(GObject* dialog, GAsyncResult* result, gpo
     defer([path]{ g_free(path); });
     if(path)
     {
+        if(data->remember)
+        {
+            // From now on, save to this folder without asking.
+            const orion::ProfileId profile_id = data->profile_id;
+            global_core_api->set_setting(profile_id, orion::settings::general::file_download_custom_path, std::string(path),
+                [](orion::SetSettingReply<std::string> reply){ VERIFY_LOG(reply.err); });
+            global_core_api->set_setting(profile_id, orion::settings::general::file_download_location,
+                orion::settings::FileDownloadLocation::custom_path,
+                [](orion::SetSettingReply<orion::settings::FileDownloadLocation> reply){ VERIFY_LOG(reply.err); });
+        }
         data->path = path;
         find_valid_target(data.release());
     }
+}
+
+static void
+save_to_downloads_folder(FindValidTargetData* data)
+{
+    const gchar* path = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+    if(!path) path = g_get_home_dir();
+    data->path = path;
+    data->index = 0;
+    find_valid_target(data);
+}
+
+static void
+choose_download_folder(FindValidTargetData* data, const std::string& initial_folder)
+{
+    GFile* file = g_file_new_for_path(initial_folder.c_str());
+    defer([file]{ g_object_unref(file); });
+    GtkFileDialog* dialog = gtk_file_dialog_new();
+    defer([dialog]{ g_object_unref(dialog); });
+    gtk_file_dialog_set_title(dialog, _("Choose Download Folder"));
+    if(!initial_folder.empty()) gtk_file_dialog_set_initial_folder(dialog, file);
+    GtkApplication* app = GTK_APPLICATION(g_application_get_default());
+    GtkWindow* parent = app ? gtk_application_get_active_window(app) : nullptr;
+    gtk_file_dialog_select_folder(dialog, parent, NULL, on_download_path_file_dialog_finished, data);
+}
+
+// "Ask for each download": Save to Downloads, or Choose Folder. "Don't ask
+// again" makes that answer the default for future downloads.
+static void
+ask_download_destination(FindValidTargetData* data, const std::string& last_folder)
+{
+    const gchar* downloads = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+    gchar* heading = g_strdup_printf(_("Save \u201c%s\u201d?"), data->filename.c_str());
+    gchar* body = g_strdup_printf(_("It will be saved in %s."), downloads ? downloads : g_get_home_dir());
+    AdwDialog* dialog = adw_alert_dialog_new(heading, body);
+    g_free(heading);
+    g_free(body);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog),
+        "cancel", _("Cancel"), "choose", _("Choose Folder\u2026"), "save", _("Save"), NULL);
+    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "save", ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "save");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
+    GtkWidget* remember = gtk_check_button_new_with_label(_("Don\u2019t ask again"));
+    gtk_widget_set_halign(remember, GTK_ALIGN_CENTER);
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), remember);
+
+    struct AskData {
+        FindValidTargetData* target;
+        GtkCheckButton* remember;
+        std::string last_folder;
+    };
+    auto* ask = new AskData{data, GTK_CHECK_BUTTON(remember), last_folder};
+    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog*, const char* response, gpointer user_data) {
+        auto* ask = static_cast<AskData*>(user_data);
+        FindValidTargetData* data = ask->target;
+        if(!data) return;
+        ask->target = nullptr; // answer once
+        data->remember = gtk_check_button_get_active(ask->remember);
+        if(g_strcmp0(response, "save") == 0) {
+            if(data->remember) {
+                global_core_api->set_setting(data->profile_id, orion::settings::general::file_download_location,
+                    orion::settings::FileDownloadLocation::downloads,
+                    [](orion::SetSettingReply<orion::settings::FileDownloadLocation> reply){ VERIFY_LOG(reply.err); });
+            }
+            save_to_downloads_folder(data);
+        } else if(g_strcmp0(response, "choose") == 0) {
+            choose_download_folder(data, ask->last_folder);
+        } else {
+            data->cb(false, "");
+            delete data;
+        }
+    }), ask, [](gpointer user_data, GClosure*) { delete static_cast<AskData*>(user_data); }, static_cast<GConnectFlags>(0));
+
+    GtkApplication* app = GTK_APPLICATION(g_application_get_default());
+    GtkWindow* parent = app ? gtk_application_get_active_window(app) : nullptr;
+    adw_dialog_present(dialog, parent ? GTK_WIDGET(parent) : nullptr);
 }
 
 void
@@ -192,26 +280,15 @@ get_download_destination(orion::ProfileId id, std::string recommended_filename, 
                 case settings::FileDownloadLocation::ask_for_each_download:
                     {
                         global_core_api->get_setting(id, settings::general::file_download_custom_path,
-                        [cb = std::move(cb), filename = std::move(filename)](GetSettingReply<std::string> reply)
+                        [cb = std::move(cb), filename = std::move(filename), id](GetSettingReply<std::string> reply)
                         {
                             VERIFY_LOG(reply.err);
-                            GFile* file = g_file_new_for_path(reply.value.c_str());
-                            defer([file]{ g_object_unref(file); });
-
-                            
-                            GtkFileDialog* dialog = gtk_file_dialog_new();
-                            defer([dialog]{ g_object_unref(dialog); });
-                            gtk_file_dialog_set_initial_file(dialog, file);
-
                             auto* data = new FindValidTargetData{};
                             data->cb = std::move(cb);
                             data->filename = std::move(filename);
-                            //TODO: more heuristics upon failure? validity checking for the path itself?
-                            data->path = reply.value;
                             data->index = 0;
-
-                            //TODO: propagate a parent widget here somehow... good luck to anybody doing that since this needs to be callable from web_view_factory
-                            gtk_file_dialog_select_folder(dialog, NULL, NULL, on_download_path_file_dialog_finished, data);
+                            data->profile_id = id;
+                            ask_download_destination(data, reply.value);
                         });
                     }
                     break;
