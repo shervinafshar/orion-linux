@@ -17,16 +17,17 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 
 | `docs/runtime-packages` | Development.md listed build packages only. Adds the runtime packages for video (incl. H.264), camera, spell check, file dialogs and passwords. | Package names checked with apt-cache on Ubuntu 26.04 | upstreamable |
 | `fix/download-missing-folder` | A missing download folder made every download cancel after 99 failed file names. Now the folder is created; other errors fail at once. | Xvfb: download into a non-existent XDG_DOWNLOAD_DIR creates it; file matches byte for byte | upstreamable |
+| `fix/no-crash-tab-without-window` | Loading a URL in a tab that is not in a window yet dereferenced NULL and crashed. The load now waits for the tab to get a window. | Xvfb with GDK_DEBUG=no-portals: the dialog-then-new-tab steps no longer crash | needs-cleanup (root cause open, see findings) |
 | `feat/ext-live-content-scripts` | Content scripts of a newly installed or enabled extension only ran after a restart. Web views are now reconfigured when the extension list changes. | Xvfb: install test MV3 extension, navigate existing tab: script runs once, no restart | upstreamable |
 
 ## Findings without a fix yet
 
-- Crash (also on `daily` before any extension work): with an in-process file
-  dialog (`GDK_DEBUG=no-portals`, i.e. no portal), opening Tools > Extensions >
-  Install from Disk, cancelling, then loading a URL in a new tab segfaults in
-  `main_window_get_current_webview_factory`. Repro script:
-  `test-dialog-cancel.sh` in the agent workspace. Matters on desktops without
-  an xdg-desktop-portal file chooser.
+- New tab broken after the built-in file dialog (no portal, or
+  `GDK_DEBUG=no-portals`): open Tools > Extensions > Install from Disk, cancel,
+  open a new tab, load a URL. The new tab's content is never put into the
+  window. It used to crash (NULL root in `orion_webview_tab_content_load_uri`);
+  `fix/no-crash-tab-without-window` stops the crash, but the tab stays blank.
+  Root cause still open. Happens with Ctrl+T and with the + button.
 - Extensions: content scripts do run (the README says they do not). The
   WebExtensions API gaps listed in the README still need checking one by one.
 
