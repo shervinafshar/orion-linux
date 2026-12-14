@@ -191,9 +191,16 @@ init(int argc, char** argv, char** envp, int* exit_status)
         RAISE(orion::ErrorCode::io, "failed to register application to d-bus");
     }
 
+    // Resolve URIs here: relative file paths depend on this process's
+    // current directory, which the primary instance does not share.
+    std::vector<std::string> uris = orion_app_uris_from_args(argc, argv);
+
     if(g_application_get_is_remote(app))
     {
-        GVariant* args = g_variant_ref_sink(g_variant_new_strv(argv, argc));
+        std::vector<const char*> remote_argv;
+        remote_argv.push_back(argc > 0 ? argv[0] : APPLICATION_COMMAND);
+        for (const auto& uri : uris) remote_argv.push_back(uri.c_str());
+        GVariant* args = g_variant_ref_sink(g_variant_new_strv(remote_argv.data(), (gssize)remote_argv.size()));
         defer([args]{ g_variant_unref(args); });
 
 #if NDEBUG
@@ -223,6 +230,7 @@ init(int argc, char** argv, char** envp, int* exit_status)
         orion_app_startup(ORION_APP(app));
         // Emits "activate" signal
         g_application_activate(app);
+        orion_app_open_uris(ORION_APP(app), uris);
 
         if (exit_status) {
             *exit_status = EXIT_SUCCESS; // hard-coded at the moment

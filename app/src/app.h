@@ -66,6 +66,14 @@ bool orion_app_is_quitting(OrionApp* app);
 bool orion_app_preserve_windows_on_quit(OrionApp* app);
 void orion_app_cleanup(OrionApp* self);
 
+// Turns command-line arguments (skipping argv[0] and "-" options) into URIs.
+// Arguments with a scheme are kept as they are; anything else is treated as
+// a file path relative to the current directory.
+std::vector<std::string> orion_app_uris_from_args(int argc, char** argv);
+
+// Opens each URI in a new tab of the active window, once a window exists.
+void orion_app_open_uris(OrionApp* self, std::vector<std::string> uris);
+
 // Profile management helpers
 void orion_app_cleanup_profile_resources(
     OrionApp* app, orion::ProfileId profile_id, std::vector<orion::PrivateMode> private_modes
