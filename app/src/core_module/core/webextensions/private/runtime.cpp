@@ -2,6 +2,9 @@
 #include <core/webextensions/extension.h>
 #include <core/webextensions/private/runtime.h>
 #include <core/webextensions/runtime_impl.h>
+#include <core/webextensions/repository.h>
+#include <common/src/log.h>
+#include <rfl/json.hpp>
 
 #include <algorithm>
 
@@ -457,10 +460,29 @@ RuntimeImpl::__sendNativeMessage(
     const rfl::Generic& message)
 {
     // Safari builds of Bitwarden route clipboard access through their native
-    // app. Provide only that narrow protocol locally; arbitrary native hosts
-    // remain forbidden.
+    // app; that narrow protocol is answered locally. Any other name is a
+    // native messaging host: start it, send one message, return the first
+    // reply.
     if(application != "com.bitwarden.desktop") {
-        promise.reject("Access to the specified native messaging host is forbidden");
+        auto done = std::make_shared<bool>(false);
+        auto connection = std::make_shared<std::shared_ptr<orion::NativeMessagingConnection>>();
+        const std::string json = rfl::json::write(message);
+        start_native_host(promise.extension_id(), application,
+            [promise, done, connection](const rfl::Generic& reply) {
+                if(*done) return;
+                *done = true;
+                promise.resolve(reply);
+                if(*connection) (*connection)->close();
+            },
+            [promise, done](const std::string& error) {
+                if(*done) return;
+                *done = true;
+                promise.reject(error.empty() ? "Native host has exited." : error);
+            },
+            [json, connection](std::shared_ptr<orion::NativeMessagingConnection> started) {
+                *connection = started;
+                started->post(json);
+            });
         return;
     }
     auto profile_world = m_profile_world.lock();
@@ -590,11 +612,128 @@ RuntimeImpl::__portConnectExternal(
     promise.resolve();
 }
 
+RuntimeImpl::~RuntimeImpl()
+{
+    *m_alive = false;
+    for(auto& [socket, port] : m_native_ports) {
+        if(port.connection) port.connection->close();
+    }
+}
+
+void
+RuntimeImpl::start_native_host(
+    const std::string& extension_id, const std::string& application,
+    NativeMessageHandler on_message, NativeClosedHandler on_closed,
+    std::function<void(std::shared_ptr<orion::NativeMessagingConnection>)> on_started)
+{
+    auto world = m_profile_world.lock();
+    orion::CoreApi* api = world ? &world->core_api() : nullptr;
+    if(!api || !api->native_messaging_provider()) {
+        on_closed("Native messaging is not supported");
+        return;
+    }
+    auto* runtime = world->runtime();
+    auto extension = runtime ? runtime->extension_for_id(orion::ExtensionId(extension_id)) : nullptr;
+    if(!extension) {
+        on_closed("No extension with id " + extension_id);
+        return;
+    }
+    const auto permissions = extension->permissions();
+    if(std::find(permissions.begin(), permissions.end(), "nativeMessaging") == permissions.end()) {
+        on_closed("Access to the specified native messaging host is forbidden");
+        return;
+    }
+    std::string manifest_json;
+    if(auto data = extension->resources().data_for_path("manifest.json")) {
+        manifest_json.assign(reinterpret_cast<const char*>(data->data), data->datalen);
+    }
+
+    // The package path and type identify the extension to the host's
+    // allowed_origins / allowed_extensions.
+    std::weak_ptr<bool> alive = m_alive;
+    orion::GetInstalledExtensionsQuery query{};
+    query.ids = {orion::ExtensionId(extension_id)};
+    api->get_installed_extensions(query,
+        [api, alive, application, manifest_json, on_message, on_closed, on_started](orion::GetInstalledExtensionsReply reply) {
+            auto a = alive.lock();
+            if(!a || !*a) return;
+            if(reply.err || reply.extensions.empty()) {
+                on_closed("Specified native messaging host not found.");
+                return;
+            }
+            const orion::ExtensionDto& dto = reply.extensions.front();
+            orion::NativeMessagingRequest request{
+                .application = application,
+                .extension_type = dto.type,
+                .extension_package_path = dto.file_path,
+                .manifest_json = manifest_json,
+            };
+            orion::NativeMessagingCallbacks callbacks{
+                .on_message = [alive, on_message](const std::string& json) {
+                    auto a = alive.lock();
+                    if(!a || !*a) return;
+                    if(auto parsed = rfl::json::read<rfl::Generic>(json)) on_message(*parsed);
+                },
+                .on_closed = [alive, on_closed](const std::string& error) {
+                    auto a = alive.lock();
+                    if(!a || !*a) return;
+                    on_closed(error);
+                },
+            };
+            std::string error;
+            auto connection = api->native_messaging_provider()->connect(request, callbacks, &error);
+            if(!connection) {
+                on_closed(error.empty() ? "Specified native messaging host not found." : error);
+                return;
+            }
+            on_started(connection);
+        });
+}
+
+void
+RuntimeImpl::close_native_port(const std::string& socket, const std::string& error, bool notify)
+{
+    auto it = m_native_ports.find(socket);
+    if(it == m_native_ports.end()) return;
+    const std::string extension_id = it->second.extension_id;
+    if(it->second.connection) it->second.connection->close();
+    m_native_ports.erase(it);
+    if(!error.empty()) orion::log_info("native messaging: port closed: %s", error.c_str());
+    if(notify) {
+        v2::RuntimeInternalMessageSenderStorage sender;
+        sender.socket = socket;
+        __portOnDisconnect.notify_extension(extension_id, v2::from_storage(sender));
+    }
+}
+
 void
 RuntimeImpl::__portConnectNative(
-    v2::Promise<void> promise, const std::string&, const std::string&)
+    v2::Promise<void> promise, const std::string& socket, const std::string& application)
 {
-    promise.reject("runtime.connectNative is not implemented");
+    if(socket.empty() || m_native_ports.contains(socket) || m_ports.contains(socket)) {
+        promise.reject("Port socket is already connected");
+        return;
+    }
+    const std::string extension_id = promise.extension_id();
+    m_native_ports[socket] = NativePort{.extension_id = extension_id, .connection = nullptr, .outgoing = {}};
+    promise.resolve();
+    start_native_host(extension_id, application,
+        [this, socket, extension_id](const rfl::Generic& message) {
+            v2::RuntimeInternalMessageSenderStorage sender;
+            sender.socket = socket;
+            __portOnMessage.notify_extension(extension_id, v2::from_storage(sender), message);
+        },
+        [this, socket](const std::string& error) { close_native_port(socket, error, true); },
+        [this, socket](std::shared_ptr<orion::NativeMessagingConnection> connection) {
+            auto it = m_native_ports.find(socket);
+            if(it == m_native_ports.end()) {
+                connection->close(); // the extension disconnected meanwhile
+                return;
+            }
+            it->second.connection = connection;
+            for(const auto& json : it->second.outgoing) connection->post(json);
+            it->second.outgoing.clear();
+        });
 }
 
 void
@@ -652,6 +791,11 @@ RuntimeImpl::__portTakePendingMessages(
 void
 RuntimeImpl::__portDisconnect(v2::Promise<void> promise, const std::string& socket)
 {
+    if(auto native = m_native_ports.find(socket); native != m_native_ports.end()) {
+        if(native->second.extension_id == promise.extension_id()) close_native_port(socket, "", false);
+        promise.resolve();
+        return;
+    }
     auto it = m_ports.find(socket);
     if(it == m_ports.end()) {
         promise.resolve();
@@ -680,6 +824,17 @@ void
 RuntimeImpl::__portPostMessage(
     v2::Promise<void> promise, const std::string& socket, const rfl::Generic& message)
 {
+    if(auto native = m_native_ports.find(socket); native != m_native_ports.end()) {
+        if(native->second.extension_id != promise.extension_id()) {
+            promise.reject("Port does not belong to this extension");
+            return;
+        }
+        const std::string json = rfl::json::write(message);
+        if(native->second.connection) native->second.connection->post(json);
+        else native->second.outgoing.push_back(json);
+        promise.resolve();
+        return;
+    }
     auto it = m_ports.find(socket);
     if(it == m_ports.end()) {
         promise.reject("Attempting to use a disconnected port object");

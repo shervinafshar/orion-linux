@@ -28,6 +28,7 @@ add_executable(${APPLICATION_COMMAND}
   src/app.cpp
   src/app_downloader.cpp
   src/app_password_storage.cpp
+  src/app_native_messaging.cpp
   src/app_profile_data_holder.cpp
   src/platform/libsecret/libsecret.cpp
   src/accel/accel.cpp
@@ -62,6 +63,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/url_or_search_detector.cpp
   src/util/search_engines.cpp
   src/util/extension_updater.cpp
+  src/util/crx_util.cpp
   src/util/stop_cancellable.cpp
   src/util/kagi_service.cpp
   src/util/private_windows.cpp

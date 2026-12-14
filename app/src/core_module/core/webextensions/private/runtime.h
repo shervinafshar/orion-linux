@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
 #include <map>
 #include <memory>
 
@@ -52,10 +55,32 @@ private:
         const std::string& extension_id,
         orion::bridge::WebViewBridge& webview) const;
 
+    // Native messaging (runtime.connectNative / sendNativeMessage) through
+    // CoreApi::native_messaging_provider().
+    struct NativePort {
+        std::string extension_id;
+        std::shared_ptr<orion::NativeMessagingConnection> connection; // null while the host starts
+        std::vector<std::string> outgoing;                            // posted before it started
+    };
+    using NativeMessageHandler = std::function<void(const rfl::Generic& message)>;
+    using NativeClosedHandler = std::function<void(const std::string& error)>;
+    // Starts application for extension_id; handlers run on the main thread
+    // and are dropped once the runtime is gone.
+    void start_native_host(
+        const std::string& extension_id, const std::string& application,
+        NativeMessageHandler on_message, NativeClosedHandler on_closed,
+        std::function<void(std::shared_ptr<orion::NativeMessagingConnection>)> on_started);
+    void close_native_port(const std::string& socket, const std::string& error, bool notify);
+
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
     uint64_t m_next_request_id = 1;
     std::map<std::string, PendingMessage> m_pending_messages;
     std::map<std::string, PortConnection> m_ports;
+    std::map<std::string, NativePort> m_native_ports; // by socket
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+
+public:
+    ~RuntimeImpl();
 };
 
 } // namespace WebExtensions
