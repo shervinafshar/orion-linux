@@ -131,6 +131,10 @@ public:
     {
         return ActionV2Impl::icon_for(extension_id.value, tab_id);
     }
+    void web_view_navigation(int64_t tab_id, const WebNavigationEvent& event) override
+    {
+        WebNavigationV2Impl::on_navigation(tab_id, event);
+    }
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);
