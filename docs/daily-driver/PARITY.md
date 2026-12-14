@@ -25,7 +25,7 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Navigation & address bar | External link previews | stub | `app/src/window/settings_dialog.blp:1437` | Setting disabled, TODO: wire this |
 | Navigation & address bar | Copy Link with Highlight | missing | `app/src/window/orion_webview_tabview_widgets/context_menu_helper.cpp:77` | Only listed in TODO comment |
 | Navigation & address bar | Copy Clean Link | present | no match for copy clean link in context_menu_helper.cpp | `feat/copy-clean-link` |
-| Navigation & address bar | RSS feed detection | stub | `app/src/window/main_window/header/header_bar.blp:284` | Button hidden, TODO: does not work properly yet |
+| Navigation & address bar | RSS feed detection | present | `app/src/window/main_window/header/header_bar.blp:284` | `feat/rss-feed-detection` |
 | Navigation & address bar | Open Page in Internet Archive | present | `app/src/action/main_window/action.cpp:3196` | Loads web.archive.org/web/<url> in current tab |
 | Navigation & address bar | Press-and-hold navigation menus (iOS) | n-a |  | iOS-only |
 | Privacy & content blocking | Built-in ad and tracker blocker | present | `app/src/content_block/filter_store.cpp` | WebKit content filters compiled from bundled lists |
