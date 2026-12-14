@@ -281,6 +281,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/profiles_db/history_cleanup_service.cpp
     core/bookmark_html_exporter.cpp
     core/bookmark_html_importer.cpp
+    core/browser_import.cpp
     core/test/core_api_test.cpp
     core/toolbar_item_util.cpp
 )

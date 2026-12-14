@@ -359,7 +359,6 @@ set(BLUEPRINT_FILES
 	src/window/up_to_date_dialog.blp
    	src/window/get_orion_plus_dialog.blp
     src/window/log_in_to_kagi_dialog.blp
-    src/window/import_browser_data_dialog.blp
     src/window/import_from_browser_dialog.blp
     src/window/import_from_extension_dialog.blp
     src/window/default_font_dialog.blp
