@@ -72,6 +72,8 @@ struct OrionWebviewTabViewNewTabOptions {
     bool ignore_when_opening_setting = false;
     // If true, then ignore "Open new tab next to current tab" setting and always open the tab next to the current one
     bool force_open_next_to_current = false;
+    // Container (cookie jar) for the new tab, 0 = the profile's default jar.
+    int64_t container_id = 0;
 };
 
 void orion_webview_tab_view_new_tab_with_uri(

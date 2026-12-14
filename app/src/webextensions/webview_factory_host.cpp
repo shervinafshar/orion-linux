@@ -69,7 +69,7 @@ public:
 
     ~WebExtensionWebViewFactoryImpl();
     void initialize_platform() override;
-    void web_view_for_content(WebViewReply reply) override;
+    void web_view_for_content(int64_t container_id, WebViewReply reply) override;
     WebViewRef web_view_for_content_synchronous(WebViewRef related_webview) override;
     void web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply) override;
     bool show_extension_background_web_inspector(orion::ExtensionId extension_id) override;
@@ -79,6 +79,7 @@ public:
         WebExtensionSchemeRequestHandler handler
     ) override;
     OpaqueNetworkSession* network_session() override;
+    OpaqueNetworkSession* network_session(int64_t container_id) override;
     std::vector<orion::gtk::WeakRefWrapper> web_views() override;
     orion::Observable<WebViewMapChange>& web_views_change() const override;
     void set_web_views_observer(orion::ObserverId observer_id) override;
@@ -87,14 +88,18 @@ public:
 public:
     void on_gresource_font_scheme_request(WebKitURISchemeRequest* request);
 protected:
-    WebKitNetworkSession* sync_network_session();
+    // container_id 0 is the profile's default jar.
+    WebKitNetworkSession* sync_network_session(int64_t container_id = 0);
+    WebKitNetworkSession* create_network_session(const std::vector<std::string>& base_path);
     WebKitWebContext* sync_web_context();
-    WebViewRef sync_web_view_common(WebViewRef related_view);
-    WebViewRef sync_web_view_for_content(WebViewRef related_view = nullptr);
+    WebViewRef sync_web_view_common(WebViewRef related_view, int64_t container_id = 0);
+    WebViewRef sync_web_view_for_content(WebViewRef related_view = nullptr, int64_t container_id = 0);
     WebViewRef sync_web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewRef related_view = nullptr);
 private:
+    using NetworkSessionPtr = UNIQUE_PTR(WebKitNetworkSession, g_object_unref);
     UNIQUE_PTR(WebKitWebContext, g_object_unref) m_context = nullptr;
-    UNIQUE_PTR(WebKitNetworkSession, g_object_unref) m_network_session = nullptr;
+    NetworkSessionPtr m_network_session = nullptr;
+    std::map<int64_t, NetworkSessionPtr> m_container_sessions;
     std::vector<orion::gtk::WeakRefWrapper> m_orion_webkit_webviews; // managers of individual webviews
     const std::unique_ptr<orion::Observable<WebViewMapChange>> m_orion_webkit_webviews_change;
     orion::ObserverId m_web_views_observer{};
@@ -503,14 +508,35 @@ WebExtensionWebViewFactoryImpl::register_scheme(
 }
 
 WebKitNetworkSession*
-WebExtensionWebViewFactoryImpl::sync_network_session()
+WebExtensionWebViewFactoryImpl::sync_network_session(int64_t container_id)
 {
-    if(!m_network_session) {
-        std::vector<std::string> base_path = WebExtensionWebViewFactory::get_profile_path_parts(
-            profile_id(),
-            private_mode()
-        );
+    // Private windows have no containers: everything uses their own jar.
+    if(container_id == 0 || private_mode() == orion::PrivateMode::yes) {
+        if(!m_network_session) {
+            m_network_session.reset(create_network_session(
+                WebExtensionWebViewFactory::get_profile_path_parts(profile_id(), private_mode())));
+        }
+        return m_network_session.get();
+    }
 
+    auto it = m_container_sessions.find(container_id);
+    if(it == m_container_sessions.end()) {
+        // <profile dir>/containers/<id>/{data,cache,cookies.sqlite}
+        std::vector<std::string> base_path = WebExtensionWebViewFactory::get_profile_path_parts(
+            profile_id(), private_mode());
+        base_path.push_back("containers");
+        base_path.push_back(std::to_string(container_id));
+        orion::log_info("containers: opening jar %lld for profile %lld", (long long)container_id, profile_id().value);
+        it = m_container_sessions.emplace(container_id,
+            NetworkSessionPtr(create_network_session(base_path))).first;
+    }
+    return it->second.get();
+}
+
+WebKitNetworkSession*
+WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::string>& base_path)
+{
+    {
         std::vector<std::string> cookie_path = base_path;
         cookie_path.push_back("cookies.sqlite");
 
@@ -520,13 +546,12 @@ WebExtensionWebViewFactoryImpl::sync_network_session()
         std::vector<std::string> cache_dir = base_path;
         cache_dir.push_back("cache");
 
-        m_network_session.reset(
+        WebKitNetworkSession* session =
             webkit_network_session_new(
                 orion::str::join_strings(data_dir, G_DIR_SEPARATOR_S).c_str(),
                 orion::str::join_strings(cache_dir, G_DIR_SEPARATOR_S).c_str()
-            )
-        );
-        WebKitCookieManager* cookie_manager = webkit_network_session_get_cookie_manager(m_network_session.get());
+            );
+        WebKitCookieManager* cookie_manager = webkit_network_session_get_cookie_manager(session);
         webkit_cookie_manager_set_persistent_storage(
             cookie_manager,
             orion::str::join_strings(cookie_path, G_DIR_SEPARATOR_S).c_str(),
@@ -534,18 +559,18 @@ WebExtensionWebViewFactoryImpl::sync_network_session()
         );
         orion::register_cookie_max_age_clamp(cookie_manager, profile_id());
 
-        WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(m_network_session.get());
+        WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(session);
         webkit_website_data_manager_set_favicons_enabled(website_data_manager, TRUE);
 
         // Enable ITP (Intelligent Tracking Prevention) by default
-        webkit_network_session_set_itp_enabled(m_network_session.get(), TRUE);
+        webkit_network_session_set_itp_enabled(session, TRUE);
 
         orion::ProfileId* profile_id =
             new orion::ProfileId(this->profile_id());
-        g_signal_connect_data(m_network_session.get(), "download-started", G_CALLBACK(orion::on_download_started), profile_id,
+        g_signal_connect_data(session, "download-started", G_CALLBACK(orion::on_download_started), profile_id,
             [](gpointer data, GClosure* closure){ delete static_cast<orion::ProfileId*>(data); }, G_CONNECT_DEFAULT);
+        return session;
     }
-    return m_network_session.get();
 }
 
 // static void
@@ -592,14 +617,17 @@ WebExtensionWebViewFactoryImpl::sync_network_session()
 // }
 
 WebViewRef 
-WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view)
+WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view, int64_t container_id)
 {
     auto world = parent_world().lock();
     if(!world) return nullptr;
     auto profile_bridge = world->profile_bridge().lock();
     if(!profile_bridge) return nullptr;
     WebKitWebContext* context = sync_web_context();
-    WebKitNetworkSession* network_session = sync_network_session();
+    // A related view (popup) shares its opener's session, whatever container that is.
+    WebKitNetworkSession* network_session = related_view
+        ? webkit_web_view_get_network_session(WEBKIT_WEB_VIEW(related_view.get()))
+        : sync_network_session(container_id);
     WebKitSettings* settings = webkit_settings_new_with_settings(
         "enable-write-console-messages-to-stdout", ENABLE_WRITE_CONSOLE_MESSAGES_TO_STDOUT,
         "enable-developer-extras", TRUE,
@@ -645,6 +673,16 @@ WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view)
         );
     }
 
+    // Remember the container on the view, so popups and new tabs opened from
+    // it can stay in the same jar.
+    {
+        int64_t effective_container_id = related_view
+            ? web_view_container_id(related_view.get())
+            : (private_mode() == orion::PrivateMode::yes ? 0 : container_id);
+        g_object_set_data(G_OBJECT(orion_webkit_webview), ORION_CONTAINER_ID_KEY,
+            GSIZE_TO_POINTER((gsize)effective_container_id));
+    }
+
     auto web_view_bridge = create_web_view_bridge().lock();
     if(!web_view_bridge) {
         g_object_ref_sink(orion_webkit_webview);
@@ -677,9 +715,9 @@ WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view)
 }
 
 WebViewRef
-WebExtensionWebViewFactoryImpl::sync_web_view_for_content(WebViewRef related_view)
+WebExtensionWebViewFactoryImpl::sync_web_view_for_content(WebViewRef related_view, int64_t container_id)
 {
-    return sync_web_view_common(std::move(related_view));
+    return sync_web_view_common(std::move(related_view), container_id);
 }
 
 WebViewRef
@@ -699,13 +737,13 @@ WebExtensionWebViewFactoryImpl::sync_web_view_for_extension_popup(orion::Extensi
 }
 
 void
-WebExtensionWebViewFactoryImpl::web_view_for_content(WebViewReply reply)
+WebExtensionWebViewFactoryImpl::web_view_for_content(int64_t container_id, WebViewReply reply)
 {
-    when_ready([weak_factory = weak_from_this(), reply = std::move(reply)] {
+    when_ready([weak_factory = weak_from_this(), reply = std::move(reply), container_id] {
         auto factory = weak_factory.lock();
         if(!factory) return;
         reply(static_cast<WebExtensionWebViewFactoryImpl&>(*factory)
-            .sync_web_view_for_content());
+            .sync_web_view_for_content(nullptr, container_id));
     });
 }
 
@@ -757,6 +795,12 @@ WebExtensionWebViewFactoryImpl::network_session()
     return (OpaqueNetworkSession*)sync_network_session();
 }
 
+OpaqueNetworkSession*
+WebExtensionWebViewFactoryImpl::network_session(int64_t container_id)
+{
+    return (OpaqueNetworkSession*)sync_network_session(container_id);
+}
+
 std::vector<orion::gtk::WeakRefWrapper>
 WebExtensionWebViewFactoryImpl::web_views()
 {
@@ -801,7 +845,7 @@ public:
         : WebExtensionWebViewFactory(bridge) {
     }
 
-    void web_view_for_content(WebViewReply reply) override {
+    void web_view_for_content(int64_t container_id, WebViewReply reply) override {
         if(reply) reply(nullptr);
     }
 
@@ -847,6 +891,12 @@ public:
 
     OpaqueNetworkSession*
     network_session() override
+    {
+        return nullptr;
+    }
+
+    OpaqueNetworkSession*
+    network_session(int64_t container_id) override
     {
         return nullptr;
     }

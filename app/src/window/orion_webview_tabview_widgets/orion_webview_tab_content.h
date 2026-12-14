@@ -39,6 +39,7 @@ const std::unordered_set<std::string>& orion_webview_tab_content_get_current_pag
 
 GIcon* orion_webview_tab_content_get_icon(OrionWebviewTabContent* content);
 orion::TabId orion_webview_tab_content_get_id(OrionWebviewTabContent* content);
+int64_t orion_webview_tab_content_get_container_id(OrionWebviewTabContent* content);
 orion::Uri orion_webview_tab_content_get_uri(OrionWebviewTabContent* content);
 std::string orion_webview_tab_content_get_title(OrionWebviewTabContent* content);
 OrionWebviewTabView* orion_webview_tab_content_get_tabview(OrionWebviewTabContent* content);

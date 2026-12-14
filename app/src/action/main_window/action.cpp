@@ -979,6 +979,19 @@ new_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 }
 
 void
+new_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    OrionWebviewTabView* tab_view = main_window_get_webview_tab_view(win);
+    orion_webview_tab_view_new_tab_with_uri(tab_view, "orion://newtab/", {
+        .focus_address_entry = true,
+        .autoselect = true,
+        .ignore_when_opening_setting = true,
+        .container_id = g_variant_get_int64(parameter),
+    });
+}
+
+void
 new_private_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
     MainWindow* win = MAIN_WINDOW(user_data);
@@ -6910,7 +6923,12 @@ open_uri_in_new_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data
     gsize len;
     const gchar* uri = g_variant_get_string(parameter, &len);
     OrionWebviewTabView* view = main_window_get_webview_tab_view(win);
-    orion_webview_tab_view_new_tab_with_uri(view, uri);
+    // Links opened from a tab (Ctrl/middle click, "Open Link in New Tab")
+    // stay in that tab's container.
+    OrionWebviewTabContent* current = main_window_get_current_tab_content(win);
+    orion_webview_tab_view_new_tab_with_uri(view, uri, {
+        .container_id = current ? orion_webview_tab_content_get_container_id(current) : 0,
+    });
 }
 
 void

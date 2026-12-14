@@ -27,6 +27,7 @@
 #include <common/src/dto/totp.h>
 #include <core/dto/download_dto.h>
 #include <core/dto/search_engine_dto.h>
+#include <core/dto/container_dto.h>
 #include <core/dto/filter_list_dto.h>
 #include <core/dto/overflow_menu_item_dto.h>
 #include <core/dto/favicon_dto.h>
@@ -513,6 +514,16 @@ public:
     Error update_search_engine(UpdateSearchEngineQuery query, SearchEnginesChange* change);
     Error delete_search_engines(const std::vector<SearchEngineId>& ids, TxMode tx_mode, SearchEnginesChange* change);
     Error match_search_engines(MatchSearchEnginesQuery query, std::vector<SearchEngineMatch>* out_matches);
+
+    //-------------------------------------------------------------------------
+    // Containers
+    //-------------------------------------------------------------------------
+
+    // Creates the default containers the first time it is called for a profile.
+    Error get_containers(ProfileId profile_id, std::vector<ContainerDto>* containers, ContainersChange* change);
+    Error create_container(ContainerDto query, int64_t* out_id, ContainersChange* change);
+    Error update_container(ContainerDto query, ContainersChange* change);
+    Error delete_container(int64_t id, ContainersChange* change);
 
     //-------------------------------------------------------------------------
     // Filter Lists

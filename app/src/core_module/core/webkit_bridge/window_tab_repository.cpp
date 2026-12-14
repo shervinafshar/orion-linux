@@ -195,6 +195,7 @@ WindowTabModelRepository::hydrate() {
                         .webkit_back_forward_list_index = tab.webkit_back_forward_list_index,
                         .merged_back_forward_list_length = tab.merged_back_forward_list_length,
                         .snapshot_image = tab.snapshot_image,
+                        .container_id = tab.container_id,
                         .tab_id = tab.id,
                     }, &tab_live_id);
                     if(tab_live_id.value) {
@@ -468,6 +469,7 @@ WindowTabModelRepository::reconcile_window_tab_state(ProfileId profile_id,
                 .webkit_back_forward_list_index = t.webkit_back_forward_list_index,
                 .merged_back_forward_list_length = t.merged_back_forward_list_length,
                 .snapshot_image = t.snapshot_image,
+                .container_id = t.container_id,
             };
             auto old = state.tabs.find(t.tab_id);
             const bool create = old == state.tabs.end();

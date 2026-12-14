@@ -1198,6 +1198,7 @@ orion_webview_tab_view_new_tab_with_uri(
         .is_suspended = false,
         .uri = uri_str,
     };
+    query.container_id = options.container_id;
 
     AdwTabPage* selected_page = adw_tab_view_get_selected_page(view->tab_view);
     OrionWebviewTabContainer* selected_container = NULL;

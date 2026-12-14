@@ -142,6 +142,7 @@ CoreApi::CoreApi(const char* app_id) :
     , m_password_items_change(std::make_unique<Observable<PasswordItemsChange>>())
     , m_downloads_change(std::make_unique<Observable<DownloadsChange>>())
     , m_search_engines_change(std::make_unique<Observable<SearchEnginesChange>>())
+    , m_containers_change(std::make_unique<Observable<ContainersChange>>())
     , m_filter_lists_change(std::make_unique<Observable<FilterListsChange>>())
     , m_overflow_menu_items_change(std::make_unique<Observable<OverflowMenuItemsChange>>())
     , m_toolbar_items_change(std::make_unique<Observable<ToolbarItemsChange>>())
@@ -3914,6 +3915,82 @@ CoreApi::delete_search_engines(const std::vector<SearchEngineId>& ids, Cb<Error>
         cb(std::move(err));
         if (!change->created.empty() || !change->updated.empty() || !change->deleted.empty()) {
             m_search_engines_change->notify(std::move(*change));
+        }
+    });
+}
+
+//-------------------------------------------------------------------------
+// Containers
+//-------------------------------------------------------------------------
+
+void
+CoreApi::get_containers(ProfileId profile_id, Cb<GetContainersReply> cb)
+{
+    auto containers = std::make_shared<std::vector<ContainerDto>>();
+    auto change = std::make_shared<ContainersChange>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,profile_id,containers,change] {
+        VERIFY(m_profiles_db->get_containers(profile_id, containers.get(), change.get()));
+        SUCCEED();
+    }).then_or_error([guard=shared_from_this(),this,cb=std::move(cb),containers,change](Error err) {
+        cb(GetContainersReply{
+            .containers = *containers,
+            .err = err,
+        });
+        if (!change->created.empty()) {
+            m_containers_change->notify(std::move(*change));
+        }
+    });
+}
+
+void
+CoreApi::create_container(ContainerDto query, Cb<CreateContainerReply> cb)
+{
+    auto id = std::make_shared<int64_t>(0);
+    auto change = std::make_shared<ContainersChange>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,query,id,change] {
+        VERIFY(m_profiles_db->create_container(query, id.get(), change.get()));
+        SUCCEED();
+    }).then_or_error([guard=shared_from_this(),this,cb=std::move(cb),id,change](Error err) {
+        cb(CreateContainerReply{
+            .id = *id,
+            .err = err,
+        });
+        if (!change->created.empty()) {
+            m_containers_change->notify(std::move(*change));
+        }
+    });
+}
+
+void
+CoreApi::update_container(ContainerDto query, Cb<Error> cb)
+{
+    auto change = std::make_shared<ContainersChange>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,query,change] {
+        VERIFY(m_profiles_db->update_container(query, change.get()));
+        SUCCEED();
+    }).then_or_error([guard=shared_from_this(),this,cb=std::move(cb),change](Error err) {
+        cb(std::move(err));
+        if (!change->updated.empty()) {
+            m_containers_change->notify(std::move(*change));
+        }
+    });
+}
+
+void
+CoreApi::delete_container(int64_t id, Cb<Error> cb)
+{
+    auto change = std::make_shared<ContainersChange>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,id,change] {
+        VERIFY(m_profiles_db->delete_container(id, change.get()));
+        SUCCEED();
+    }).then_or_error([guard=shared_from_this(),this,cb=std::move(cb),change](Error err) {
+        cb(std::move(err));
+        if (!change->deleted.empty()) {
+            m_containers_change->notify(std::move(*change));
         }
     });
 }

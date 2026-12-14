@@ -476,6 +476,7 @@ LiveWindowTabModel::create_tab(CreateTab query)
         .webkit_back_forward_list_index = query.webkit_back_forward_list_index,
         .merged_back_forward_list_length = query.merged_back_forward_list_length,
         .snapshot_image = std::move(query.snapshot_image),
+        .container_id = query.container_id,
         .tab_id = tab_id,
     });
     return id;

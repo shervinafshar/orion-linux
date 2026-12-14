@@ -391,6 +391,7 @@ struct LiveTab {
     int64_t webkit_back_forward_list_index = 0;
     int64_t merged_back_forward_list_length = 0;
     std::vector<uint8_t> snapshot_image{};
+    int64_t container_id = 0;
     TabId tab_id{};
 };
 
@@ -408,6 +409,7 @@ struct CreateTab {
     int64_t webkit_back_forward_list_index = 0;
     int64_t merged_back_forward_list_length = 0;
     std::vector<uint8_t> snapshot_image{};
+    int64_t container_id = 0;
     TabId tab_id{};
     // Optionally activate the target Window in an existing MainWindow.
     MainWindowLiveId main_window_live_id{};

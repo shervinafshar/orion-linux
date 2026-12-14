@@ -45,6 +45,8 @@ void edit_profile(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void delete_current_profile(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void set_current_profile_as_default(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data);
+// Parameter: container id (int64). 0 = the profile's default jar.
+void new_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_private_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_focus_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);

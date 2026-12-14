@@ -1867,6 +1867,10 @@ open_popup_window(orion::gtk::WeakRefWrapper popup_weak,
 
         orion::CreateTabQuery tab_query{};
         tab_query.window_id = window_id;
+        // The popup view lives in its opener's jar; store that on the tab.
+        if (auto popup_strong = popup_weak.lock()) {
+            tab_query.container_id = web_view_container_id((OpaqueWebView*)popup_strong.get());
+        }
 
         global_core_api->create_tab(tab_query,
             [popup_weak, profile_id, private_mode, window_id](orion::CreateTabReply tab_reply)
@@ -2005,6 +2009,7 @@ orion_webkit_webview_ready_to_show(WebKitWebView* web_view)
             .autoselect = true,
             .ignore_when_opening_setting = true,
             .force_open_next_to_current = true,
+            .container_id = web_view_container_id((OpaqueWebView*)opener_raw),
         });
         return;
     }

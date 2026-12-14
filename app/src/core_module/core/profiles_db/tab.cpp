@@ -32,6 +32,7 @@ ProfilesDb::get_tab_columns() const
         "webkit_back_forward_list_index",
         "merged_back_forward_list_length",
         "snapshot_image",
+        "container_id",
     };
 }
 
@@ -53,6 +54,7 @@ ProfilesDb::load_tab_from_stmt(const DbStmt& stmt, TabDto* tab) const
     tab->webkit_back_forward_list_index = stmt.integer("webkit_back_forward_list_index");
     tab->merged_back_forward_list_length = stmt.integer("merged_back_forward_list_length");
     tab->snapshot_image = stmt.blob("snapshot_image");
+    tab->container_id = stmt.integer("container_id");
 }
 
 Error
@@ -538,6 +540,7 @@ ProfilesDb::create_tab(
         query.webkit_back_forward_list_index,
         query.merged_back_forward_list_length,
         query.snapshot_image,
+        query.container_id,
     };
 
     DbTx tx;
@@ -1236,6 +1239,7 @@ ProfilesDb::duplicate_tab(DuplicateTabQuery query, TabDto* new_tab, TabsChange* 
             .webkit_back_forward_list_index = 0,  // new tab starts with no history
             .merged_back_forward_list_length = 0, // new tab starts with no history
             // do not copy snapshot image
+            .container_id = source_tab.container_id,
         };
 
         TabId new_tab_id = TabId(0);
@@ -1299,6 +1303,7 @@ ProfilesDb::duplicate_tab_with_new_window_id(
             .webkit_back_forward_list_index = source_tab.webkit_back_forward_list_index,
             .merged_back_forward_list_length = source_tab.merged_back_forward_list_length,
             // do not copy snapshot image
+            .container_id = source_tab.container_id,
         };
         size_t prev_created_count = change->created.size();
         VERIFY(create_tab(create_query, &new_tab_id, TxMode::no_tx, change, window_change)); // this will also refresh num_tabs in the window

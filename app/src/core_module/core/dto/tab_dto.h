@@ -35,6 +35,7 @@ struct TabDto {
     DTO_MEMBER(webkit_back_forward_list_index, int64_t, 0);  // WebKit back-forward list index
     DTO_MEMBER(merged_back_forward_list_length, int64_t, 0); // length of the merged back-forward list (Orion + WebKit)
     DTO_MEMBER(snapshot_image, std::vector<uint8_t>);        // for example PNG image data of the webview snapshot
+    DTO_MEMBER(container_id, int64_t, 0);                    // container (cookie jar) of the tab, 0 = default; fixed at creation
 };
 
 struct GetTabIdsQuery {
@@ -89,6 +90,7 @@ struct CreateTabQuery {
     DTO_MEMBER(webkit_back_forward_list_index, int64_t, 0);  // WebKit back-forward list index
     DTO_MEMBER(merged_back_forward_list_length, int64_t, 0); // length of the merged back-forward list (Orion + WebKit)
     DTO_MEMBER(snapshot_image, std::vector<uint8_t>);        // for example PNG image data of the webview snapshot
+    DTO_MEMBER(container_id, int64_t, 0);                    // container (cookie jar) of the tab, 0 = default
 };
 
 struct CreateTabReply {

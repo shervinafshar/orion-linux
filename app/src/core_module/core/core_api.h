@@ -6,6 +6,7 @@
 #include <chrono>
 #include <type_traits>
 #include <common/src/coalesce.h>
+#include <core/dto/container_dto.h>
 #include <core/dto/bookmark_dto.h>
 #include <core/dto/bookmark_folder_dto.h>
 #include <core/dto/history_entry_dto.h>
@@ -1074,6 +1075,16 @@ public:
     void match_search_engines(MatchSearchEnginesQuery query, Cb<MatchSearchEnginesReply> cb);
 
     //-------------------------------------------------------------------------
+    // Containers (separate cookie jars inside a profile; id 0 = default jar)
+    //-------------------------------------------------------------------------
+
+    void get_containers(ProfileId profile_id, Cb<GetContainersReply> cb);
+    void create_container(ContainerDto query, Cb<CreateContainerReply> cb);
+    void update_container(ContainerDto query, Cb<Error> cb);
+    void delete_container(int64_t id, Cb<Error> cb);
+    Observable<ContainersChange>& containers_change() const { return *m_containers_change; }
+
+    //-------------------------------------------------------------------------
     // Filter Lists
     //-------------------------------------------------------------------------
 
@@ -1239,6 +1250,7 @@ private:
     const std::unique_ptr<Observable<PasswordItemsChange>> m_password_items_change;
     const std::unique_ptr<Observable<DownloadsChange>> m_downloads_change;
     const std::unique_ptr<Observable<SearchEnginesChange>> m_search_engines_change;
+    const std::unique_ptr<Observable<ContainersChange>> m_containers_change;
     const std::unique_ptr<Observable<FilterListsChange>> m_filter_lists_change;
     const std::unique_ptr<Observable<OverflowMenuItemsChange>> m_overflow_menu_items_change;
     const std::unique_ptr<Observable<ToolbarItemsChange>> m_toolbar_items_change;
