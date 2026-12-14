@@ -198,6 +198,8 @@ SETTING_VALUE(settings::website::specific, page_tweaks_font_family, std::string,
 SETTING_VALUE(settings::website::specific, page_tweaks_disable_sticky, bool, false); // this cannot be user-configured
 SETTING_VALUE(settings::website::specific, page_tweaks_element_blocker_list, std::string, "");
 SETTING_VALUE(settings::website::specific, enable_reader_mode, ReaderModeWebsiteSetting, ReaderModeWebsiteSetting::off);
+// Container rule: open this site (and its subdomains) in this container. -1 = no rule.
+SETTING_VALUE(settings::website::specific, container_id, int64_t, -1);
 // Note: When adding settings::website::specific setting, add corresponding default settings::websites default setting,
 // and add the setting to find_website_default_setting_info() in profiles_db/setting.cpp
 

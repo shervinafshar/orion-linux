@@ -11,6 +11,7 @@
 #include "global_core_api.h"
 #include "util/container_util.h"
 #include "util/ref_util.h"
+#include <common/src/uri.h>
 #include "window/main_window/main_window.h"
 
 struct _ManageContainersDialog
@@ -18,6 +19,9 @@ struct _ManageContainersDialog
     AdwDialog parent;
     AdwPreferencesGroup* group;
     std::vector<GtkWidget*>* rows; // rows currently in the group
+    AdwPreferencesGroup* rules_group;
+    std::vector<GtkWidget*>* rule_rows; // rows currently in rules_group
+    std::vector<orion::ContainerDto>* containers; // last loaded list
     int64_t profile_id;
 };
 
@@ -177,6 +181,79 @@ make_row(ManageContainersDialog* self, const orion::ContainerDto& c)
 }
 
 static void
+on_rule_delete_clicked(GtkButton* button, gpointer user_data)
+{
+    ManageContainersDialog* self = MANAGE_CONTAINERS_DIALOG(user_data);
+    const char* site = (const char*)g_object_get_data(G_OBJECT(button), "site");
+    orion::containers::set_rule(orion::ProfileId(self->profile_id), site, -1);
+    manage_containers_dialog_reload(self);
+}
+
+static void
+on_rule_add_apply(AdwEntryRow* row, gpointer user_data)
+{
+    ManageContainersDialog* self = MANAGE_CONTAINERS_DIALOG(user_data);
+    std::string site = gtk_editable_get_text(GTK_EDITABLE(row));
+    // Accept a pasted address: keep only the host[:port].
+    if (site.find("://") != std::string::npos) {
+        site = orion::Uri::parse_strict(site.c_str()).authority();
+    }
+    while (!site.empty() && (site.back() == '/' || site.back() == ' ')) site.pop_back();
+    while (!site.empty() && site.front() == ' ') site.erase(0, 1);
+    if (site.rfind("www.", 0) == 0) site.erase(0, 4);
+    if (site.empty()) return;
+    GtkDropDown* dropdown = GTK_DROP_DOWN(g_object_get_data(G_OBJECT(row), "container-dropdown"));
+    guint index = gtk_drop_down_get_selected(dropdown);
+    if (index >= self->containers->size()) return;
+    orion::containers::set_rule(orion::ProfileId(self->profile_id), site, (*self->containers)[index].id);
+    manage_containers_dialog_reload(self);
+}
+
+static void
+rebuild_rules(ManageContainersDialog* self)
+{
+    for (GtkWidget* row : *self->rule_rows) {
+        adw_preferences_group_remove(self->rules_group, row);
+    }
+    self->rule_rows->clear();
+
+    auto name_of = [self](int64_t id) -> std::string {
+        for (const auto& c : *self->containers) if (c.id == id) return c.name;
+        return _("Deleted container");
+    };
+    for (const auto& [site, container_id] : orion::containers::rules(orion::ProfileId(self->profile_id))) {
+        GtkWidget* row = adw_action_row_new();
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), site.c_str());
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), name_of(container_id).c_str());
+        GtkWidget* del = gtk_button_new_from_icon_name("user-trash-symbolic");
+        gtk_widget_add_css_class(del, "flat");
+        gtk_widget_set_valign(del, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(del, _("Remove Rule"));
+        g_object_set_data_full(G_OBJECT(del), "site", g_strdup(site.c_str()), g_free);
+        g_signal_connect(del, "clicked", G_CALLBACK(on_rule_delete_clicked), self);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(row), del);
+        adw_preferences_group_add(self->rules_group, row);
+        self->rule_rows->push_back(row);
+    }
+
+    if (self->containers->empty()) return;
+    GtkWidget* add = adw_entry_row_new();
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(add), _("Add a site, for example example.com"));
+    adw_entry_row_set_show_apply_button(ADW_ENTRY_ROW(add), TRUE);
+    GtkStringList* names = gtk_string_list_new(NULL);
+    for (const auto& c : *self->containers) gtk_string_list_append(names, c.name.c_str());
+    GtkWidget* dropdown = gtk_drop_down_new(G_LIST_MODEL(names), NULL);
+    gtk_widget_set_valign(dropdown, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(dropdown, _("Container"));
+    g_object_set_data(G_OBJECT(add), "container-dropdown", dropdown);
+    adw_entry_row_add_suffix(ADW_ENTRY_ROW(add), dropdown);
+    g_signal_connect(add, "apply", G_CALLBACK(on_rule_add_apply), self);
+    g_signal_connect(add, "entry-activated", G_CALLBACK(on_rule_add_apply), self);
+    adw_preferences_group_add(self->rules_group, add);
+    self->rule_rows->push_back(add);
+}
+
+static void
 manage_containers_dialog_reload(ManageContainersDialog* self)
 {
     if (!self->profile_id) return;
@@ -195,6 +272,12 @@ manage_containers_dialog_reload(ManageContainersDialog* self)
             adw_preferences_group_add(self->group, row);
             self->rows->push_back(row);
         }
+        *self->containers = reply.containers;
+        orion::containers::with_rules(orion::ProfileId(self->profile_id), [weak](){
+            auto strong = weak.lock();
+            if (!strong) return;
+            rebuild_rules(MANAGE_CONTAINERS_DIALOG(strong.get()));
+        });
     });
 }
 
@@ -216,6 +299,8 @@ manage_containers_dialog_finalize(GObject* object)
 {
     ManageContainersDialog* self = MANAGE_CONTAINERS_DIALOG(object);
     delete self->rows;
+    delete self->rule_rows;
+    delete self->containers;
     G_OBJECT_CLASS(manage_containers_dialog_parent_class)->finalize(object);
 }
 
@@ -223,6 +308,8 @@ static void
 manage_containers_dialog_init(ManageContainersDialog* self)
 {
     self->rows = new std::vector<GtkWidget*>();
+    self->rule_rows = new std::vector<GtkWidget*>();
+    self->containers = new std::vector<orion::ContainerDto>();
 
     adw_dialog_set_title(ADW_DIALOG(self), _("Containers"));
     adw_dialog_set_content_width(ADW_DIALOG(self), 520);
@@ -243,6 +330,12 @@ manage_containers_dialog_init(ManageContainersDialog* self)
     adw_preferences_group_set_header_suffix(self->group, add);
 
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), self->group);
+
+    self->rules_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(self->rules_group, _("Site Rules"));
+    adw_preferences_group_set_description(self->rules_group,
+        _("These sites always open in their container. A rule for a site also covers its subdomains."));
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), self->rules_group);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar_view), page);
     adw_dialog_set_child(ADW_DIALOG(self), toolbar_view);
 

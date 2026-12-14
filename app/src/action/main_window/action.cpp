@@ -36,6 +36,7 @@
 #include "window/reset_orion_dialog.h"
 #include "window/settings_dialog.h"
 #include "window/manage_containers_dialog.h"
+#include "util/container_util.h"
 #include "window/check_for_updates_dialog.h"
 #include "window/settings_for_website_dialog.h"
 #include "window/bookmarks_dialog.h"
@@ -1040,6 +1041,25 @@ reopen_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_
                 adw_tab_view_set_selected_page(orion_webview_tab_view_get_actual_view(view), page);
             }
         }, data);
+    });
+}
+
+// Parameter: tab id. Adds "always open this tab's site in its container",
+// or removes that rule when it is already set.
+void
+toggle_site_container_rule(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    TabId tab_id{g_variant_get_int64(parameter)};
+    OrionWebviewTabContent* content = main_window_get_orion_webview_tab_content_by_tab_id(win, tab_id);
+    if (!content) return;
+    int64_t container_id = orion_webview_tab_content_get_container_id(content);
+    std::string authority = orion_webview_tab_content_get_uri(content).authority();
+    if (container_id <= 0 || authority.empty()) return;
+    ProfileId profile_id = main_window_get_current_profile_id(win);
+    orion::containers::with_rules(profile_id, [profile_id, authority, container_id](){
+        bool has_rule = orion::containers::rule_for_authority(profile_id, authority) == container_id;
+        orion::containers::set_rule(profile_id, authority, has_rule ? -1 : container_id);
     });
 }
 

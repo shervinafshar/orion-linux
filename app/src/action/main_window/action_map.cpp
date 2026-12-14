@@ -308,6 +308,7 @@ static std::vector<ActionCallback> action_callbacks
     STATELESS_INT64_ACTION(bookmark_tab_tree),
     STATELESS_INT64_ACTION(duplicate_tab),
     STATELESS_INT64_ACTION(new_tab_in_container),
+    STATELESS_INT64_ACTION(toggle_site_container_rule),
     STATELESS_INT64_PAIR_ACTION(reopen_tab_in_container),
     STATELESS_INT64_ACTION(pin_tab),
     STATELESS_INT64_ACTION(mute_tab),

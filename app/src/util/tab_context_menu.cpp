@@ -286,6 +286,17 @@ fill_tab_context_menu(GMenu* menu, MainWindow* win, AdwTabView* tab_view, AdwTab
                         orion::containers::fill_menu_with_tab_target(containers, profile_id, "win.reopen-tab-in-container",
                             tab_id.value, current_container_id);
                         g_menu_append_submenu(section, _("Reopen in Container"), G_MENU_MODEL(containers));
+
+                        // Site rule for a tab in a container: toggle "always open this site here".
+                        std::string authority = orion::Uri::parse_strict(tab_uri.c_str()).authority();
+                        if (current_container_id > 0 && !authority.empty()) {
+                            bool has_rule = orion::containers::rule_for_authority(profile_id, authority) == current_container_id;
+                            gchar* label = has_rule
+                                ? g_strdup_printf(_("Stop Always Opening %s in This Container"), authority.c_str())
+                                : g_strdup_printf(_("Always Open %s in This Container"), authority.c_str());
+                            defer([label]{ g_free(label); });
+                            menu_append_action_with_int64_target(section, label, "win.toggle-site-container-rule", tab_id.value);
+                        }
                     }
 
                     g_menu_append_section(menu, NULL, G_MENU_MODEL(section));

@@ -26,6 +26,7 @@
 #include <common/src/string_util.h>
 
 #include "window/main_window/main_window.h"
+#include "util/container_util.h"
 #include "window/main_window/orion_window_iface.h"
 #include "window/main_window/js_sidebar/js_sidebar.h"
 #include "window/auth_dialog.h"
@@ -1265,8 +1266,96 @@ orion_webkit_webview_decide_policy_navigation(WebKitWebView* self, WebKitPolicyD
 //region Download intercept
 
 
-gboolean
+static gboolean
+orion_webkit_webview_decide_policy_response_after_container_rules(WebKitWebView* self, WebKitPolicyDecision* decision);
+
+// Container site rules: if the page about to load in the main frame belongs
+// to another container, load it in a new tab in that container instead.
+// This runs at the response (not the navigation) stage because only the
+// response decision says whether it is the main frame; it also catches
+// redirects. Returns TRUE when it took over the decision.
+static gboolean
+orion_webkit_webview_apply_container_rules(WebKitWebView* self, WebKitPolicyDecision* decision)
+{
+    WebKitResponsePolicyDecision* rpd = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+    if (!webkit_response_policy_decision_is_main_frame_main_resource(rpd)) return FALSE;
+    if (g_object_get_data(G_OBJECT(decision), "orion-container-rules-checked")) return FALSE;
+
+    OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    if (!win || orion_window_get_private_mode(win) == orion::PrivateMode::yes) return FALSE;
+    OrionWebviewTabView* tab_view = ORION_WEBVIEW_TAB_VIEW(gtk_widget_get_ancestor(GTK_WIDGET(self), ORION_WEBVIEW_TAB_VIEW_TYPE));
+    if (!tab_view) return FALSE; // popup windows and previews keep their opener's container
+
+    WebKitURIRequest* request = webkit_response_policy_decision_get_request(rpd);
+    const char* uri = request ? webkit_uri_request_get_uri(request) : NULL;
+    if (!uri) return FALSE;
+    std::string authority = orion::Uri::parse_strict(uri).authority();
+    if (authority.empty()) return FALSE;
+
+    orion::ProfileId profile_id = orion_window_get_profile_id(win);
+    g_object_ref(decision);
+    orion::gtk::WeakRefWrapper self_weak(self);
+    std::string uri_str = uri;
+    orion::containers::with_rules(profile_id, [self_weak, decision, profile_id, authority, uri_str](){
+        defer([decision]{ g_object_unref(decision); });
+        auto self_strong = self_weak.lock();
+        if (!self_strong) {
+            webkit_policy_decision_ignore(decision);
+            return;
+        }
+        WebKitWebView* self = WEBKIT_WEB_VIEW(self_strong.get());
+        int64_t current = web_view_container_id((OpaqueWebView*)self);
+        int64_t target = orion::containers::rule_for_authority(profile_id, authority);
+        OrionWebviewTabView* tab_view = ORION_WEBVIEW_TAB_VIEW(gtk_widget_get_ancestor(GTK_WIDGET(self), ORION_WEBVIEW_TAB_VIEW_TYPE));
+
+        if (target < 0 || target == current || !tab_view) {
+            g_object_set_data(G_OBJECT(decision), "orion-container-rules-checked", GINT_TO_POINTER(1));
+            if (!orion_webkit_webview_decide_policy_response_after_container_rules(self, decision)) {
+                webkit_policy_decision_use(decision);
+            }
+            return;
+        }
+
+        orion::log_info("containers: %s opens in container %lld (rule), not %lld",
+            authority.c_str(), (long long)target, (long long)current);
+        webkit_policy_decision_ignore(decision);
+        orion_webview_tab_view_new_tab_with_uri(tab_view, uri_str.c_str(), {
+            .autoselect = true,
+            .ignore_when_opening_setting = true,
+            .force_open_next_to_current = true,
+            .container_id = target,
+        });
+
+        // A tab that only existed to load this page (no history) is closed.
+        if (!webkit_web_view_can_go_back(self)) {
+            OrionWebviewTabContent* content = ORION_WEBVIEW_TAB_CONTENT(
+                gtk_widget_get_ancestor(GTK_WIDGET(self), ORION_WEBVIEW_TAB_CONTENT_TYPE));
+            MainWindow* main_window = orion::gtk::get_root_main_window(GTK_WIDGET(self));
+            if (content && main_window) {
+                struct CloseData { orion::gtk::WeakRefWrapper win; int64_t tab_id; };
+                auto* data = new CloseData{orion::gtk::WeakRefWrapper(main_window), orion_webview_tab_content_get_id(content).value};
+                // After the new tab is in the tab view, so this is never the last tab.
+                g_timeout_add_once(300, [](gpointer user_data){
+                    std::unique_ptr<CloseData> data(static_cast<CloseData*>(user_data));
+                    auto win_strong = data->win.lock();
+                    if (!win_strong) return;
+                    gtk_widget_activate_action(GTK_WIDGET(win_strong.get()), "win.close-tab", "x", data->tab_id);
+                }, data);
+            }
+        }
+    });
+    return TRUE;
+}
+
+static gboolean
 orion_webkit_webview_decide_policy_response(WebKitWebView* self, WebKitPolicyDecision* decision)
+{
+    if (orion_webkit_webview_apply_container_rules(self, decision)) return TRUE;
+    return orion_webkit_webview_decide_policy_response_after_container_rules(self, decision);
+}
+
+static gboolean
+orion_webkit_webview_decide_policy_response_after_container_rules(WebKitWebView* self, WebKitPolicyDecision* decision)
 {
     WebKitResponsePolicyDecision* response_policy_decision = WEBKIT_RESPONSE_POLICY_DECISION(decision);
     WebKitURIResponse* response = webkit_response_policy_decision_get_response(response_policy_decision);
