@@ -20,6 +20,7 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/no-crash-tab-without-window` | Loading a URL in a tab that is not in a window yet dereferenced NULL and crashed. The load now waits for the tab to get a window. | Xvfb with GDK_DEBUG=no-portals: the dialog-then-new-tab steps no longer crash | needs-cleanup (root cause open, see findings) |
 | `fix/ext-tabs-query` | `tabs.query` ignored its filters and returned at most the active tab (none from a service worker). Now lists open tabs and applies active, pinned, discarded, currentWindow, windowId, index, title and url filters. | Xvfb, test MV3 extension: 2 tabs gives query({}) = 2 and active+currentWindow = 1 (was 0/0) | upstreamable |
 | `feat/ext-tabs-events` | No `tabs.*` event ever fired. Now onCreated, onUpdated, onActivated and onRemoved come from the core's tab and window changes. | Xvfb, test MV3 extension records created, updated (url, title), activated, removed | upstreamable |
+| `feat/ext-action-badge` | Badge text was never stored or shown, and `action.getBadgeText` was missing. Now global and per-tab badge text and color are kept, `getBadgeText` works, and the toolbar button shows the badge for the active tab. | Xvfb, test MV3 extension: global "5" green badge, per-tab "7", getBadgeText returns both | upstreamable |
 | `feat/ext-tabs-sendmessage` | `tabs.sendMessage` was "not implemented". Now delivers to the extension's content scripts in the tab and returns the first reply. | Xvfb, test MV3 extension: service worker pings the active tab, content script's pong comes back | upstreamable |
 | `fix/ext-sender-tab` | `runtime.onMessage` sender had no `tab` or `frameId`. Now set for messages from tabs. | Xvfb, test MV3 extension: sender.tab present in the service worker | upstreamable |
 | `feat/ext-live-content-scripts` | Content scripts of a newly installed or enabled extension only ran after a restart. Web views are now reconfigured when the extension list changes. | Xvfb: install test MV3 extension, navigate existing tab: script runs once, no restart | upstreamable |
@@ -36,7 +37,6 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
   Checked working: `runtime.sendMessage` from a content script to an MV3
   service worker with async `sendResponse`, `storage.local` get/set,
   `notifications.create` (returns an id; README says nothing is shown).
-  Still broken: `action.getBadgeText` is missing (`setBadgeText` resolves).
   Other README gaps not checked yet.
 
 - Downloads default to "Ask for each download" with a folder picker that
