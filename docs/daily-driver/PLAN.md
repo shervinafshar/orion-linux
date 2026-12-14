@@ -108,3 +108,22 @@ Each is large or depends on closed pieces. Take only if dogfooding demands it.
 Fill this in during Phase 1. For each macOS feature: works / partial / missing on Linux. Missing items become fix branches.
 
 First pass (source check, 2026-12-14): see [PARITY.md](PARITY.md). Order of work from it: address-bar Quick Searches, install from the Chrome Web Store, import from other browsers, Copy Clean Link, Picture-in-Picture. Sync and containers are large and come later.
+
+## Phase 5: remaining parity items that need no real machine
+
+Asked for on 2026-12-14 ("Do all"). Small ones first, then medium, then the extension sweep.
+
+| # | Item | Today | Branch |
+|---|---|---|---|
+| 1 | Open external links in the last active / default profile | setting does nothing | `fix/external-links-profile` |
+| 2 | Copy Link with Highlight (text fragment) | missing | `feat/copy-link-highlight` |
+| 3 | Console errors indicator | missing | `feat/console-errors-indicator` |
+| 4 | Privacy Report badge (blocked count on the shield) | missing | `feat/privacy-badge` |
+| 5 | Dynamic window color (toolbar takes the page color) | setting does nothing | `feat/dynamic-window-color` |
+| 6 | Tab Groups (named windows) | partial | `feat/tab-groups` |
+| 7 | External link previews | setting does nothing | `feat/external-link-previews` |
+| 8 | YouTube ad-block userscript | missing | `feat/youtube-adblock` |
+| 9 | Extension Compatibility Mode | missing | `feat/ext-compat-mode` |
+| 10 | Top 20 real extensions on the daily build; fix what breaks | not done | one branch per fix |
+
+Not possible here: Picture-in-Picture and Float on Top (WebKitGTK / Wayland), Summarize Page (needs a Kagi login), Orion+ (paid).
