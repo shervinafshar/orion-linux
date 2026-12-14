@@ -8,6 +8,15 @@
 #include "orion_webkit_webview.h"
 #include "window/main_window/orion_window_iface.h"
 
+#include <string>
+#include <vector>
+
+// A feed linked from a page (<link rel="alternate" type="application/rss+xml">).
+struct OrionRssFeed {
+    std::string title;
+    std::string url;
+};
+
 #define ORION_WEBVIEW_TAB_CONTENT_TYPE (orion_webview_tab_content_get_type ())
 
 G_DECLARE_FINAL_TYPE(OrionWebviewTabContent, orion_webview_tab_content, ORION, WEBVIEW_TAB_CONTENT, AdwBin)
@@ -83,6 +92,9 @@ void orion_webview_tab_content_suspend_webview(OrionWebviewTabContent* content);
 void orion_webview_tab_content_add_blocked_popup(OrionWebviewTabContent* content, const std::string& url);
 const std::vector<std::string>& orion_webview_tab_content_get_blocked_popup_urls(OrionWebviewTabContent* content);
 void orion_webview_tab_content_clear_blocked_popups(OrionWebviewTabContent* content);
+// RSS/Atom/JSON feeds the current page links to (empty until it has loaded).
+const std::vector<OrionRssFeed>& orion_webview_tab_content_get_rss_feeds(OrionWebviewTabContent* content);
+void orion_webview_tab_content_set_rss_feeds(OrionWebviewTabContent* content, std::vector<OrionRssFeed> feeds);
 void orion_webview_tab_content_set_edit_text_on_page(OrionWebviewTabContent* self, bool edit_text_on_page);
 bool orion_webview_tab_content_get_edit_text_on_page(OrionWebviewTabContent* self);
 void orion_webview_tab_content_force_allow_copy_and_paste(OrionWebviewTabContent* self);
