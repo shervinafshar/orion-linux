@@ -503,6 +503,47 @@ public:
     }
 };
 
+#if (defined(ENABLE_WEBKIT) && ENABLE_WEBKIT)
+/**
+ * @brief Clear website data of the given types in the profile's default jar
+ * and in every container's jar.
+ */
+inline void
+clear_website_data_in_all_jars(MainWindow* win, orion::ProfileId profile_id, WebKitWebsiteDataTypes types, const char* what)
+{
+    auto clear = [what](WebKitNetworkSession* session, WebKitWebsiteDataTypes types) {
+        if (!session) return;
+        WebKitWebsiteDataManager* manager = webkit_network_session_get_website_data_manager(session);
+        webkit_website_data_manager_clear(
+            manager, types, 0, nullptr,
+            [](GObject* source, GAsyncResult* result, gpointer user_data)
+            {
+                GError* error = nullptr;
+                webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
+                if (error)
+                {
+                    orion::log_debug("Error clearing %s: %s", static_cast<const char*>(user_data), error->message);
+                    g_error_free(error);
+                }
+            }, (gpointer)what);
+    };
+
+    WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(win);
+    clear((WebKitNetworkSession*)factory.network_session(), types);
+
+    // Containers: open each jar (also ones not used this run) and clear it.
+    std::weak_ptr<WebExtensionWebViewFactory> factory_weak = factory.weak_from_this();
+    global_core_api->get_containers(profile_id, [factory_weak, types, clear](orion::GetContainersReply reply){
+        VERIFY_LOG(reply.err);
+        auto factory = factory_weak.lock();
+        if (!factory) return;
+        for (const auto& c : reply.containers) {
+            clear((WebKitNetworkSession*)factory->network_session(c.id), types);
+        }
+    });
+}
+#endif
+
 class CookiesResetter final :
     public OptionResetter<res::internal_key_remove_all_cookies, "remove_all_cookies_check_button">
 {
@@ -517,24 +558,7 @@ public:
     {
         orion::log_debug("Resetting clear cookies (drop_down_index=%d ignored - WebKit clears all cookies, no time filter available)", drop_down_index);
 
-        WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(win);
-        WebKitNetworkSession* session = (WebKitNetworkSession*)factory.network_session();
-        WebKitWebsiteDataManager* manager = webkit_network_session_get_website_data_manager(session);
-
-        webkit_website_data_manager_clear(
-            manager,
-            WEBKIT_WEBSITE_DATA_COOKIES,
-            0, nullptr,
-            [](GObject* source, GAsyncResult* result, gpointer)
-            {
-                GError* error = nullptr;
-                webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
-                if (error)
-                {
-                    orion::log_debug("Error clearing cookies: %s", error->message);
-                    g_error_free(error);
-                }
-            }, nullptr);
+        clear_website_data_in_all_jars(win, profile_id, static_cast<WebKitWebsiteDataTypes>(WEBKIT_WEBSITE_DATA_COOKIES), "cookies");
     }
 #endif
 };
@@ -554,24 +578,7 @@ public:
     {
         orion::log_debug("Resetting clear browser cache (drop_down_index=%d ignored - WebKit clears all cache, no time filter available)", drop_down_index);
 
-        WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(win);
-        WebKitNetworkSession* session = (WebKitNetworkSession*)factory.network_session();
-        WebKitWebsiteDataManager* manager = webkit_network_session_get_website_data_manager(session);
-
-        webkit_website_data_manager_clear(
-            manager,
-            static_cast<WebKitWebsiteDataTypes>(WEBKIT_WEBSITE_DATA_DISK_CACHE | WEBKIT_WEBSITE_DATA_MEMORY_CACHE),
-            0, nullptr,
-            [](GObject* source, GAsyncResult* result, gpointer)
-            {
-                GError* error = nullptr;
-                webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
-                if (error)
-                {
-                    orion::log_debug("Error clearing browser cache: %s", error->message);
-                    g_error_free(error);
-                }
-            }, nullptr);
+        clear_website_data_in_all_jars(win, profile_id, static_cast<WebKitWebsiteDataTypes>(WEBKIT_WEBSITE_DATA_DISK_CACHE | WEBKIT_WEBSITE_DATA_MEMORY_CACHE), "browser cache");
     }
 #endif
 };
@@ -590,27 +597,10 @@ public:
     {
         orion::log_debug("Resetting clear local storage and database (drop_down_index=%d ignored - WebKit clears all, no time filter available)", drop_down_index);
 
-        WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(win);
-        WebKitNetworkSession* session = (WebKitNetworkSession*)factory.network_session();
-        WebKitWebsiteDataManager* manager = webkit_network_session_get_website_data_manager(session);
-
-        webkit_website_data_manager_clear(
-            manager,
-            static_cast<WebKitWebsiteDataTypes>(
+        clear_website_data_in_all_jars(win, profile_id, static_cast<WebKitWebsiteDataTypes>(
                 WEBKIT_WEBSITE_DATA_LOCAL_STORAGE |
                 WEBKIT_WEBSITE_DATA_INDEXEDDB_DATABASES |
-                WEBKIT_WEBSITE_DATA_DOM_CACHE),
-            0, nullptr,
-            [](GObject* source, GAsyncResult* result, gpointer)
-            {
-                GError* error = nullptr;
-                webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
-                if (error)
-                {
-                    orion::log_debug("Error clearing local storage and databases: %s", error->message);
-                    g_error_free(error);
-                }
-            }, nullptr);
+                WEBKIT_WEBSITE_DATA_DOM_CACHE), "local storage and databases");
     }
 #endif
 };

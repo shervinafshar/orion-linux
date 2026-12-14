@@ -12,14 +12,24 @@
 
 #include "util/coro_util.h"
 #include "util/favicon_util.h"
+#include "util/ref_util.h"
+#include "global_core_api.h"
+#include <core/core_api.h>
+#include <vector>
 
 struct _ManageWebsiteDataDialog
 {
 	AdwDialog parent;
 
     GtkListView* view;
+    GtkDropDown* container_dropdown;
 
     GtkCustomFilter* search_filter;
+
+    // Jar shown: 0 = the profile's default jar, otherwise a container id.
+    int64_t container_id;
+    // Container id for each dropdown position (position 0 = default jar).
+    std::vector<int64_t>* container_ids;
 };
 
 G_DEFINE_TYPE(ManageWebsiteDataDialog, manage_website_data_dialog, ADW_TYPE_DIALOG)
@@ -68,7 +78,7 @@ remove_website_data(ManageWebsiteDataDialog* self, GList* list)
     
 
     WebExtensions::WebExtensionWebViewFactory& factory = orion_window_get_webview_factory(win);
-    WebKitNetworkSession* session = WEBKIT_NETWORK_SESSION(factory.network_session());
+    WebKitNetworkSession* session = WEBKIT_NETWORK_SESSION(factory.network_session(self->container_id));
     WebKitWebsiteDataManager* mgr = webkit_network_session_get_website_data_manager(session);
 
 
@@ -184,6 +194,7 @@ static void
 manage_website_data_dialog_init(ManageWebsiteDataDialog* win)
 {
     win->search_filter = gtk_custom_filter_new(website_data_storage_item_filter_func, NULL, NULL);
+    win->container_ids = new std::vector<int64_t>{0};
     
 	gtk_widget_init_template(GTK_WIDGET(win));
 }
@@ -204,7 +215,7 @@ manage_website_data_dialog_populate(ManageWebsiteDataDialog* self)
         
 
         WebExtensions::WebExtensionWebViewFactory& factory = orion_window_get_webview_factory(win);
-        WebKitNetworkSession* session = WEBKIT_NETWORK_SESSION(factory.network_session());
+        WebKitNetworkSession* session = WEBKIT_NETWORK_SESSION(factory.network_session(self->container_id));
         if(!session) co_return;
         mgr = webkit_network_session_get_website_data_manager(session);
     }
@@ -260,11 +271,56 @@ get_uri_favicon(GtkListItem* closure_object, const gchar* name, GtkImage* image)
 
 
 static void
+on_container_dropdown_notify_selected(GtkDropDown* dropdown, GParamSpec*, gpointer user_data)
+{
+    ManageWebsiteDataDialog* self = MANAGE_WEBSITE_DATA_DIALOG(user_data);
+    guint index = gtk_drop_down_get_selected(dropdown);
+    if (index >= self->container_ids->size()) return;
+    int64_t id = (*self->container_ids)[index];
+    if (id == self->container_id) return;
+    self->container_id = id;
+    manage_website_data_dialog_populate(self);
+}
+
+// Offer a container picker when the profile has containers.
+static void
+manage_website_data_dialog_load_containers(ManageWebsiteDataDialog* self)
+{
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(self));
+    if (!root || !ORION_IS_WINDOW(root)) return;
+    if (orion_window_get_private_mode(ORION_WINDOW(root)) == orion::PrivateMode::yes) return;
+    orion::ProfileId profile_id = orion_window_get_profile_id(ORION_WINDOW(root));
+    orion::gtk::WeakRefWrapper weak(self);
+    global_core_api->get_containers(profile_id, [weak](orion::GetContainersReply reply){
+        VERIFY_LOG(reply.err);
+        auto strong = weak.lock();
+        if (!strong) return;
+        ManageWebsiteDataDialog* self = MANAGE_WEBSITE_DATA_DIALOG(strong.get());
+        if (reply.containers.empty()) return;
+        GtkStringList* names = gtk_string_list_new(NULL);
+        self->container_ids->clear();
+        gtk_string_list_append(names, _("Default (no container)"));
+        self->container_ids->push_back(0);
+        guint selected = 0;
+        for (const auto& c : reply.containers) {
+            if (c.id == self->container_id) selected = self->container_ids->size();
+            gtk_string_list_append(names, c.name.c_str());
+            self->container_ids->push_back(c.id);
+        }
+        gtk_drop_down_set_model(self->container_dropdown, G_LIST_MODEL(names));
+        g_object_unref(names);
+        gtk_drop_down_set_selected(self->container_dropdown, selected);
+        gtk_widget_set_visible(GTK_WIDGET(self->container_dropdown), TRUE);
+    });
+}
+
+static void
 manage_website_data_dialog_map(GtkWidget* widget)
 {
     GTK_WIDGET_CLASS(manage_website_data_dialog_parent_class)->map(widget);
     
     ManageWebsiteDataDialog* self = MANAGE_WEBSITE_DATA_DIALOG(widget);
+    manage_website_data_dialog_load_containers(self);
     manage_website_data_dialog_populate(self);
 }
 
@@ -282,6 +338,7 @@ manage_website_data_dialog_finalize(GObject* object)
 {
     ManageWebsiteDataDialog* self = MANAGE_WEBSITE_DATA_DIALOG(object);
     g_clear_object(&self->search_filter);
+    delete self->container_ids;
 
     G_OBJECT_CLASS(manage_website_data_dialog_parent_class)->finalize(object);
 }
@@ -298,6 +355,8 @@ manage_website_data_dialog_class_init(ManageWebsiteDataDialogClass* klass)
 
 	gtk_widget_class_set_template_from_resource(widget_class, GRESOURCE_PREFIX "/src/window/manage_website_data_dialog.ui");
     gtk_widget_class_bind_template_child(widget_class, ManageWebsiteDataDialog, view);
+    gtk_widget_class_bind_template_child(widget_class, ManageWebsiteDataDialog, container_dropdown);
+    gtk_widget_class_bind_template_callback(widget_class, on_container_dropdown_notify_selected);
     gtk_widget_class_bind_template_callback(widget_class, on_done_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_remove_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_remove_all_clicked);
