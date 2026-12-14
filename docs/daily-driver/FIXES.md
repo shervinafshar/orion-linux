@@ -13,6 +13,7 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/open-urls-from-command-line` | `oriongtk URL` ignored URLs; second launch opened an empty window. Desktop file had no `%U` or MimeType, so Orion could not be the default browser. | Xvfb: first launch with URL opens a tab; second launch with a relative file adds a tab to the running window | upstreamable |
 | `fix/local-files-not-external` | file:// URLs showed "Open in external application?" instead of loading. | Xvfb: typing a file:// URL loads the page | upstreamable |
 | `fix/printing` | Print and Export as PDF were stubs. Print now runs WebKit's print dialog; Export as PDF prints to a PDF file. | Xvfb: Ctrl+P shows the print dialog; Export as PDF writes a PDF whose text matches the page | upstreamable |
+| `feat/https-upgrade` | "Automatic HTTPS upgrade" was a disabled toggle with no code. Now http:// navigations try https:// first and fall back to http on failure or on a redirect back to http. | Xvfb: http://example.com loads over https; http://neverssl.com falls back to http | needs-cleanup (fallback waits for the network timeout; add a short timer) |
 
 ## Findings without a fix yet
 
