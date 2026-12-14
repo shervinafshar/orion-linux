@@ -46,7 +46,7 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Extensions | Manage Extensions window | partial | `app/src/action/main_window/action_map.cpp:241` | Manage UI works; store install unavailable, disk install only (store install: `feat/extension-store-install`) |
 | Extensions | Per-site extension permissions | partial | `app/src/window/settings_for_website_dialog.blp:749` | Only 'disable all web extensions' per site |
 | Extensions | Extension Compatibility Mode | missing | no match for compat mode in app/src/window/extension* | Site compatibility mode only |
-| Extensions | Automatic extension updates | stub | `app/src/action/main_window/action.cpp:6878` | do_not_update_extension handler is empty |
+| Extensions | Automatic extension updates | present | `app/src/action/main_window/action.cpp:6878` | `feat/extension-auto-update` |
 | Extensions | Programmable Buttons | present | `app/src/window/programmable_button_popover.cpp` | Create, edit, import and export buttons |
 | Reading & media | Reader Mode | present | `app/src/action/main_window/action.cpp:2248` | toggle_reader; data/scripts/readability.js |
 | Reading & media | Reader Mode layout controls | present | `app/src/action/main_window/action_map.cpp:421` | Font, size, background, width, alignment, borders |
