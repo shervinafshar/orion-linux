@@ -452,6 +452,7 @@ void open_uri_in_preview_window(GSimpleAction* self, GVariant* parameter, gpoint
 void open_uri_with_placeholders_in_new_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void open_uri_with_placeholders_in_preview_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void clipboard_copy(GSimpleAction* self, GVariant* parameter, gpointer user_data);
+void copy_link_with_highlight(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_saved_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void handle_ctrl_num_1(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void handle_ctrl_num_2(GSimpleAction* self, GVariant* parameter, gpointer user_data);

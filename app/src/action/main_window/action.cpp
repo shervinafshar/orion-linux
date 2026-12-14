@@ -7352,6 +7352,48 @@ clipboard_copy(GSimpleAction* self, GVariant* parameter, gpointer user_data)
     gdk_clipboard_set_text(clipboard, g_variant_get_string(parameter, NULL));
 }
 
+// Copy Link with Highlight: the page address with a text fragment
+// (#:~:text=...) for the selected text, so the link opens scrolled to it and
+// highlights it. Long selections use the start,end form.
+static const char* copy_link_with_highlight_script = R"JS(
+(() => {
+  const text = window.getSelection().toString().trim().replace(/\s+/g, ' ');
+  if (!text) return '';
+  const enc = (t) => encodeURIComponent(t).replace(/-/g, '%2D').replace(/,/g, '%2C').replace(/&/g, '%26');
+  const words = text.split(' ');
+  const fragment = (text.length > 300 && words.length > 10)
+    ? enc(words.slice(0, 5).join(' ')) + ',' + enc(words.slice(-5).join(' '))
+    : enc(text);
+  return location.href.split('#')[0] + '#:~:text=' + fragment;
+})()
+)JS";
+
+void
+copy_link_with_highlight(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    OrionWebviewTabContent* content = main_window_get_current_tab_content(win);
+    if (!content) return;
+    WebKitWebView* view = orion_webview_tab_content_get_webview(content);
+    if (!view) return;
+    webkit_web_view_evaluate_javascript(view, copy_link_with_highlight_script, -1, NULL, NULL, NULL,
+        [](GObject* source, GAsyncResult* result, gpointer) {
+            GError* err = NULL;
+            JSCValue* value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, &err);
+            if (err) {
+                orion::log_warning("copy link with highlight: %s", err->message);
+                g_error_free(err);
+                return;
+            }
+            defer([value]{ g_object_unref(value); });
+            if (!jsc_value_is_string(value)) return;
+            gchar* link = jsc_value_to_string(value);
+            defer([link]{ g_free(link); });
+            if (!link || !*link) return;
+            gdk_clipboard_set_text(gdk_display_get_clipboard(gdk_display_get_default()), link);
+        }, NULL);
+}
+
 void
 reading_list_open_entry_new_tab_mark_read(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {

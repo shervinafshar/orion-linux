@@ -457,6 +457,7 @@ static std::vector<ActionCallback> action_callbacks
     STATELESS_STRING_ACTION(open_uri_with_placeholders_in_background),
     STATELESS_STRING_DOUBLE_DOUBLE_ACTION(open_uri_with_placeholders_in_preview_window),
     STATELESS_STRING_ACTION(clipboard_copy),
+    ACTION(copy_link_with_highlight),
     STATELESS_INT64_ACTION(reading_list_open_entry_new_tab_mark_read),
     STATELESS_INT64_ACTION(reading_list_open_entry_new_window_mark_read),
     ACTION(new_saved_window),
