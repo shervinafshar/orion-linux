@@ -4,6 +4,7 @@
 #include <core/webextensions/extension.h>
 #include <core/webextensions/repository.h>
 #include <core/webextensions/granted_permissions.h>
+#include <core/webextensions/registered_content_scripts.h>
 
 #include <algorithm>
 #include <cctype>
@@ -36,6 +37,8 @@ public:
     std::vector<std::string> optional_permissions() const override;
     std::vector<std::string> optional_host_permissions() const override;
     bool can_access_url(const std::string& url) const override;
+    std::vector<WebExtensionContentScript> manifest_content_scripts() const;
+    std::vector<std::string> host_patterns() const;
 
     std::optional<std::string> default_title() const override;
     std::optional<WebExtensionResourceData> default_icon_data() const override;
@@ -182,8 +185,43 @@ WebExtensionImpl::background_script_uris() const
     return result;
 }
 
+namespace {
+bool match_pattern_covers(const std::string& outer, const std::string& inner);
+} // namespace
+
 std::vector<WebExtensionContentScript>
 WebExtensionImpl::content_scripts() const
+{
+    // Manifest scripts, then those added with scripting.registerContentScripts.
+    // A registered script only runs where the extension has host access;
+    // registering a pattern never grants access by itself.
+    std::vector<WebExtensionContentScript> result = manifest_content_scripts();
+    const auto hosts = host_patterns();
+    for(const auto& script : RegisteredContentScripts::instance().get(m_extension_id.value)) {
+        std::vector<std::string> matches;
+        for(const auto& match : script.matches) {
+            if(std::any_of(hosts.begin(), hosts.end(),
+                   [&match](const std::string& host) { return match_pattern_covers(host, match); })) {
+                matches.push_back(match);
+            }
+        }
+        if(matches.empty()) continue;
+        result.push_back(WebExtensionContentScript {
+            .extension_id = m_extension_id,
+            .matches = std::move(matches),
+            .exclude_matches = script.exclude_matches,
+            .js = script.js,
+            .css = script.css,
+            .run_at = script.run_at,
+            .world = script.world,
+            .all_frames = script.all_frames,
+        });
+    }
+    return result;
+}
+
+std::vector<WebExtensionContentScript>
+WebExtensionImpl::manifest_content_scripts() const
 {
     std::vector<WebExtensionContentScript> result;
     for(const auto& script : m_resources->manifest().content_scripts.value_or(std::vector<ManifestContentScript>())) {
@@ -320,25 +358,64 @@ match_pattern_matches(const std::string& pattern, const orion::Uri& uri)
     return glob_matches(pattern_path, path);
 }
 
+// Whether host pattern `outer` covers every URL that match pattern `inner`
+// can match (used for registered content scripts).
+bool
+match_pattern_covers(const std::string& outer, const std::string& inner)
+{
+    if(outer == inner || outer == "<all_urls>") return true;
+    if(inner == "<all_urls>") return false;
+    auto split = [](const std::string& pattern, std::string* scheme, std::string* host, std::string* path) {
+        const size_t sep = pattern.find("://");
+        if(sep == std::string::npos) return false;
+        *scheme = lower(pattern.substr(0, sep));
+        const size_t path_start = pattern.find('/', sep + 3);
+        *host = lower(pattern.substr(sep + 3, path_start == std::string::npos ? std::string::npos : path_start - sep - 3));
+        *path = path_start == std::string::npos ? "/*" : pattern.substr(path_start);
+        return true;
+    };
+    std::string os, oh, op, is, ih, ip;
+    if(!split(outer, &os, &oh, &op) || !split(inner, &is, &ih, &ip)) return false;
+    const bool scheme_ok = os == is || (os == "*" && (is == "http" || is == "https" || is == "*"));
+    if(!scheme_ok) return false;
+    bool host_ok = oh == "*" || oh == ih;
+    if(!host_ok && oh.rfind("*.", 0) == 0) {
+        const std::string base = oh.substr(2);
+        std::string h = ih.rfind("*.", 0) == 0 ? ih.substr(2) : ih;
+        host_ok = h == base || (h.size() > base.size() && h.compare(h.size() - base.size(), base.size(), base) == 0
+            && h[h.size() - base.size() - 1] == '.');
+    }
+    if(!host_ok) return false;
+    return op == "/*" || op == ip;
+}
+
 } // namespace
 
-bool
-WebExtensionImpl::can_access_url(const std::string& url) const
+std::vector<std::string>
+WebExtensionImpl::host_patterns() const
 {
-    const orion::Uri uri = orion::Uri::parse(url.c_str());
     std::vector<std::string> patterns = m_resources->manifest().host_permissions.value_or(std::vector<std::string>());
     // Manifest V2 lists host patterns among the permissions.
     for(const auto& permission : m_resources->manifest().permissions.value_or(std::vector<std::string>())) {
         if(permission == "<all_urls>" || permission.find("://") != std::string::npos) patterns.push_back(permission);
     }
-    // Content script matches also grant access to those hosts, as in Chrome.
-    for(const auto& script : content_scripts()) {
+    // Manifest content script matches also grant access to those hosts, as
+    // in Chrome (registered scripts do not).
+    for(const auto& script : manifest_content_scripts()) {
         patterns.insert(patterns.end(), script.matches.begin(), script.matches.end());
     }
     // Hosts the user granted through permissions.request.
     for(const auto& origin : GrantedPermissions::instance().get(m_extension_id.value).origins) {
         patterns.push_back(origin);
     }
+    return patterns;
+}
+
+bool
+WebExtensionImpl::can_access_url(const std::string& url) const
+{
+    const orion::Uri uri = orion::Uri::parse(url.c_str());
+    const auto patterns = host_patterns();
     return std::any_of(patterns.begin(), patterns.end(),
         [&uri](const std::string& pattern) { return match_pattern_matches(pattern, uri); });
 }

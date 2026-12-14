@@ -121,6 +121,9 @@ public:
         orion::ExtensionId extension_id,
         WebExtensionDocumentKind kind) const override;
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
+    // Configures every known web view again (extension set or content
+    // scripts changed), so changes apply to their next page load.
+    void reconfigure_web_views();
     // For scripting: the content script world of an extension, and a script
     // that installs the extension API there if it is not installed yet.
     static std::string isolated_world_name(const orion::ExtensionId& extension_id);
@@ -140,7 +143,6 @@ private:
     // configured again, so a newly installed or enabled extension's content
     // scripts apply without restarting the browser.
     std::vector<std::weak_ptr<orion::bridge::WebViewBridge>> m_configured_web_views;
-    void reconfigure_web_views();
 };
 
 } // namespace WebExtensions
