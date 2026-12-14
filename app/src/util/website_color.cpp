@@ -61,7 +61,8 @@ apply(State* state, const std::string& color, bool light)
     // Text and icons in black or white, whichever reads on the color.
     const char* fg = light ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.92)";
     std::string css = std::format(
-        "#main-window.{0} #header-bar-box {{ background-color: {1}; color: {2}; }}\n"
+        "#main-window.{0} #header-bar-box {{ background-color: {1}; color: {2};"
+        " --orion-text-primary: {2}; --orion-text-secondary: {2}; --orion-text-tertiary: {2}; }}\n"
         "#main-window.{0} #header-bar-box .toolbar-button {{ color: {2}; }}\n",
         state->css_class, color, fg);
     gtk_css_provider_load_from_string(state->provider, css.c_str());
