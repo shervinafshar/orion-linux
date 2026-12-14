@@ -45,6 +45,11 @@ public:
         , m_bridge(bridge.weak_from_this())
         , m_web_view(webview)
     {
+        // Main-frame navigation progress for webNavigation.
+        m_navigation_handlers[0] = g_signal_connect(webview, "load-changed", G_CALLBACK(on_load_changed), this);
+        m_navigation_handlers[1] = g_signal_connect(webview, "load-failed", G_CALLBACK(on_load_failed), this);
+        m_navigation_handlers[2] = g_signal_connect(webview, "notify::uri", G_CALLBACK(on_uri_changed), this);
+        m_navigation_handlers[3] = g_signal_connect(webview, "decide-policy", G_CALLBACK(on_decide_policy), this);
     }
 
     std::weak_ptr<bridge::WebViewBridge> bridge() const
@@ -54,6 +59,13 @@ public:
 
     ~GtkWebViewHost() override
     {
+        for(const gulong handler : m_navigation_handlers) {
+            // The host is freed with the web view's data, after dispose has
+            // already dropped its handlers.
+            if(handler && g_signal_handler_is_connected(m_web_view, handler)) {
+                g_signal_handler_disconnect(m_web_view, handler);
+            }
+        }
         for(const auto& [manager, signal_handler] : m_signal_handlers) {
             g_signal_handler_disconnect(manager, signal_handler);
             g_object_unref(manager);
@@ -222,10 +234,153 @@ public:
     }
 
 private:
+    void
+    report(WebExtensions::WebNavigationEvent event)
+    {
+        if(auto bridge = m_bridge.lock()) bridge->web_view_navigation(event);
+    }
+
+    static std::string
+    current_uri(WebKitWebView* web_view)
+    {
+        const char* uri = webkit_web_view_get_uri(web_view);
+        return uri ? uri : "";
+    }
+
+    static void
+    on_load_changed(WebKitWebView* web_view, WebKitLoadEvent load_event, gpointer user_data)
+    {
+        auto* self = static_cast<GtkWebViewHost*>(user_data);
+        using Type = WebExtensions::WebNavigationEventType;
+        switch(load_event) {
+            case WEBKIT_LOAD_STARTED: {
+                const std::string uri = current_uri(web_view);
+                self->m_loading = true;
+                self->m_failed = false;
+                // The tab's error page is loaded as alternate HTML for the
+                // failing URI right after load-failed. Extensions must not
+                // see it as a navigation (Chrome does not report it either).
+                self->m_in_error_page = !self->m_error_page_uri.empty() && uri == self->m_error_page_uri;
+                self->m_error_page_uri.clear();
+                if(self->m_in_error_page) break;
+                self->report({.type = Type::before_navigate, .url = uri,
+                    .error = {}, .transition_type = "link", .forward_back = false});
+                break;
+            }
+            case WEBKIT_LOAD_REDIRECTED:
+                break;
+            case WEBKIT_LOAD_COMMITTED: {
+                if(self->m_in_error_page) {
+                    self->m_last_uri = current_uri(web_view);
+                    break;
+                }
+                const std::string uri = current_uri(web_view);
+                self->m_last_uri = uri;
+                self->report({.type = Type::committed, .url = uri, .error = {},
+                    .transition_type = self->m_transition_type, .forward_back = self->m_forward_back});
+                break;
+            }
+            case WEBKIT_LOAD_FINISHED: {
+                self->m_loading = false;
+                if(self->m_failed || self->m_in_error_page) {
+                    self->m_in_error_page = false;
+                    break;
+                }
+                // WebKitGTK has no DOMContentLoaded signal in the UI process,
+                // so it is reported together with the load end.
+                const std::string uri = current_uri(web_view);
+                self->report({.type = Type::dom_content_loaded, .url = uri, .error = {},
+                    .transition_type = "link", .forward_back = false});
+                self->report({.type = Type::completed, .url = uri, .error = {},
+                    .transition_type = "link", .forward_back = false});
+                break;
+            }
+        }
+    }
+
+    static gboolean
+    on_load_failed(WebKitWebView*, WebKitLoadEvent, const char* failing_uri, GError* error, gpointer user_data)
+    {
+        auto* self = static_cast<GtkWebViewHost*>(user_data);
+        self->m_failed = true;
+        const bool aborted = g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED)
+            || g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE);
+        // Aborted loads get no error page (see orion_webkit_webview_load_failed).
+        if(!aborted && failing_uri) self->m_error_page_uri = failing_uri;
+        self->report({.type = WebExtensions::WebNavigationEventType::error_occurred,
+            .url = failing_uri ? failing_uri : "",
+            .error = aborted ? "net::ERR_ABORTED" : "net::ERR_FAILED",
+            .transition_type = "link", .forward_back = false});
+        return FALSE; // let the tab show its error page
+    }
+
+    // Remembers how the next main-frame navigation was started, for the
+    // transitionType of onCommitted. Never decides the policy itself.
+    static gboolean
+    on_decide_policy(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDecisionType type, gpointer user_data)
+    {
+        if(type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) return FALSE;
+        auto* self = static_cast<GtkWebViewHost*>(user_data);
+        WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(
+            WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+        self->m_forward_back = false;
+        switch(webkit_navigation_action_get_navigation_type(action)) {
+            case WEBKIT_NAVIGATION_TYPE_LINK_CLICKED:
+                self->m_transition_type = "link";
+                break;
+            case WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED:
+            case WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED:
+                self->m_transition_type = "form_submit";
+                break;
+            case WEBKIT_NAVIGATION_TYPE_BACK_FORWARD:
+                self->m_transition_type = "link";
+                self->m_forward_back = true;
+                break;
+            case WEBKIT_NAVIGATION_TYPE_RELOAD:
+                self->m_transition_type = "reload";
+                break;
+            case WEBKIT_NAVIGATION_TYPE_OTHER:
+            default:
+                // Script navigations or loads started by the browser (address
+                // bar, bookmarks); a user gesture means a page script did it.
+                self->m_transition_type = webkit_navigation_action_is_user_gesture(action) ? "link" : "typed";
+                break;
+        }
+        return FALSE;
+    }
+
+    // A URI change outside a load is a same-document navigation: a fragment
+    // change or history.pushState/replaceState.
+    static void
+    on_uri_changed(WebKitWebView* web_view, GParamSpec*, gpointer user_data)
+    {
+        auto* self = static_cast<GtkWebViewHost*>(user_data);
+        const std::string uri = current_uri(web_view);
+        if(self->m_loading || webkit_web_view_is_loading(web_view) || uri.empty() || uri == self->m_last_uri) {
+            return;
+        }
+        auto without_fragment = [](const std::string& s) { return s.substr(0, s.find('#')); };
+        const bool fragment_only = !self->m_last_uri.empty()
+            && without_fragment(uri) == without_fragment(self->m_last_uri);
+        self->m_last_uri = uri;
+        self->report({.type = fragment_only
+                ? WebExtensions::WebNavigationEventType::reference_fragment_updated
+                : WebExtensions::WebNavigationEventType::history_state_updated,
+            .url = uri, .error = {}, .transition_type = "link", .forward_back = false});
+    }
+
     bridge::HostAttachment m_attachment;
     std::weak_ptr<bridge::WebViewBridge> m_bridge;
     OpaqueWebView* m_web_view;
     std::vector<std::pair<WebKitUserContentManager*, gulong>> m_signal_handlers;
+    gulong m_navigation_handlers[4] = {0, 0, 0, 0};
+    bool m_loading = false;
+    bool m_failed = false;
+    bool m_in_error_page = false;
+    std::string m_error_page_uri;
+    std::string m_transition_type = "link";
+    bool m_forward_back = false;
+    std::string m_last_uri;
 };
 
 } // namespace

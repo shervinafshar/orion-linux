@@ -22,6 +22,7 @@
 #include <core/focus_mode.h>
 #include <core/private_mode.h>
 #include <core/webextensions/multicast_delegate.h>
+#include <core/webextensions/navigation_event.h>
 
 namespace WebExtensions {
 class WebExtension;
@@ -894,6 +895,8 @@ public:
     std::optional<int64_t> web_view_tab_id() const;
     std::optional<int64_t> web_view_window_id() const;
     std::optional<int64_t> web_view_active_tab_id() const;
+    // Host to core: main-frame navigation progress, for webNavigation.
+    void web_view_navigation(const WebExtensions::WebNavigationEvent& event) const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

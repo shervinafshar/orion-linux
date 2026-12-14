@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -8,6 +9,7 @@
 #include <core/dto/extension_dto.h>
 #include <core/webextensions/extension.h>
 #include <core/webextensions/multicast_delegate.h>
+#include <core/webextensions/navigation_event.h>
 #include <core/private_mode.h>
 
 namespace orion { class CoreApi; }
@@ -41,6 +43,8 @@ public:
         WebExtensionDocumentKind kind) const = 0;
 
     virtual void configure_web_view(orion::bridge::WebViewBridge& web_view) = 0;
+    // Main-frame navigation progress of a tab, raised as webNavigation events.
+    virtual void web_view_navigation(int64_t tab_id, const WebNavigationEvent& event) = 0;
 
 protected:
     static std::shared_ptr<WebExtension> make_extension(
