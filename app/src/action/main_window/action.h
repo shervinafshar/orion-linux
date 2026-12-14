@@ -48,6 +48,8 @@ void new_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 // Parameter: container id (int64). 0 = the profile's default jar.
 void new_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void manage_containers(GSimpleAction* self, GVariant* parameter, gpointer user_data);
+// Parameter: tab id.
+void toggle_site_container_rule(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 // Parameter (xx): tab id, container id.
 void reopen_tab_in_container(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void new_private_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data);
