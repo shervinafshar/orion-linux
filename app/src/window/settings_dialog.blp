@@ -1333,7 +1333,6 @@ template $SettingsDialog: Adw.Dialog {
                 }
                 margin-bottom:15;
                 CheckButton automaticHTTPSUpgradeCheckButton {
-                  sensitive: false; // TODO: implement this
                   label:_("Automatic HTTPS upgrade");
                   map => $on_automatic_https_upgrade_check_button_map();
                   toggled => $on_automatic_https_upgrade_check_button_toggled();
