@@ -1,0 +1,73 @@
+---
+# Builds a test binary of the `daily` branch on a Namespace runner and
+# uploads it as a workflow artifact. Local to our fork: not for upstream.
+name: Daily binary
+
+on:
+  push:
+    branches: [daily]
+  workflow_dispatch:
+
+concurrency:
+  group: daily-binary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Ubuntu 26.04 ships GTK >= 4.18, libadwaita >= 1.7 and WebKitGTK 6.0.
+    runs-on: nscloud-ubuntu-26.04-amd64-8x16
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # Without a UTF-8 locale CMake fails to extract the Go toolchain archive
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+
+    steps:
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y git ca-certificates g++ make cmake ninja-build pkg-config \
+          python3 python3-gi golang zip gettext util-linux patchelf \
+          libgtk-4-dev libadwaita-1-dev libsecret-1-dev libsoup-3.0-dev libfontconfig-dev \
+          libbz2-dev libwebp-dev libglib2.0-dev libcurl4-openssl-dev libssl-dev libwebkitgtk-6.0-dev
+
+    - name: Skip WebKit submodule
+      run: git config --global submodule.third_party/WebKit.update none
+
+    - uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    - name: Configure
+      run: cmake --preset linux-system-webkit-release
+
+    - name: Build
+      run: cmake --build --preset linux-system-webkit-release
+
+    - name: Test
+      run: ctest --test-dir build/linux-system-webkit-release --output-on-failure
+
+    # A folder that runs from anywhere: the app plus its own shared
+    # libraries, with RUNPATH pointing next to the binary. System libraries
+    # (GTK, libadwaita, WebKitGTK) come from the machine it runs on.
+    - name: Package
+      run: |
+        B=build/linux-system-webkit-release
+        OUT=orion-daily-linux-x86_64
+        mkdir -p "$OUT/lib"
+        cp "$B/app/oriongtk" "$OUT/"
+        cp "$B/app/src/core_module/liborion_core.so" \
+           "$B/app/src/core_module/sync/liborion_sync.so" \
+           "$B/app/src/core_module/sync/net/liborion_net.so" \
+           "$B/app/src/core_module/common/liborion_common.so" "$OUT/lib/"
+        patchelf --set-rpath '$ORIGIN/lib' "$OUT/oriongtk"
+        for f in "$OUT"/lib/*.so; do patchelf --set-rpath '$ORIGIN' "$f"; done
+        git rev-parse --short HEAD > "$OUT/COMMIT"
+        if ldd "$OUT/oriongtk" | grep "not found"; then exit 1; fi
+        tar czf "$OUT.tar.gz" "$OUT"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: orion-daily-linux-x86_64
+        path: orion-daily-linux-x86_64.tar.gz
+        retention-days: 14
