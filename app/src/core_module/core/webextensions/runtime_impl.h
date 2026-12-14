@@ -121,7 +121,6 @@ public:
         orion::ExtensionId extension_id,
         WebExtensionDocumentKind kind) const override;
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
-<<<<<<< HEAD
     ActionBadge action_badge(
         const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const override
     {
@@ -136,11 +135,9 @@ public:
     {
         WebNavigationV2Impl::on_navigation(tab_id, event);
     }
-=======
     // Configures every known web view again (extension set or content
     // scripts changed), so changes apply to their next page load.
     void reconfigure_web_views();
->>>>>>> feat/ext-register-content-scripts
     // For scripting: the content script world of an extension, and a script
     // that installs the extension API there if it is not installed yet.
     static std::string isolated_world_name(const orion::ExtensionId& extension_id);
