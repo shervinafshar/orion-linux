@@ -1,5 +1,6 @@
 #define ENABLE_VERBOSE_LOGS 0
 
+#include "util/extension_updater.h"
 #include <gtk/gtk.h>
 #include <adwaita.h>
 #include <glib/gmacros.h>
@@ -1560,6 +1561,9 @@ void
 orion_app_startup(OrionApp* self)
 {
     setup_accels(self);
+
+    // Store-installed extensions: check for newer versions after startup and daily.
+    orion::extension_updater_start();
 
     orion_app_setup_profile_observer(self);
 
