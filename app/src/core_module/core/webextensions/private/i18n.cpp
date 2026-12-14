@@ -1,5 +1,6 @@
 #include <core/webextensions/extension.h>
 #include <core/webextensions/private/i18n.h>
+#include <core/webextensions/locale.h>
 
 #include <rfl/json.hpp>
 
@@ -11,17 +12,20 @@ namespace WebExtensions {
 std::string
 I18nImpl::script_source_for_extension(WebExtension* extension)
 {
-    const std::string default_locale = extension->default_locale().value_or("en_US");
-    std::string ui_language = default_locale;
+    // The browser UI locale comes from the system; messages fall back from
+    // it to its language and then to the extension's default_locale.
+    const std::string locale = ui_locale();
+    std::string ui_language = locale;
     std::replace(ui_language.begin(), ui_language.end(), '_', '-');
 
-    std::string messages = "{}";
-    const std::string messages_path = "_locales/" + default_locale + "/messages.json";
-    if(const auto messages_data = extension->resources().data_for_path(messages_path)) {
-        messages.assign(
-            reinterpret_cast<const char*>(messages_data->data),
-            messages_data->datalen);
+    std::string messages = "{";
+    bool first = true;
+    for(const auto& [name, record] : extension_messages_json(*extension)) {
+        if(!first) messages += ",";
+        first = false;
+        messages += rfl::json::write(name) + ":" + record;
     }
+    messages += "}";
 
     const std::string extension_id = extension->extension_id().value;
     const std::string language = ui_language.substr(0, ui_language.find('-'));
@@ -35,7 +39,7 @@ I18nImpl::script_source_for_extension(WebExtension* extension)
     const implementations = window.__webextensions_v2_implementations__ =
         window.__webextensions_v2_implementations__ || {};
     const uiLanguage = )v2i18n" << rfl::json::write(ui_language) << R"v2i18n(;
-    const uiLocale = )v2i18n" << rfl::json::write(default_locale) << R"v2i18n(;
+    const uiLocale = )v2i18n" << rfl::json::write(locale) << R"v2i18n(;
     const extensionId = )v2i18n" << rfl::json::write(extension_id) << R"v2i18n(;
     const rightToLeft = )v2i18n" << (right_to_left ? "true" : "false") << R"v2i18n(;
     const localeMessages = )v2i18n" << messages << R"v2i18n(;
@@ -126,16 +130,32 @@ I18nImpl::detectLanguage(
     promise.resolve(v2::from_storage(result));
 }
 
+namespace {
+
+// preferred_locales() as BCP 47 tags ("fr-CA", "fr", ...).
+std::vector<std::string>
+preferred_language_tags()
+{
+    std::vector<std::string> tags;
+    for(std::string locale : preferred_locales()) {
+        std::replace(locale.begin(), locale.end(), '_', '-');
+        tags.push_back(locale);
+    }
+    return tags;
+}
+
+} // namespace
+
 void
 I18nImpl::getAcceptLanguages(v2::Promise<std::vector<std::string>> promise)
 {
-    promise.resolve(std::vector<std::string> {"en-US"});
+    promise.resolve(preferred_language_tags());
 }
 
 void
 I18nImpl::getPreferredSystemLanguages(v2::Promise<std::vector<std::string>> promise)
 {
-    promise.resolve(std::vector<std::string> {"en-US"});
+    promise.resolve(preferred_language_tags());
 }
 
 } // namespace WebExtensions

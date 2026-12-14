@@ -216,6 +216,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/webkit_bridge/clipboard_bridge.cpp
     core/webextensions/repository.cpp
     core/webextensions/extension.cpp
+    core/webextensions/locale.cpp
     core/webextensions/private/alarms.cpp
     core/webextensions/private/action_v2.cpp
     core/webextensions/private/extension_api.cpp
