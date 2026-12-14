@@ -151,6 +151,10 @@ dictionary RuntimeInternalMessageSender {
     optional string id;
     optional string url;
     optional string origin;
+    // tabs.Tab of the sending tab, when the sender is a content script or a
+    // page in a tab.
+    optional any tab;
+    optional integer frameId;
 };
 
 [AdditionalProperties=false]

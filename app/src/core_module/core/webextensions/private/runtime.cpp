@@ -84,7 +84,10 @@ RuntimeImpl::script_source_for_extension(WebExtension* extension)
 
     function publicSender(sender) {
         if(!sender) return undefined;
-        return {id: sender.id, url: sender.url, origin: sender.origin};
+        const result = {id: sender.id, url: sender.url, origin: sender.origin};
+        if(sender.tab !== undefined && sender.tab !== null) result.tab = sender.tab;
+        if(sender.frameId !== undefined && sender.frameId !== null) result.frameId = sender.frameId;
+        return result;
     }
 
     function wrapPortListener(port, target, disconnect, afterDispatch = undefined) {
@@ -744,6 +747,25 @@ RuntimeImpl::sender_for(
         const orion::Uri uri = orion::Uri::parse_strict(sender.url->c_str());
         if(!uri.scheme().empty() && !uri.authority().empty()) {
             sender.origin = uri.scheme() + "://" + uri.authority();
+        }
+
+        // MessageSender.tab: extensions use sender.tab.id to answer or act
+        // on the tab a content script runs in.
+        if(const auto tab_id = webview_bridge.web_view_tab_id()) {
+            rfl::Generic::Object tab;
+            tab.insert(std::make_pair(std::string("id"), rfl::Generic(*tab_id)));
+            if(const auto window_id = webview_bridge.web_view_window_id()) {
+                tab.insert(std::make_pair(std::string("windowId"), rfl::Generic(*window_id)));
+            }
+            tab.insert(std::make_pair(std::string("url"), rfl::Generic(*sender.url)));
+            const auto active_tab_id = webview_bridge.web_view_active_tab_id();
+            const bool active = active_tab_id && *active_tab_id == *tab_id;
+            tab.insert(std::make_pair(std::string("active"), rfl::Generic(active)));
+            tab.insert(std::make_pair(std::string("incognito"), rfl::Generic(false)));
+            sender.tab = rfl::Generic(std::move(tab));
+            // Content scripts default to the top frame; subframe ids are not
+            // tracked yet.
+            sender.frameId = 0;
         }
     }
     return sender;
