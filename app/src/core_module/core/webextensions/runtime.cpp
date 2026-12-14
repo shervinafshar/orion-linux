@@ -694,7 +694,7 @@ WebExtensionsRuntimeImpl::script_source_for_extension(
     scripts.push_back(WebExtensions::native_bridge_script());
     scripts.push_back(WebExtensions::v2::native_bridge_script({
         .security_profile = security_profile,
-        .permissions = extension->permissions(),
+        .permissions = extension->api_permissions(), // optional APIs too; calls check permissions()
     }));
     return scripts;
 }

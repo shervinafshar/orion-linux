@@ -24,6 +24,7 @@
 #include <core/bookmark_html_importer.h>
 #include <common/src/time_util.h>
 #include <cstdlib>
+#include <core/webextensions/granted_permissions.h>
 #include <core/filter_list_metadata.h>
 #include <core/settings.h>
 
@@ -176,6 +177,8 @@ CoreApi::init(const std::string& profiles_db_path)
 
     m_webextensions.internal_store = WebExtensionsInternalStore::create(this);
     m_webextensions.repository = WebExtensionsRepository::create(this);
+    WebExtensions::GrantedPermissions::instance().set_directory(
+        get_data_directory_path(m_app_id.c_str(), { "extension-permissions" }));
 
     std::filesystem::path path = profiles_db_path.empty()
         ? get_data_directory_path(m_app_id.c_str(), { "profiles.db" })

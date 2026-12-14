@@ -42,6 +42,7 @@
 #include <core/webkit_bridge/API/bridge.h>
 #include <core/notification_provider.h>
 #include <core/native_messaging_provider.h>
+#include <core/permission_prompt_provider.h>
 
 // New coroutine style (see coroutine.h for details):
 #define AWAIT(function, ...) co_await async(invoke(global_core_api,&orion::CoreApi::function),##__VA_ARGS__)
@@ -136,6 +137,10 @@ public:
     // sendNativeMessage (native_messaging_provider.h); null when unsupported.
     void set_native_messaging_provider(NativeMessagingProvider* provider) { m_native_messaging_provider = provider; }
     NativeMessagingProvider* native_messaging_provider() const { return m_native_messaging_provider; }
+    // Host-provided prompt for permissions.request (permission_prompt_provider.h);
+    // null denies every request.
+    void set_permission_prompt_provider(PermissionPromptProvider* provider) { m_permission_prompt_provider = provider; }
+    PermissionPromptProvider* permission_prompt_provider() const { return m_permission_prompt_provider; }
     Observable<NotificationEvent>& notification_event() const { return *m_notification_event; }
     void set_downloader_factory(DownloaderFactory* factory);
     std::shared_ptr<Downloader> create_downloader();
@@ -1223,6 +1228,7 @@ private:
     DownloaderFactory* m_downloader_factory = nullptr;
     NotificationProvider* m_notification_provider = nullptr;
     NativeMessagingProvider* m_native_messaging_provider = nullptr;
+    PermissionPromptProvider* m_permission_prompt_provider = nullptr;
     std::shared_ptr<ProfilesDb> m_profiles_db;
     std::shared_ptr<SyncService> m_sync_service;
     //this could've been unique_ptr if we didn't safeguard asynch callbacks with shared ptr ref guard

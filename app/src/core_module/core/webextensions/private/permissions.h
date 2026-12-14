@@ -29,6 +29,11 @@ private:
         const v2::PermissionSetStorage& active, const v2::PermissionSet& requested);
 
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
+    // Prompt replies can arrive after the runtime is gone.
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+
+public:
+    ~PermissionsImpl() { *m_alive = false; }
 };
 
 } // namespace WebExtensions
