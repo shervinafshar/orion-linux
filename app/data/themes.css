@@ -1237,3 +1237,14 @@ dimming {
 .container-stripe#container-pink { background-color: #d56199; }
 .container-stripe#container-purple { background-color: #9141ac; }
 .container-stripe#container-gray { background-color: #6f8396; }
+/* Privacy Report badge: known trackers on the current page */
+.privacy-badge {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  border-radius: 6px;
+  font-size: 8px;
+  font-weight: bold;
+  min-width: 10px;
+  padding: 0 2px;
+  margin: -4px -6px 0 0;
+}

@@ -10,6 +10,7 @@
 #include <core/toolbar_item_util.h>
 
 #include "header_bar.h"
+#include "util/privacy_badge.h"
 #include "window/main_window/main_window.h"
 #include "window/main_window/header/bookmarks_bar.h"
 #include "window/reader_mode_settings_popover.h"
@@ -2915,6 +2916,8 @@ header_bar_init(HeaderBar* self)
     g_type_ensure(APP_DOWNLOADS_BUTTON_CONTENT_TYPE);
 
     gtk_widget_init_template(GTK_WIDGET(self));
+    // Privacy Report badge: known trackers on the current page.
+    orion::privacy::attach_badge(self->privacy_button);
 
     GtkGesture* popup_blocked_message_click = gtk_gesture_click_new();
     gtk_event_controller_set_propagation_phase(
