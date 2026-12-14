@@ -13,6 +13,10 @@
 #include "util/ref_util.h"
 #include <common/src/uri.h>
 #include "window/main_window/main_window.h"
+#include "webextensions/webview_factory_host.h"
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+#include <webkit/webkit.h>
+#endif
 
 struct _ManageContainersDialog
 {
@@ -87,6 +91,20 @@ on_delete_response(AdwAlertDialog* alert, const char* response, gpointer user_da
     if (g_strcmp0(response, "delete") != 0) return;
     int64_t id = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(alert), "container-id"));
     orion::gtk::WeakRefWrapper weak = *self_weak;
+
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    // Remove the container's cookies and website data with it.
+    if (auto strong = weak.lock()) {
+        GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(strong.get()));
+        if (root && MAIN_IS_WINDOW(root)) {
+            auto& factory = main_window_get_current_webview_factory(MAIN_WINDOW(root));
+            if (auto* session = (WebKitNetworkSession*)factory.network_session(id)) {
+                webkit_website_data_manager_clear(webkit_network_session_get_website_data_manager(session),
+                    WEBKIT_WEBSITE_DATA_ALL, 0, nullptr, nullptr, nullptr);
+            }
+        }
+    }
+#endif
     global_core_api->delete_container(id, [weak](orion::Error err){
         VERIFY_LOG(err);
         auto strong = weak.lock();
@@ -106,8 +124,8 @@ on_delete_clicked(GtkButton* button, gpointer user_data)
     gchar* heading = g_strdup_printf(_("Delete \u201c%s\u201d?"), name);
     defer([heading]{ g_free(heading); });
     AdwDialog* alert = adw_alert_dialog_new(heading,
-        _("Tabs in this container open in the default container after a restart. "
-          "Its cookies and website data are kept until you clear website data."));
+        _("Its cookies and website data are removed. Open tabs in it keep working until "
+          "closed; after a restart they open in the default container."));
     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(alert), "cancel", _("Cancel"), "delete", _("Delete"), NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(alert), "delete", ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(alert), "cancel");

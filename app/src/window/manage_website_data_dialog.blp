@@ -15,6 +15,16 @@ template $ManageWebsiteDataDialog: Adw.Dialog {
       margin-end: 16;
       margin-bottom: 16;
       margin-start: 16;
+
+      // Which cookie jar to show: the profile's default jar or a container.
+      // Hidden when the profile has no containers.
+      DropDown container_dropdown {
+        visible: false;
+        margin-bottom: 12;
+        halign: start;
+        tooltip-text: _("Container");
+        notify::selected => $on_container_dropdown_notify_selected();
+      }
       
       SearchEntry {
         placeholder-text: _("Search");
