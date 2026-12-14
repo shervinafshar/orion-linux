@@ -19,6 +19,7 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/download-missing-folder` | A missing download folder made every download cancel after 99 failed file names. Now the folder is created; other errors fail at once. | Xvfb: download into a non-existent XDG_DOWNLOAD_DIR creates it; file matches byte for byte | upstreamable |
 | `fix/no-crash-tab-without-window` | Loading a URL in a tab that is not in a window yet dereferenced NULL and crashed. The load now waits for the tab to get a window. | Xvfb with GDK_DEBUG=no-portals: the dialog-then-new-tab steps no longer crash | needs-cleanup (root cause open, see findings) |
 | `fix/ext-tabs-query` | `tabs.query` ignored its filters and returned at most the active tab (none from a service worker). Now lists open tabs and applies active, pinned, discarded, currentWindow, windowId, index, title and url filters. | Xvfb, test MV3 extension: 2 tabs gives query({}) = 2 and active+currentWindow = 1 (was 0/0) | upstreamable |
+| `feat/ext-tabs-sendmessage` | `tabs.sendMessage` was "not implemented". Now delivers to the extension's content scripts in the tab and returns the first reply. | Xvfb, test MV3 extension: service worker pings the active tab, content script's pong comes back | upstreamable |
 | `fix/ext-sender-tab` | `runtime.onMessage` sender had no `tab` or `frameId`. Now set for messages from tabs. | Xvfb, test MV3 extension: sender.tab present in the service worker | upstreamable |
 | `feat/ext-live-content-scripts` | Content scripts of a newly installed or enabled extension only ran after a restart. Web views are now reconfigured when the extension list changes. | Xvfb: install test MV3 extension, navigate existing tab: script runs once, no restart | upstreamable |
 
@@ -32,8 +33,11 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
   Root cause still open. Happens with Ctrl+T and with the + button.
 - Extensions: content scripts do run (the README says they do not).
   Checked working: `runtime.sendMessage` from a content script to an MV3
-  service worker with async `sendResponse`, `storage.local` get/set.
-  The other README gaps still need checking one by one.
+  service worker with async `sendResponse`, `storage.local` get/set,
+  `notifications.create` (returns an id; README says nothing is shown).
+  Still broken: `tabs.onCreated/onUpdated/onActivated/onRemoved` never fire
+  (nothing emits them); `action.getBadgeText` is missing (`setBadgeText`
+  resolves). Other README gaps not checked yet.
 
 - Downloads default to "Ask for each download" with a folder picker that
   opens on "Recent", not on Downloads. Safari and Orion on macOS save to
