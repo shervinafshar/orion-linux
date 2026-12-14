@@ -211,7 +211,10 @@ orion_webview_preview_window_new(const std::string& uri, const GdkRectangle* poi
     orion::gtk::WeakRefWrapper self_weak(self);
     auto& factory = main_window_get_current_webview_factory(win);
 
-    factory.web_view_for_content([self_weak](WebViewRef webview){
+    // Preview in the container of the tab it was opened from.
+    OrionWebviewTabContent* source_content = main_window_get_current_tab_content(win);
+    int64_t container_id = source_content ? orion_webview_tab_content_get_container_id(source_content) : 0;
+    factory.web_view_for_content(container_id, [self_weak](WebViewRef webview){
         auto self_strong = self_weak.lock();
         if(!self_strong)
         {
@@ -310,6 +313,9 @@ move_webview_to_tab(OrionWebviewPreviewWindow* self)
 
     orion::CreateTabQuery query{};
     query.window_id = main_window_get_window_id(self->source_win); 
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    query.container_id = web_view_container_id((OpaqueWebView*)self->webview);
+#endif
     
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
     if(!self->webview) return;

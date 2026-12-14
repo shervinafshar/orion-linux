@@ -155,12 +155,12 @@ ProfilesDb::apply_window_tab_checkpoint(const WindowTabCheckpoint& batch,
             VERIFY(m_db->exec(R"(INSERT INTO tabs
                 (id, window_id, name, icon_name, is_pinned, is_suspended, seq_num, uri,
                  session_state, parent_tab_id, is_collapsed, back_forward_list_index,
-                 webkit_back_forward_list_index, merged_back_forward_list_length, snapshot_image)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);)",
+                 webkit_back_forward_list_index, merged_back_forward_list_length, snapshot_image, container_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);)",
                 {t.id.value, t.window_id.value, t.name, t.icon_name, t.is_pinned, t.is_suspended,
                  t.seq_num, t.uri, t.session_state, t.parent_tab_id.value, t.is_collapsed,
                  t.back_forward_list_index, t.webkit_back_forward_list_index,
-                 t.merged_back_forward_list_length, t.snapshot_image}));
+                 t.merged_back_forward_list_length, t.snapshot_image, t.container_id}));
         } else {
             if(write.properties) {
                 VERIFY(m_db->exec(R"(UPDATE tabs SET name=?, icon_name=?, is_pinned=?, is_suspended=?,

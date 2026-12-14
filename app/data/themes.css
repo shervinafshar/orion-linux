@@ -1216,3 +1216,19 @@ dimming {
 #erase-elements-bar popover.flush-popover > contents revealer.bottom-bar {
   padding: 8px;
 }
+
+/* Containers: colored mark on tabs in a container (separate cookie jar). */
+.container-stripe {
+  border-radius: 2px;
+  min-width: 4px;
+  min-height: 16px;
+}
+.container-stripe#container-blue { background-color: #3584e4; }
+.container-stripe#container-turquoise { background-color: #2190a4; }
+.container-stripe#container-green { background-color: #3a944a; }
+.container-stripe#container-yellow { background-color: #c88800; }
+.container-stripe#container-orange { background-color: #ed5b00; }
+.container-stripe#container-red { background-color: #e62d42; }
+.container-stripe#container-pink { background-color: #d56199; }
+.container-stripe#container-purple { background-color: #9141ac; }
+.container-stripe#container-gray { background-color: #6f8396; }

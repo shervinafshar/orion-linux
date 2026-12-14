@@ -24,6 +24,7 @@
 #include <common/src/string_util.h>
 
 #include "data_item/menu_item.h"
+#include "util/container_util.h"
 
 const gint submenu_index_orion     = 0; // "Orion" submenu
 const gint submenu_index_file      = 1; // "File" submenu
@@ -695,6 +696,24 @@ create_file_submenu_impl(CreateFileSubmenuImplQuery query)
         defer([section]{ g_object_unref(section); });
         g_menu_append_section(query.file_menu, NULL, G_MENU_MODEL(section));
         g_menu_append(section, _("New Tab"), "win.new-tab");
+        if (!query.window.is_private) {
+            GMenu* containers = g_menu_new();
+            defer([containers]{ g_object_unref(containers); });
+            {
+                // Rows arrive later; their own section keeps them above "Manage".
+                GMenu* items = g_menu_new();
+                defer([items]{ g_object_unref(items); });
+                orion::containers::fill_menu(items, main_window_get_current_profile_id(query.win), "win.new-tab-in-container");
+                g_menu_append_section(containers, NULL, G_MENU_MODEL(items));
+            }
+            {
+                GMenu* manage = g_menu_new();
+                defer([manage]{ g_object_unref(manage); });
+                g_menu_append(manage, _("Manage Containers…"), "win.manage-containers");
+                g_menu_append_section(containers, NULL, G_MENU_MODEL(manage));
+            }
+            g_menu_append_submenu(section, _("New Tab in Container"), G_MENU_MODEL(containers));
+        }
         g_menu_append(section, _("New Window"), "win.new-window");
         g_menu_append(section, _("New Focus Window"), "win.new-focus-window");
         g_menu_append(section, _("New Private Window"), "win.new-private-window");

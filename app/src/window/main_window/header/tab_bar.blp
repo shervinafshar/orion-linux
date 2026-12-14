@@ -157,6 +157,17 @@ template $TabBar : Box {
                 halign: center;
                 spacing:4;
                 orientation:horizontal;
+                // Colored mark for tabs in a container (separate cookie jar)
+                Box {
+                  styles [
+                    "container-stripe"
+                  ]
+                  width-request: 4;
+                  height-request: 16;
+                  valign: center;
+                  name: bind $container_stripe_name(template.item as <Adw.TabPage>.child as <$OrionWebviewTabContainer>.container-color) as <string>;
+                  visible: bind $is_container_stripe_visible(template.item as <Adw.TabPage>.child as <$OrionWebviewTabContainer>.container-color) as <bool>;
+                }
                 Image {
                   halign:center;
                   hexpand:bind ($invert_bool($get_tab_bar(row.root) as <$TabBar>.show-titles)) as <bool>;

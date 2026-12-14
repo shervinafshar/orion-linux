@@ -1741,6 +1741,32 @@ profiles_db_migrations()
                     ON windows(profile_id, seq_num);
             )")
         },
+        DbMigration{
+            "0088.4f1c2b7e-8d3a-4e6b-9c51-2a7d0e9b6f43",
+            DbUp(R"(
+                -- Containers: separate cookie and storage jars inside a profile.
+                -- Container 0 is the profile's default jar and is not stored.
+                CREATE TABLE containers (
+                    id INTEGER PRIMARY KEY,
+                    profile_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    color TEXT NOT NULL DEFAULT '',
+                    icon_name TEXT NOT NULL DEFAULT '',
+                    seq_num REAL NOT NULL DEFAULT 0,
+                    FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+                );
+                CREATE INDEX idx_containers_profile_id ON containers(profile_id);
+                ALTER TABLE tabs ADD COLUMN container_id INTEGER NOT NULL DEFAULT 0;
+                -- The default containers are created once, on first use.
+                ALTER TABLE profiles ADD COLUMN containers_seeded INTEGER NOT NULL DEFAULT 0;
+            )"),
+            DbDown(R"(
+                ALTER TABLE profiles DROP COLUMN containers_seeded;
+                ALTER TABLE tabs DROP COLUMN container_id;
+                DROP INDEX IF EXISTS idx_containers_profile_id;
+                DROP TABLE IF EXISTS containers;
+            )")
+        },
     };
 }
 

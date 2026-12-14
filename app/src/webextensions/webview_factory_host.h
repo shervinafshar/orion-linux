@@ -31,6 +31,17 @@ struct WebViewDeleter {
 
 typedef std::unique_ptr<OpaqueWebView, WebViewDeleter> WebViewRef;
 
+// GObject data key on each content web view: its container id (gsize).
+#define ORION_CONTAINER_ID_KEY "orion-container-id"
+
+// Container (cookie jar) of a web view made by the factory; 0 = default jar.
+inline int64_t
+web_view_container_id(OpaqueWebView* web_view)
+{
+    if(!web_view) return 0;
+    return (int64_t)GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(web_view), ORION_CONTAINER_ID_KEY));
+}
+
 namespace WebExtensions {
 
 struct WebExtensionBackgroundPagesChange;
@@ -82,7 +93,8 @@ public:
 
     typedef std::function<void(WebViewRef web_view)> WebViewReply;
 
-    virtual void web_view_for_content(WebViewReply reply) = 0;
+    // New content view in the given container (0 = the profile's default jar).
+    virtual void web_view_for_content(int64_t container_id, WebViewReply reply) = 0;
 
     virtual WebViewRef web_view_for_content_synchronous(WebViewRef related_webview) = 0;
 
@@ -97,7 +109,10 @@ public:
         WebExtensionSchemeRequestHandler handler
     ) = 0;
 
+    // The profile's default jar (container 0). Extension pages and Kagi use it.
     virtual OpaqueNetworkSession* network_session() = 0;
+    // The jar of one container; 0 is the same as network_session().
+    virtual OpaqueNetworkSession* network_session(int64_t container_id) = 0;
 
     virtual std::vector<orion::gtk::WeakRefWrapper> web_views() = 0;
 

@@ -1285,6 +1285,29 @@ template $SettingsDialog: Adw.Dialog {
                   //sensitive: false; // TODO: implement this
                 }
               }
+
+              Box settingLabelTAContainers{
+                layout {
+                  row:7;
+                  column:0;
+                }
+                halign: end;
+                Label {
+                  label:_("Containers:");
+                }
+              }
+              Box boxContainers{
+                layout {
+                  row:7;
+                  column:1;
+                }
+                Button manageContainersButton {
+                  halign:start;
+                  label:_("Manage Containers…");
+                  tooltip-text:_("Containers keep separate cookies and website data inside one profile");
+                  clicked => $on_manage_containers_clicked();
+                }
+              }
             }
           }
         };

@@ -111,6 +111,9 @@ struct _OrionWebviewTabContent
     //logic data
 
     orion::TabId id;
+    // Container (cookie jar) of this tab, 0 = the profile's default jar.
+    // Fixed for the life of the tab: a web view cannot change its session.
+    int64_t container_id;
     //These should only ever be used in webview_constructed
     std::optional<orion::TabDto> dto;
     std::optional<orion::Uri> uri;
@@ -2957,7 +2960,7 @@ orion_webview_tab_content_load_reader_content_html_in_reader_webview(OrionWebvie
         else
         {
             orion::gtk::WeakRefWrapper self_weak(self);
-            factory.web_view_for_content([handler = std::move(handler), self_weak](WebViewRef new_webview){
+            factory.web_view_for_content(self->container_id, [handler = std::move(handler), self_weak](WebViewRef new_webview){
                 auto self_strong = self_weak.lock();
                 if(!self_strong) return;
                 OrionWebviewTabContent* self = ORION_WEBVIEW_TAB_CONTENT(self_strong.get());
@@ -3211,8 +3214,8 @@ on_handle_certificate_warning_allow_once(VisitUnsecureWebsiteDialog* dialog, gpo
         return;
     }
 
-    WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(win);
-    auto network_session = (WebKitNetworkSession*)factory.network_session();
+    // The tab's own session: container tabs do not use the factory's default jar.
+    WebKitNetworkSession* network_session = webkit_web_view_get_network_session(tab_content->content_webview);
     std::string website = orion_webkit_webview_get_current_website(ORION_WEBKIT_WEBVIEW(tab_content->content_webview));
     orion::log_debug("%s: temporarily allowing TLS certificate for website %s", __func__, website.c_str());
     webkit_network_session_allow_tls_certificate_for_host(network_session, certificate, website.c_str());
@@ -3982,7 +3985,7 @@ orion_webview_tab_content_load_uri(OrionWebviewTabContent* content, orion::Uri u
             auto& factory = main_window_get_current_webview_factory(win);
             orion::gtk::WeakRefWrapper self_weak(content);
 
-            factory.web_view_for_content([self_weak, uri](WebViewRef web_view){
+            factory.web_view_for_content(content->container_id, [self_weak, uri](WebViewRef web_view){
                 auto self_strong = self_weak.lock();
                 if (!self_strong) return;
                 OrionWebviewTabContent* self = ORION_WEBVIEW_TAB_CONTENT(self_strong.get());
@@ -4017,6 +4020,12 @@ orion::TabId
 orion_webview_tab_content_get_id(OrionWebviewTabContent* content)
 {
     return ORION_WEBVIEW_TAB_CONTENT(content)->id;
+}
+
+int64_t
+orion_webview_tab_content_get_container_id(OrionWebviewTabContent* content)
+{
+    return ORION_WEBVIEW_TAB_CONTENT(content)->container_id;
 }
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
@@ -4503,6 +4512,7 @@ orion_webview_tab_content_new_from_dto(
 {
     OrionWebviewTabContent* content = ORION_WEBVIEW_TAB_CONTENT(g_object_new(ORION_WEBVIEW_TAB_CONTENT_TYPE, NULL));
     content->dto.emplace(dto);
+    content->container_id = dto.container_id;
     content->custom_uris_back_forward_list = std::move(back_forward_list);
     content->back_forward_list_len = dto.merged_back_forward_list_length;
     content->current_back_forward_index = dto.back_forward_list_index;
@@ -4785,6 +4795,7 @@ orion_webview_tab_content_new_from_webview(orion::TabId tab_id, OrionWebkitWebvi
     content->id = tab_id;
     content->already_initialized = true;
     content->content_webview = WEBKIT_WEB_VIEW(source);
+    content->container_id = web_view_container_id((OpaqueWebView*)source);
 
     WebKitBackForwardList* bf_list = webkit_web_view_get_back_forward_list(content->content_webview);
     GList* back_list = webkit_back_forward_list_get_back_list(bf_list);
@@ -4972,7 +4983,7 @@ orion_webview_tab_content_attached(GtkWidget* widget)
     WebExtensionWebViewFactory& factory = main_window_get_current_webview_factory(
         MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(self))));
     orion::gtk::WeakRefWrapper self_weak(self);
-    factory.web_view_for_content([self_weak](WebViewRef web_view){
+    factory.web_view_for_content(self->container_id, [self_weak](WebViewRef web_view){
         auto self_strong = self_weak.lock();
         if (!self_strong) return;
         OrionWebviewTabContent* self = ORION_WEBVIEW_TAB_CONTENT(self_strong.get());

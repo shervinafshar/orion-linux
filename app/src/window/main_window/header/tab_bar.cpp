@@ -377,6 +377,19 @@ is_audio_indicator_visible(GtkListItem* item, gboolean is_playing_audio, gboolea
     return is_playing_audio || is_muted;
 }
 
+// CSS name of a tab's container mark, matched in themes.css as #container-<color>.
+static gchar*
+container_stripe_name(GtkListItem* item, const char* color)
+{
+    return g_strdup_printf("container-%s", (color && *color) ? color : "none");
+}
+
+static gboolean
+is_container_stripe_visible(GtkListItem* item, const char* color)
+{
+    return color && *color;
+}
+
 static gchar*
 audio_indicator_icon_name(GtkListItem* item, gboolean is_muted)
 {
@@ -933,6 +946,8 @@ tab_bar_class_init(TabBarClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, on_tab_middle_released);
     gtk_widget_class_bind_template_callback(widget_class, is_audio_indicator_visible);
     gtk_widget_class_bind_template_callback(widget_class, audio_indicator_icon_name);
+    gtk_widget_class_bind_template_callback(widget_class, container_stripe_name);
+    gtk_widget_class_bind_template_callback(widget_class, is_container_stripe_visible);
     gtk_widget_class_bind_template_callback(widget_class, audio_indicator_tooltip);
     gtk_widget_class_bind_template_callback(widget_class, on_tab_audio_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_tab_middle_pressed);
