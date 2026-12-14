@@ -197,12 +197,16 @@ init(int argc, char** argv, char** envp, int* exit_status)
     // Resolve URIs here: relative file paths depend on this process's
     // current directory, which the primary instance does not share.
     std::vector<std::string> uris = orion_app_uris_from_args(argc, argv);
+    // "--web-app=<url>" (from a web-app launcher) opens that site as an app.
+    std::string web_app = orion_app_web_app_from_args(argc, argv);
+    std::string web_app_arg = "--web-app=" + web_app;
 
     if(g_application_get_is_remote(app))
     {
         std::vector<const char*> remote_argv;
         remote_argv.push_back(argc > 0 ? argv[0] : APPLICATION_COMMAND);
         for (const auto& uri : uris) remote_argv.push_back(uri.c_str());
+        if (!web_app.empty()) remote_argv.push_back(web_app_arg.c_str());
         GVariant* args = g_variant_ref_sink(g_variant_new_strv(remote_argv.data(), (gssize)remote_argv.size()));
         defer([args]{ g_variant_unref(args); });
 
@@ -237,6 +241,7 @@ init(int argc, char** argv, char** envp, int* exit_status)
         // Emits "activate" signal
         g_application_activate(app);
         orion_app_open_uris(ORION_APP(app), uris);
+        orion_app_open_web_app(ORION_APP(app), web_app);
 
         if (exit_status) {
             *exit_status = EXIT_SUCCESS; // hard-coded at the moment

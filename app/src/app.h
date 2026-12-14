@@ -74,6 +74,12 @@ std::vector<std::string> orion_app_uris_from_args(int argc, char** argv);
 // Opens each URI in a new tab of the active window, once a window exists.
 void orion_app_open_uris(OrionApp* self, std::vector<std::string> uris);
 
+// The URL of "--web-app=<url>" (how web-app launchers start Orion), or "".
+std::string orion_app_web_app_from_args(int argc, char** argv);
+
+// Opens a web app: its site in a window without the browser toolbars.
+void orion_app_open_web_app(OrionApp* self, std::string uri);
+
 // Profile management helpers
 void orion_app_cleanup_profile_resources(
     OrionApp* app, orion::ProfileId profile_id, std::vector<orion::PrivateMode> private_modes
