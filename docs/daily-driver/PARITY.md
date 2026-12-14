@@ -64,7 +64,7 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Productivity | Safari password import | partial | `app/src/window/import_csv_passwords_dialog.cpp` | CSV import works; no Safari menu path |
 | Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks+history from Firefox/Chromium: `feat/import-from-browsers`; passwords via CSV |
 | Productivity | App integrations (Raycast) | n-a |  | Raycast is macOS-only launcher |
-| Productivity | 1Password integration | partial | `app/src/window/import_from_extension_dialog.blp` | Works as extension on disk; no trusted-browser setup |
+| Productivity | 1Password integration | partial | `app/src/window/import_from_extension_dialog.blp` | Works as extension on disk; no trusted-browser setup; native messaging: `feat/ext-native-messaging` |
 | Sync & accounts | Cross-device sync | stub | `app/src/window/settings_dialog.blp:1646` | Checkbox disabled until sync implemented; README confirms |
 | Sync & accounts | Password sync via Orion keychain | n-a | `app/src/window/settings_dialog.blp:1765` | Apple keychain; iCloud sync row hidden on Linux |
 | Sync & accounts | Kagi integration | partial | `app/src/window/log_in_to_kagi_dialog.cpp` | Kagi engine and login dialog; summarizer unavailable |
