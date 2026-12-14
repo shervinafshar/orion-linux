@@ -2958,22 +2958,120 @@ passwords(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 	bookmarks_dialog_sidebar_select(BOOKMARKS_DIALOG(dialog), 3);
 }
 
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+static WebKitWebView*
+screenshot_web_view(MainWindow* win)
+{
+    OrionWebviewTabContent* content = orion_webview_tab_view_get_current_tab_content(
+        main_window_get_webview_tab_view(win));
+    return content ? orion_webview_tab_content_get_webview(content) : nullptr;
+}
+
+// "<page title> 2026-12-14 at 13.05.42.png", safe as a file name.
+static std::string
+screenshot_file_name(const char* title)
+{
+    std::string name = title && *title ? title : _("Screenshot");
+    for (char& c : name) {
+        if (c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) c = '-';
+    }
+    if (name.size() > 80) name.resize(80);
+    GDateTime* now = g_date_time_new_now_local();
+    char* stamp = g_date_time_format(now, "%Y-%m-%d at %H.%M.%S");
+    name += std::string(" ") + stamp + ".png";
+    g_free(stamp);
+    g_date_time_unref(now);
+    return name;
+}
+
+static void
+on_screenshot_save_ready(GObject* source, GAsyncResult* result, gpointer data)
+{
+    UNIQUE_PTR(GdkTexture, g_object_unref) texture(static_cast<GdkTexture*>(data));
+    GError* error = nullptr;
+    GFile* file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, &error);
+    if (!file) {
+        if (error) g_error_free(error); // cancelled
+        return;
+    }
+    char* path = g_file_get_path(file);
+    if (!path || !gdk_texture_save_to_png(texture.get(), path)) {
+        orion::log_error("take_screenshot: could not write %s", path ? path : "(no local path)");
+    } else {
+        orion::log_info("take_screenshot: saved %s", path);
+    }
+    g_free(path);
+    g_object_unref(file);
+}
+
+struct ScreenshotRequest {
+    orion::gtk::WeakRefWrapper win;
+    std::string file_name;
+};
+
+static void
+on_screenshot_snapshot_ready(GObject* source, GAsyncResult* result, gpointer data)
+{
+    std::unique_ptr<ScreenshotRequest> request(static_cast<ScreenshotRequest*>(data));
+    GError* error = nullptr;
+    GdkTexture* texture = webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(source), result, &error);
+    if (!texture) {
+        orion::log_error("take_screenshot: snapshot failed: %s", error ? error->message : "unknown error");
+        if (error) g_error_free(error);
+        return;
+    }
+    auto win = request->win.lock();
+    if (!win) {
+        g_object_unref(texture);
+        return;
+    }
+
+    GtkFileDialog* dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, _("Save Screenshot"));
+    gtk_file_dialog_set_initial_name(dialog, request->file_name.c_str());
+    if (const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES)) {
+        GFile* folder = g_file_new_for_path(pictures);
+        gtk_file_dialog_set_initial_folder(dialog, folder);
+        g_object_unref(folder);
+    }
+    GtkFileFilter* filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, _("PNG image"));
+    gtk_file_filter_add_mime_type(filter, "image/png");
+    gtk_file_dialog_set_default_filter(dialog, filter);
+    g_object_unref(filter);
+    // The texture is released in on_screenshot_save_ready.
+    gtk_file_dialog_save(dialog, GTK_WINDOW(win.get()), nullptr, on_screenshot_save_ready, texture);
+    g_object_unref(dialog);
+}
+
+static void
+take_screenshot_internal(MainWindow* win, WebKitSnapshotRegion region)
+{
+    WebKitWebView* view = screenshot_web_view(win);
+    if (!view) return;
+    auto* request = new ScreenshotRequest{
+        .win = orion::gtk::WeakRefWrapper(win),
+        .file_name = screenshot_file_name(webkit_web_view_get_title(view)),
+    };
+    webkit_web_view_get_snapshot(view, region, WEBKIT_SNAPSHOT_OPTIONS_NONE, nullptr,
+        on_screenshot_snapshot_ready, request);
+}
+#endif // defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+
 void
 take_screenshot(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
-	auto file_dialog = gtk_file_dialog_new();
-	gtk_file_dialog_save(file_dialog, GTK_WINDOW(win), NULL, NULL, NULL); // TODO: fill callback
-	g_object_unref(file_dialog);
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    take_screenshot_internal(MAIN_WINDOW(user_data), WEBKIT_SNAPSHOT_REGION_VISIBLE);
+#endif
 }
 
 void
 take_screenshot_entire_page(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
-	auto file_dialog = gtk_file_dialog_new();
-	gtk_file_dialog_save(file_dialog, GTK_WINDOW(win), NULL, NULL, NULL); // TODO: fill callback
-	g_object_unref(file_dialog);
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    take_screenshot_internal(MAIN_WINDOW(user_data), WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT);
+#endif
 }
 
 void
