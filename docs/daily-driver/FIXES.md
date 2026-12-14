@@ -12,6 +12,7 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/history-titles` | History saved empty titles because the title often arrives after load finish. Updates the entry when the title arrives. | Xvfb: two visits store "alpha page" and "beta page" | upstreamable |
 | `fix/open-urls-from-command-line` | `oriongtk URL` ignored URLs; second launch opened an empty window. Desktop file had no `%U` or MimeType, so Orion could not be the default browser. | Xvfb: first launch with URL opens a tab; second launch with a relative file adds a tab to the running window | upstreamable |
 | `fix/local-files-not-external` | file:// URLs showed "Open in external application?" instead of loading. | Xvfb: typing a file:// URL loads the page | upstreamable |
+| `fix/printing` | Print and Export as PDF were stubs. Print now runs WebKit's print dialog; Export as PDF prints to a PDF file. | Xvfb: Ctrl+P shows the print dialog; Export as PDF writes a PDF whose text matches the page | upstreamable |
 
 ## Findings without a fix yet
 
@@ -20,6 +21,10 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
   README says this is missing. Needs a test with a real camera.
 - The software-GL environment variables in `app/src/main.cpp` apply only to
   debug builds.
+- Test harness only: xdg-desktop-portal-gtk crashes under Xvfb here, so file
+  dialogs are tested with `GDK_DEBUG=no-portals` (in-process GTK dialog).
+- `daily` only, not for upstream: `.github/workflows/daily-binary.yml` builds a
+  test tarball on a Namespace runner (`nscloud-ubuntu-26.04-amd64-8x16`).
 - Test harness only: WebKit's web-process sandbox (bwrap) cannot start inside
   the agent sandbox, so test runs set `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
   Real use must not.
