@@ -136,6 +136,11 @@ private:
     std::map<orion::ExtensionId, std::shared_ptr<WebExtension>> m_extensions;
     std::optional<WebExtensionList> m_extension_list;
     std::vector<std::function<void()>> m_pending_ready_replies;
+    // Web views configured so far. When the extension set changes they are
+    // configured again, so a newly installed or enabled extension's content
+    // scripts apply without restarting the browser.
+    std::vector<std::weak_ptr<orion::bridge::WebViewBridge>> m_configured_web_views;
+    void reconfigure_web_views();
 };
 
 } // namespace WebExtensions

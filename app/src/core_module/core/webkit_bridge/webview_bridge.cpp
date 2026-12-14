@@ -61,6 +61,14 @@ WebViewBridge::web_view_add_script(
     }
 }
 
+void
+WebViewBridge::web_view_remove_extension_content() const
+{
+    if(m_host) {
+        m_host->web_view_remove_extension_content();
+    }
+}
+
 bool
 WebViewBridge::web_view_register_script_message_handler(
     const std::string& name, WebViewHost::WebViewMessageHandler handler,

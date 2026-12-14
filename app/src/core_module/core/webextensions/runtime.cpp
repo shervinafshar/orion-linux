@@ -521,6 +521,7 @@ WebExtensionsRuntimeImpl::notify_update()
     }
     m_extension_list = extension_list;
     on_extensions_update(extension_list);
+    reconfigure_web_views();
 
     std::vector<std::function<void()>> pending_ready_replies;
     pending_ready_replies.swap(m_pending_ready_replies);
@@ -699,9 +700,34 @@ WebExtensionsRuntimeImpl::script_source_for_extension(
 }
 
 void
+WebExtensionsRuntimeImpl::reconfigure_web_views()
+{
+    std::erase_if(m_configured_web_views,
+        [](const auto& weak) { return weak.expired(); });
+    // Copy: configure_web_view may append to the list.
+    const auto web_views = m_configured_web_views;
+    for(const auto& weak : web_views) {
+        auto bridge = weak.lock();
+        if(!bridge) continue;
+        bridge->web_view_remove_extension_content();
+        configure_web_view(*bridge);
+    }
+}
+
+void
 WebExtensionsRuntimeImpl::configure_web_view(
     orion::bridge::WebViewBridge& web_view_bridge)
 {
+    {
+        auto self = web_view_bridge.weak_from_this();
+        const bool known = std::any_of(
+            m_configured_web_views.begin(), m_configured_web_views.end(),
+            [&](const auto& weak) {
+                return !weak.owner_before(self) && !self.owner_before(weak);
+            });
+        if(!known) m_configured_web_views.push_back(self);
+    }
+
     struct ContentScriptRegistration {
         orion::ExtensionId extension_id;
         std::string script_world;
