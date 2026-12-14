@@ -41,6 +41,7 @@
 #include <core/dto/programmable_button_dto.h>
 #include <core/webkit_bridge/API/bridge.h>
 #include <core/notification_provider.h>
+#include <core/native_messaging_provider.h>
 
 // New coroutine style (see coroutine.h for details):
 #define AWAIT(function, ...) co_await async(invoke(global_core_api,&orion::CoreApi::function),##__VA_ARGS__)
@@ -131,6 +132,10 @@ public:
     // with shown notifications through notification_event().
     void set_notification_provider(NotificationProvider* provider);
     NotificationProvider& notification_provider() const;
+    // Host-provided native messaging for runtime.connectNative /
+    // sendNativeMessage (native_messaging_provider.h); null when unsupported.
+    void set_native_messaging_provider(NativeMessagingProvider* provider) { m_native_messaging_provider = provider; }
+    NativeMessagingProvider* native_messaging_provider() const { return m_native_messaging_provider; }
     Observable<NotificationEvent>& notification_event() const { return *m_notification_event; }
     void set_downloader_factory(DownloaderFactory* factory);
     std::shared_ptr<Downloader> create_downloader();
@@ -1217,6 +1222,7 @@ private:
     PasswordStorage* m_password_storage = nullptr;
     DownloaderFactory* m_downloader_factory = nullptr;
     NotificationProvider* m_notification_provider = nullptr;
+    NativeMessagingProvider* m_native_messaging_provider = nullptr;
     std::shared_ptr<ProfilesDb> m_profiles_db;
     std::shared_ptr<SyncService> m_sync_service;
     //this could've been unique_ptr if we didn't safeguard asynch callbacks with shared ptr ref guard
