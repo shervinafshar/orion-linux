@@ -58,6 +58,9 @@ public:
             g_signal_handler_disconnect(manager, signal_handler);
             g_object_unref(manager);
         }
+        for(WebKitUserScript* script : m_added_scripts) {
+            webkit_user_script_unref(script);
+        }
     }
 
     void
@@ -128,6 +131,7 @@ public:
                     script.c_str(), webkit_frames, webkit_injection_time,
                     script_world.c_str(), matches_ptrs.data(), exclude_matches_data));
         webkit_user_content_manager_add_script(user_content_manager, webextensions_bridge_script.get());
+        m_added_scripts.push_back(webkit_user_script_ref(webextensions_bridge_script.get()));
     }
 
     bool
@@ -165,6 +169,7 @@ public:
         m_signal_handlers.emplace_back(
             WEBKIT_USER_CONTENT_MANAGER(g_object_ref(user_content_manager)),
             signal_handler);
+        m_registered_handlers.push_back({ message_handler_name, script_world });
         return true;
     }
 
@@ -226,6 +231,40 @@ private:
     std::weak_ptr<bridge::WebViewBridge> m_bridge;
     OpaqueWebView* m_web_view;
     std::vector<std::pair<WebKitUserContentManager*, gulong>> m_signal_handlers;
+
+    struct RegisteredHandler {
+        std::string name;
+        std::string world;
+    };
+    // Everything this host added for the extension runtime, so it can be
+    // removed again when the set of extensions changes.
+    std::vector<WebKitUserScript*> m_added_scripts;
+    std::vector<RegisteredHandler> m_registered_handlers;
+
+public:
+    void
+    web_view_remove_extension_content() override
+    {
+        WebKitUserContentManager* user_content_manager =
+            webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(m_web_view));
+        for(WebKitUserScript* script : m_added_scripts) {
+            webkit_user_content_manager_remove_script(user_content_manager, script);
+            webkit_user_script_unref(script);
+        }
+        m_added_scripts.clear();
+
+        for(const auto& [manager, signal_handler] : m_signal_handlers) {
+            g_signal_handler_disconnect(manager, signal_handler);
+            g_object_unref(manager);
+        }
+        m_signal_handlers.clear();
+        for(const auto& handler : m_registered_handlers) {
+            webkit_user_content_manager_unregister_script_message_handler(
+                user_content_manager, handler.name.c_str(),
+                handler.world.empty() ? nullptr : handler.world.c_str());
+        }
+        m_registered_handlers.clear();
+    }
 };
 
 } // namespace
