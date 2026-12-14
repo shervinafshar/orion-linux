@@ -1,0 +1,105 @@
+# Orion Linux: daily-driver plan
+
+Goal: make Orion good enough to use as the main browser on Linux.
+Secondary goal: send clean, separable fixes upstream.
+
+## Facts (checked in the repo)
+
+- Our fork: `shervinafshar/orion-linux`. Upstream: `DoublOne-Studios/orion-linux`.
+  Issues are disabled on both. Upstream is an archive, so PRs may not be reviewed.
+- Last Kagi release: 0.4.3 beta. Kagi advised against using it as a main browser.
+- Fastest build: preset `linux-system-webkit-release` (system WebKitGTK, no WebKit compile).
+  Needs GTK >= 4.18, libadwaita >= 1.7, Go (downloaded by CMake), Blueprint (vendored).
+- CI: `.github/workflows/app.yml`, `core-module.yml`. CTest unit tests exist.
+- `app/src/action/main_window/action_map.cpp` is the source of truth for live features.
+- The software-GL env vars in `app/src/main.cpp` are inside `#ifndef NDEBUG`. Release builds are unaffected.
+- This agent host has no cmake, ninja, go, pkg-config or dev libraries, and no display.
+  Building and GUI testing must happen on Shervin's Linux machine, or after we install tools here.
+
+## Phase 0: baseline (blocks everything)
+
+1. Build `linux-system-webkit-release` and `linux-system-webkit-debug`.
+2. Run the CTest suite. Record pass/fail as the baseline.
+3. Run the app on the daily machine (Wayland and X11). Log crashes in `docs/daily-driver/DOGFOOD.md`.
+4. Package a local install (`scripts/orion-install.sh`) so we can switch to it for real use.
+
+Done when: the browser starts, loads sites, tests pass, and the baseline is written down.
+
+### Baseline (2026-12-13, agent host)
+
+- Host: Ubuntu 26.04.1, 6 cores, 15 GB RAM, no display.
+- Libraries: GTK 4.22.4, libadwaita 1.9.1, WebKitGTK 2.52.6.
+- Build: `linux-system-webkit-release` passes (288 steps, `-j2`, 0 warnings in log).
+  Binary: `build/linux-system-webkit-release/app/oriongtk`.
+- A `-j4` build was killed once with signal 9. Cause not confirmed. `-j2` peaked well under memory.
+- Tests: CTest has 1 target, `orion_common_tests`, with 3 cases (punycode, crypto, enum_reflect). All pass.
+- Gap: test coverage is tiny. The core library (db, profiles_db, webextensions) has no tests.
+- Not checked: running the app. This host has no display.
+
+## Phase 1: dogfood triage
+
+Use it for 3 to 5 days. Log every break as: symptom, site, severity, repro.
+Rank by how often it hurts. This list overrides the guesses below.
+
+## Phase 2: likely daily blockers (starting guesses)
+
+| # | Item | Why it matters | Where to look |
+|---|------|----------------|---------------|
+| 1 | Address bar autocomplete and search suggestions | UI exists, no model behind it | `app/src/window/search_completion_popover.cpp`, history/bookmark DB |
+| 2 | Printing | Dialog opens, prints nothing | `app/src/window/` print code, `WebKitPrintOperation` |
+| 3 | Spell check | Toggles disabled | `settings_dialog.cpp`, WebKit spell API, enchant |
+| 4 | Camera/mic persistent grants | Re-prompts forever | `permission_handler.cpp` |
+| 5 | HTTPS upgrade | Setting disabled | settings + navigation policy |
+| 6 | Video, codecs, GPU, Wayland | Playback and scroll quality | GStreamer plugins, `main.cpp`, WebKit env |
+| 7 | Downloads, keyring, file portals | Daily friction | `libsecret/`, downloader |
+| 8 | Crash recovery and session restore | Trust | crash reporter, snapshots |
+
+## Phase 3: extensions (large)
+
+Password managers and ad blockers need these WebExtensions APIs:
+`scripting`, `webRequest`, `webNavigation`, `permissions` host grants,
+native messaging, `storage.sync`.
+Also an install pipeline for store extensions.
+Tracker: `app/src/core_module/docs/webextensions_api_tracker/`.
+Start with one target extension (pick one: Bitwarden, uBlock Origin Lite, or similar) and make it work end to end.
+
+## Phase 4: stretch
+
+DRM (Widevine), PiP, screenshots, page translation, auto-update, cloud sync.
+Each is large or depends on closed pieces. Take only if dogfooding demands it.
+
+## Working rules
+
+- One branch per fix, cut from `upstream/main`. One concern per PR. Tests with each fix.
+- Branch names: `fix/<topic>` or `feat/<topic>`. Push to our fork `origin`.
+- Keep a local integration branch `daily` that merges our fixes, for daily use.
+- Upstream PRs: open only after the fix is clean, tested and small. Do not mix local-only tweaks in.
+- Follow `.editorconfig`, existing C++20/coroutine style, and `NewDialog.md` for dialogs.
+- Re-run CTest and CI before each PR.
+
+## Decisions (Shervin)
+
+1. Target: Ubuntu on Wayland first. Every fix must also work on other distros, desktops (GNOME, KDE), X11, and machines with no GPU.
+2. Goal: feature parity with Orion on macOS. Phase 4 items (DRM, PiP, screenshots, translation, sync, auto-update) move up to the parity checklist. Phase 1 dogfooding also compares each feature against the Mac app.
+3. Build tools are installed on this host (needs a user-run `sudo` script; the agent sandbox blocks sudo).
+4. No upstream PRs now. Possibly later.
+
+## Portability rules (so fixes stay upstreamable)
+
+- No Ubuntu-only paths, packages or version checks. Use runtime feature detection (GTK/libadwaita/WebKit version) with a fallback.
+- Wayland-specific code sits behind `GDK_IS_WAYLAND_DISPLAY`-style checks. X11 must keep working.
+- Test the software-render path (`LIBGL_ALWAYS_SOFTWARE=1`, `GSK_RENDERER=cairo`) for every UI change.
+- Keep the Flatpak build working. Use portals (file, print, secret) instead of direct system calls.
+
+## Upstream plan (for later)
+
+1. Keep fork `main` equal to upstream `main`. Never commit local tweaks there.
+2. Every fix is its own branch from `upstream/main`, one concern, with a test and a short write-up (problem, cause, fix, how tested). Write it as if it will go upstream.
+3. Local-only things (our packaging, personal settings) live on the `daily` branch, never in fix branches.
+4. Label each fix branch in `docs/daily-driver/FIXES.md`: `upstreamable`, `needs-cleanup`, or `local-only`.
+5. Before sending: check that upstream is still alive (issues are disabled, so look for recent commits and open PRs). If it is dead, publish the fixes as a maintained fork and say so in the README.
+6. Send in small batches, lowest risk first (bug fixes, then small features, then the large extension work).
+
+## Parity checklist (macOS Orion)
+
+Fill this in during Phase 1. For each macOS feature: works / partial / missing on Linux. Missing items become fix branches.
