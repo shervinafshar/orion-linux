@@ -5,6 +5,7 @@
 #include <core/webextensions/repository.h>
 
 #include <algorithm>
+#include <cctype>
 
 using namespace orion;
 
@@ -30,6 +31,7 @@ public:
     std::vector<std::string> background_script_uris() const override;
     std::vector<WebExtensionContentScript> content_scripts() const override;
     std::vector<std::string> permissions() const override;
+    bool can_access_url(const std::string& url) const override;
 
     std::optional<std::string> default_title() const override;
     std::optional<WebExtensionResourceData> default_icon_data() const override;
@@ -206,6 +208,101 @@ WebExtensionImpl::permissions() const
         std::erase(permissions, "debug");
     }
     return permissions;
+}
+
+namespace {
+
+// '*' matches any run of characters.
+bool
+glob_matches(const std::string& pattern, const std::string& text)
+{
+    size_t p = 0, t = 0, star = std::string::npos, mark = 0;
+    while(t < text.size()) {
+        if(p < pattern.size() && pattern[p] == '*') {
+            star = p++;
+            mark = t;
+        } else if(p < pattern.size() && pattern[p] == text[t]) {
+            ++p;
+            ++t;
+        } else if(star != std::string::npos) {
+            p = star + 1;
+            t = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while(p < pattern.size() && pattern[p] == '*') ++p;
+    return p == pattern.size();
+}
+
+std::string
+lower(std::string s)
+{
+    for(auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// A WebExtension match pattern: <all_urls> or <scheme>://<host><path>.
+bool
+match_pattern_matches(const std::string& pattern, const orion::Uri& uri)
+{
+    const std::string scheme = lower(uri.scheme());
+    const bool web_scheme = scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss";
+    if(pattern == "<all_urls>") {
+        return web_scheme || scheme == "file" || scheme == "ftp";
+    }
+    const size_t separator = pattern.find("://");
+    if(separator == std::string::npos) return false;
+    const std::string pattern_scheme = lower(pattern.substr(0, separator));
+    if(pattern_scheme == "*" ? !web_scheme : pattern_scheme != scheme) return false;
+
+    const size_t path_start = pattern.find('/', separator + 3);
+    const std::string pattern_host = lower(pattern.substr(separator + 3,
+        path_start == std::string::npos ? std::string::npos : path_start - separator - 3));
+    const std::string pattern_path = path_start == std::string::npos ? "/*" : pattern.substr(path_start);
+
+    // Host without user info and port.
+    std::string host = lower(uri.authority());
+    if(const size_t at = host.rfind('@'); at != std::string::npos) host.erase(0, at + 1);
+    if(!host.empty() && host.front() == '[') {
+        if(const size_t end = host.find(']'); end != std::string::npos) host.erase(end + 1);
+    } else if(const size_t colon = host.find(':'); colon != std::string::npos) {
+        host.erase(colon);
+    }
+    if(pattern_host != "*") {
+        if(pattern_host.rfind("*.", 0) == 0) {
+            const std::string base = pattern_host.substr(2);
+            const bool same = host == base;
+            const bool sub = host.size() > base.size() + 1
+                && host.compare(host.size() - base.size(), base.size(), base) == 0
+                && host[host.size() - base.size() - 1] == '.';
+            if(!same && !sub) return false;
+        } else if(pattern_host != host) {
+            return false;
+        }
+    }
+    std::string path = uri.path().empty() ? "/" : uri.path();
+    if(!uri.query().empty()) path += "?" + uri.query();
+    return glob_matches(pattern_path, path);
+}
+
+} // namespace
+
+bool
+WebExtensionImpl::can_access_url(const std::string& url) const
+{
+    const orion::Uri uri = orion::Uri::parse(url.c_str());
+    std::vector<std::string> patterns = m_resources->manifest().host_permissions.value_or(std::vector<std::string>());
+    // Manifest V2 lists host patterns among the permissions.
+    for(const auto& permission : m_resources->manifest().permissions.value_or(std::vector<std::string>())) {
+        if(permission == "<all_urls>" || permission.find("://") != std::string::npos) patterns.push_back(permission);
+    }
+    // Content script matches also grant access to those hosts, as in Chrome.
+    for(const auto& script : content_scripts()) {
+        patterns.insert(patterns.end(), script.matches.begin(), script.matches.end());
+    }
+    return std::any_of(patterns.begin(), patterns.end(),
+        [&uri](const std::string& pattern) { return match_pattern_matches(pattern, uri); });
 }
 
 std::optional<std::string>

@@ -577,6 +577,8 @@ public:
     void quit(std::function<void()> completion = nullptr);
     // Non-owning and null before initialize() or after cleanup().
     WebExtensions::WebExtensionsRuntime* runtime() const;
+    // The web view showing tab_id, or null.
+    std::shared_ptr<WebViewBridge> web_view_for_tab(int64_t tab_id) const;
     // Available before activation; lookup and attachment have no side effects.
     std::weak_ptr<WebViewFactoryBridge> web_view_factory_bridge() const {
         return m_web_view_factory_bridge;
@@ -858,6 +860,13 @@ public:
         const std::string& name, WebViewMessageHandler handler,
         void* context, void(*destroy_context)(void* context),
         const std::string& script_world = {}) = 0;
+    // Runs JavaScript in the main frame, in script_world (empty: the page's
+    // world). As a function body, a returned promise is awaited. reply gets
+    // (true, result as JSON, "" for undefined) or (false, error message).
+    using WebViewJavaScriptReply = std::function<void(bool ok, const std::string& json_or_error)>;
+    virtual void web_view_run_javascript(
+        const std::string& source, bool as_function_body,
+        const std::string& script_world, WebViewJavaScriptReply reply) = 0;
     virtual std::string web_view_security_origin_get_host() = 0;
     virtual std::string web_view_uri() = 0;
     virtual std::optional<int64_t> web_view_tab_id() = 0;
@@ -889,6 +898,9 @@ public:
         const std::string& name, WebViewHost::WebViewMessageHandler handler,
         void* context, void(*destroy_context)(void* context),
         const std::string& script_world = {}) const;
+    void web_view_run_javascript(
+        const std::string& source, bool as_function_body,
+        const std::string& script_world, WebViewHost::WebViewJavaScriptReply reply) const;
     std::string web_view_security_origin_get_host() const;
     std::string web_view_uri() const;
     std::optional<int64_t> web_view_tab_id() const;

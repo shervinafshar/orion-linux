@@ -133,6 +133,15 @@ ProfileWorld::create_web_view_bridge()
     return result;
 }
 
+std::shared_ptr<WebViewBridge>
+ProfileWorld::web_view_for_tab(int64_t tab_id) const
+{
+    for(const auto& web_view : m_web_views) {
+        if(web_view && web_view->web_view_tab_id() == tab_id) return web_view;
+    }
+    return nullptr;
+}
+
 void
 ProfileWorld::remove_web_view_bridge(WebViewBridge& bridge)
 {

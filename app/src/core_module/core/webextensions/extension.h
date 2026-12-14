@@ -51,6 +51,9 @@ public:
     virtual std::vector<std::string> background_script_uris() const = 0;
     virtual std::vector<WebExtensionContentScript> content_scripts() const = 0;
     virtual std::vector<std::string> permissions() const = 0;
+    // Whether the extension's host permissions (host_permissions, host
+    // patterns in permissions, content script matches) cover url.
+    virtual bool can_access_url(const std::string& url) const = 0;
 
     virtual std::optional<std::string> default_title() const = 0;
     virtual std::optional<WebExtensionResourceData> default_icon_data() const = 0;

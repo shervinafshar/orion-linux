@@ -45,5 +45,6 @@ message Manifest {
     ManifestSidePanel side_panel;
     ManifestBackground background;
     repeatable string permissions;
+    repeatable string host_permissions;
     repeatable ManifestContentScript content_scripts;
 }

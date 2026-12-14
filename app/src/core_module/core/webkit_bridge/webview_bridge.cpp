@@ -75,6 +75,18 @@ WebViewBridge::web_view_register_script_message_handler(
     return false;
 }
 
+void
+WebViewBridge::web_view_run_javascript(
+    const std::string& source, bool as_function_body,
+    const std::string& script_world, WebViewHost::WebViewJavaScriptReply reply) const
+{
+    if(!m_host) {
+        reply(false, "The tab was closed.");
+        return;
+    }
+    m_host->web_view_run_javascript(source, as_function_body, script_world, std::move(reply));
+}
+
 std::string
 WebViewBridge::web_view_security_origin_get_host() const
 {

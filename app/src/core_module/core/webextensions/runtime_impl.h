@@ -121,6 +121,10 @@ public:
         orion::ExtensionId extension_id,
         WebExtensionDocumentKind kind) const override;
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
+    // For scripting: the content script world of an extension, and a script
+    // that installs the extension API there if it is not installed yet.
+    static std::string isolated_world_name(const orion::ExtensionId& extension_id);
+    std::string isolated_world_bootstrap(WebExtension& extension);
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);
