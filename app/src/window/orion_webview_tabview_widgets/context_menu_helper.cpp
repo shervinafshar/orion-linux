@@ -74,8 +74,10 @@ ContextMenuHelper::ContextMenuHelper(OrionWebkitWebview* view, OrionWindow* win,
     selection_items = {
         webkit_context_menu_item_new_from_stock_action(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_COPY),
         webkit_context_menu_item_new_from_stock_action(WebKitContextMenuAction::WEBKIT_CONTEXT_MENU_ACTION_SELECT_ALL),
-        // TODO: add more actions here if needed, like "Search Kagi", "Translate", "Copy Link to Highlight", etc.
+        // TODO: add more actions here if needed, like "Search Kagi", "Translate", etc.
     };
+    push_back_item_from_gaction(selection_items, map, "copy-link-with-highlight", _("Copy Link with Highlight"),
+        orion::gtk::VariantWrapper());
 
     {
         GAction* action = orion_webkit_webview_get_go_back_action(view);
