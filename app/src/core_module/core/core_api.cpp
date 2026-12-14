@@ -1241,6 +1241,22 @@ CoreApi::get_history_entries(const std::vector<HistoryEntryId>& ids, Cb<GetHisto
 }
 
 void
+CoreApi::search_history_for_completion(SearchHistoryForCompletionQuery query, Cb<GetHistoryEntriesReply> cb)
+{
+    auto entries = std::make_shared<std::vector<HistoryEntryDto>>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,query,entries] {
+        VERIFY(m_profiles_db->search_history_for_completion(query, entries.get()));
+        SUCCEED();
+    }).then_or_error([cb=std::move(cb),entries](Error err) {
+        cb(GetHistoryEntriesReply{
+            .entries = *entries,
+            .err = err,
+        });
+    });
+}
+
+void
 CoreApi::get_history_entries_by_query(GetHistoryEntryIdsQuery query, Cb<GetHistoryEntriesReply> cb)
 {
     auto entries = std::make_shared<std::vector<HistoryEntryDto>>();

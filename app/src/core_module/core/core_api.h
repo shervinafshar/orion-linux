@@ -284,6 +284,7 @@ public:
     void get_history_entries(ProfileHistoryQuery query, Cb<GetHistoryEntriesReply> cb);
 
     void get_history_entries_by_query(GetHistoryEntryIdsQuery query, Cb<GetHistoryEntriesReply> cb);
+    void search_history_for_completion(SearchHistoryForCompletionQuery query, Cb<GetHistoryEntriesReply> cb);
     void create_history_entry(CreateHistoryEntryQuery query, Cb<CreateHistoryEntryReply> cb);
     void delete_history_entries(const std::vector<HistoryEntryId>& ids, Cb<Error> cb);
     void clear_history_entries(ProfileHistoryQuery query, Cb<Error> cb);

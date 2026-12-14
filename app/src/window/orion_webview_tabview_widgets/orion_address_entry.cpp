@@ -31,6 +31,7 @@ struct _OrionAddressEntry
     GtkPopover* search_popover;
 
     bool focus_within;
+    guint64 suggestions_generation; // drops replies for text that has since changed
 };
 
 G_DEFINE_TYPE(OrionAddressEntry, orion_address_entry, GTK_TYPE_ENTRY)
@@ -94,17 +95,60 @@ on_focus_leave(GtkEventControllerFocus* controller, OrionAddressEntry* self)
     orion_address_entry_popdown(self);
 }
 
+// Queries history for addresses matching `text` and shows them under the
+// address bar. Replies for older text are dropped.
+static void
+orion_address_entry_update_suggestions(OrionAddressEntry* self, const std::string& text)
+{
+    OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    if(!win) return;
+
+    orion::SearchHistoryForCompletionQuery query{
+        .profile_id = orion_window_get_profile_id(win),
+        .text = text,
+        .limit = 8,
+    };
+
+    guint64 generation = self->suggestions_generation;
+    orion::gtk::WeakRefWrapper self_weak(self);
+
+    global_core_api->search_history_for_completion(query,
+        [self_weak, generation](orion::GetHistoryEntriesReply reply) {
+            VERIFY_LOG(reply.err);
+            auto self_strong = self_weak.lock();
+            if (!self_strong) return;
+            OrionAddressEntry* self = ORION_ADDRESS_ENTRY(self_strong.get());
+            if (generation != self->suggestions_generation || !self->focus_within) return;
+
+            std::vector<SearchCompletionSuggestion> suggestions;
+            for (const auto& entry : reply.entries) {
+                suggestions.push_back({ .title = entry.website, .uri = entry.address });
+            }
+
+            SearchCompletionPopover* popover = SEARCH_COMPLETION_POPOVER(self->search_completion_popover);
+            search_completion_popover_set_suggestions(popover, suggestions);
+
+            if (suggestions.empty()) {
+                gtk_popover_popdown(self->search_completion_popover);
+                return;
+            }
+            gtk_widget_set_size_request(GTK_WIDGET(popover), gtk_widget_get_width(GTK_WIDGET(self)), -1);
+            orion_address_entry_popover_popup(self, self->search_completion_popover);
+        });
+}
+
 static void
 on_changed(OrionAddressEntry* self, gpointer user_data)
 {
     const gchar* text = gtk_editable_get_text(GTK_EDITABLE(self));
     orion::log_verbose("orion_address_entry: on_changed: text=%s", text);
 
+    self->suggestions_generation++;
+
     if(gtk_entry_get_text_length(GTK_ENTRY(self)) && self->focus_within)
     {
-        // TODO:
-        //orion_address_entry_popover_popup(self, self->search_completion_popover);
         gtk_popover_popdown(self->search_popover);
+        orion_address_entry_update_suggestions(self, text ? text : "");
     }
     else
     {
@@ -113,10 +157,61 @@ on_changed(OrionAddressEntry* self, gpointer user_data)
 }
 
 static void
+orion_address_entry_load_uri(OrionAddressEntry* self, const std::string& uri)
+{
+    OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    if(!win) return;
+
+    orion_address_entry_popdown(self);
+    g_object_set(win, "uri", uri.c_str(), NULL);
+    gtk_window_set_focus(GTK_WINDOW(win), NULL);
+}
+
+static void
+on_suggestion_activated(SearchCompletionPopover* popover, const char* uri, OrionAddressEntry* self)
+{
+    if (!uri || !*uri) return;
+    orion_address_entry_load_uri(self, uri);
+}
+
+static gboolean
+on_key_pressed(GtkEventControllerKey* controller, guint keyval, guint keycode, GdkModifierType state, OrionAddressEntry* self)
+{
+    SearchCompletionPopover* popover = SEARCH_COMPLETION_POPOVER(self->search_completion_popover);
+    if (!gtk_widget_get_visible(GTK_WIDGET(popover))) return FALSE;
+
+    switch (keyval) {
+        case GDK_KEY_Down:
+        case GDK_KEY_KP_Down:
+            search_completion_popover_move_selection(popover, 1);
+            return TRUE;
+        case GDK_KEY_Up:
+        case GDK_KEY_KP_Up:
+            search_completion_popover_move_selection(popover, -1);
+            return TRUE;
+        case GDK_KEY_Escape:
+            gtk_popover_popdown(self->search_completion_popover);
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+static void
 on_activate(OrionAddressEntry* self, gpointer user_data)
 {
     OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
     if(!win) return;
+
+    // A suggestion picked with the arrow keys wins over the typed text.
+    if (gtk_widget_get_visible(GTK_WIDGET(self->search_completion_popover))) {
+        std::string selected = search_completion_popover_get_selected_uri(
+            SEARCH_COMPLETION_POPOVER(self->search_completion_popover));
+        if (!selected.empty()) {
+            orion_address_entry_load_uri(self, selected);
+            return;
+        }
+    }
 
     orion_address_entry_popdown(self);
 
@@ -290,6 +385,13 @@ orion_address_entry_init(OrionAddressEntry* self)
 
     g_signal_connect(self, "changed", G_CALLBACK(on_changed), NULL);
     g_signal_connect(self, "activate", G_CALLBACK(on_activate), NULL);
+    g_signal_connect(self->search_completion_popover, "suggestion-activated", G_CALLBACK(on_suggestion_activated), self);
+
+    // Capture phase: arrow keys must reach us before GtkText moves the cursor.
+    GtkEventController* key_controller = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(key_controller, GTK_PHASE_CAPTURE);
+    g_signal_connect(key_controller, "key-pressed", G_CALLBACK(on_key_pressed), self);
+    gtk_widget_add_controller(GTK_WIDGET(self), key_controller);
 
     GtkExpression* root_expression = gtk_property_expression_new(GTK_TYPE_WIDGET, NULL, "root");
     GtkExpression* uri_expression = gtk_property_expression_new(ORION_TYPE_WINDOW, root_expression, "uri");

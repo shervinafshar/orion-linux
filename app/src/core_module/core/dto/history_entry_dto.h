@@ -69,6 +69,14 @@ struct ProfileHistoryQuery {
     DTO_MEMBER(limit, int64_t, 0);
 };
 
+// Address bar suggestions: history entries whose address or title contains
+// `text`, one per address, best first.
+struct SearchHistoryForCompletionQuery {
+    DTO_MEMBER(profile_id, ProfileId, ProfileId(0));
+    DTO_MEMBER(text, std::string);
+    DTO_MEMBER(limit, int64_t, 8);
+};
+
 struct HistoryEntriesChange {
     DTO_MEMBER(created, std::vector<HistoryEntryDto>);
     DTO_MEMBER(updated, std::vector<HistoryEntryDto>);

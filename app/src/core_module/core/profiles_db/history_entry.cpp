@@ -51,6 +51,56 @@ ProfilesDb::get_history_entry_ids(GetHistoryEntryIdsQuery query, std::vector<His
     SUCCEED();
 }
 
+// Ranking: addresses whose host starts with the typed text come first
+// ("git" -> https://github.com/...), then the most visited, then the most
+// recent. One row per address.
+Error
+ProfilesDb::search_history_for_completion(const SearchHistoryForCompletionQuery& query, std::vector<HistoryEntryDto>* entries)
+{
+    if (query.profile_id == ProfileId(0)) {
+        RAISE(ErrorCode::argument, "profile_id is not set");
+    }
+    if (query.text.empty() || query.limit <= 0) {
+        SUCCEED();
+    }
+
+    std::string text = Db::escape_like(query.text, '\\');
+    std::vector<DbVariant> args = {
+        query.profile_id.value,
+        text,
+        query.limit,
+    };
+
+    std::string sql = R"(
+        SELECT MAX(id) AS id, profile_id, MAX(visited_at) AS _visited_at,
+            MAX(website) AS website, address, COUNT(*) AS visits,
+            (address LIKE 'https://' || ?2 || '%' ESCAPE '\'
+                OR address LIKE 'http://' || ?2 || '%' ESCAPE '\'
+                OR address LIKE 'https://www.' || ?2 || '%' ESCAPE '\'
+                OR address LIKE 'http://www.' || ?2 || '%' ESCAPE '\') AS host_prefix
+        FROM history_entries
+        WHERE profile_id = ?1 AND length(address) > 0
+            AND (address LIKE '%' || ?2 || '%' ESCAPE '\' OR website LIKE '%' || ?2 || '%' ESCAPE '\')
+        GROUP BY address
+        ORDER BY host_prefix DESC, visits DESC, _visited_at DESC
+        LIMIT ?3;
+    )";
+
+    DbStmt stmt;
+    VERIFY(m_db->query(sql, args, &stmt));
+    while (stmt.next()) {
+        auto entry = HistoryEntryDto{};
+        entry.id = HistoryEntryId(stmt.integer("id"));
+        entry.profile_id = ProfileId(stmt.integer("profile_id"));
+        entry.visited_at = UnixTimeUtc64(stmt.integer("_visited_at"));
+        entry.website = stmt.text("website");
+        entry.address = stmt.text("address");
+        entries->emplace_back(entry);
+    }
+    VERIFY(stmt.error());
+    SUCCEED();
+}
+
 static void
 load_history_entry_from_stmt(DbStmt& stmt, std::vector<HistoryEntryDto>* entries)
 {
