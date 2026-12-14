@@ -1257,6 +1257,22 @@ CoreApi::search_history_for_completion(SearchHistoryForCompletionQuery query, Cb
 }
 
 void
+CoreApi::update_history_entry_title(HistoryEntryId id, std::string title, Cb<Error> cb)
+{
+    auto entries_change = std::make_shared<HistoryEntriesChange>();
+
+    dispatch(on_disk_thread(), [guard=shared_from_this(),this,id,title,entries_change] {
+        VERIFY(m_profiles_db->update_history_entry_title(id, title, entries_change.get()));
+        SUCCEED();
+    }).then_or_error([guard=shared_from_this(),this,cb=std::move(cb),entries_change](Error err) {
+        cb(err);
+        if (!entries_change->updated.empty()) {
+            m_history_entries_change->notify(std::move(*entries_change));
+        }
+    });
+}
+
+void
 CoreApi::get_history_entries_by_query(GetHistoryEntryIdsQuery query, Cb<GetHistoryEntriesReply> cb)
 {
     auto entries = std::make_shared<std::vector<HistoryEntryDto>>();

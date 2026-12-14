@@ -151,6 +151,12 @@ struct _OrionWebviewTabContent
     gint height;
     bool edit_text_on_page;
 
+    // History entry of the current page, so a title that arrives after the
+    // load finished can be saved. 0 when unknown. history_load_generation
+    // changes on each committed load and drops stale create replies.
+    gint64 history_entry_id;
+    guint64 history_load_generation;
+
     bool element_picker_running;
 
     GtkExpressionWatch* reader_font_size_index_watch;
@@ -1720,6 +1726,12 @@ on_webview_title_changed(WebKitWebView* self, GParamSpec* pspec, OrionWebviewTab
         const gchar* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(self));
 
         orion_webview_tab_content_set_tab_title_internal(content, title);
+
+        if (content->history_entry_id != 0 && title && *title) {
+            global_core_api->update_history_entry_title(
+                orion::HistoryEntryId(content->history_entry_id), title,
+                [](orion::Error err){ VERIFY_LOG(err); });
+        }
         
         orion::UpdateTabQuery tab_query{
             .id = content->id,
@@ -3547,6 +3559,9 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
             webkit_web_view_get_uri(self)
         );
 
+        content->history_load_generation++;
+        content->history_entry_id = 0;
+
         if(content->is_initial_load)
         {
             content->is_initial_load = false;
@@ -3596,14 +3611,33 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
         //history_query.profile_id = main_window_get_current_profile_id(MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(user_data))));
         history_query.visited_at = orion::UnixTimeUtc64(g_date_time_to_unix(g_date_time_new_now_utc()));
         
-        global_core_api->get_tabs({content->id}, [query = std::move(history_query)](orion::GetTabsReply reply) mutable {
+        orion::gtk::WeakRefWrapper history_content_weak(content);
+        guint64 history_generation = content->history_load_generation;
+
+        global_core_api->get_tabs({content->id}, [query = std::move(history_query), history_content_weak, history_generation](orion::GetTabsReply reply) mutable {
             VERIFY_LOG(reply.err);
             if(!reply.tabs.size()) return;
-            global_core_api->get_windows({reply.tabs.at(0).window_id}, [query = std::move(query)](orion::GetWindowsReply reply) mutable {
+            global_core_api->get_windows({reply.tabs.at(0).window_id}, [query = std::move(query), history_content_weak, history_generation](orion::GetWindowsReply reply) mutable {
                 VERIFY_LOG(reply.err);
                 if(!reply.windows.size()) return;
                 query.profile_id = reply.windows.at(0).profile_id;
-                global_core_api->create_history_entry(query, [](orion::CreateHistoryEntryReply reply){VERIFY_LOG(reply.err);});
+                global_core_api->create_history_entry(query, [history_content_weak, history_generation](orion::CreateHistoryEntryReply reply){
+                    VERIFY_LOG(reply.err);
+                    auto content_strong = history_content_weak.lock();
+                    if (!content_strong) return;
+                    OrionWebviewTabContent* content = ORION_WEBVIEW_TAB_CONTENT(content_strong.get());
+                    if (content->history_load_generation != history_generation) return;
+                    content->history_entry_id = reply.id.value;
+
+                    // The title may have arrived while the entry was being created.
+                    if (content->content_webview) {
+                        const char* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(content->content_webview));
+                        if (title && *title) {
+                            global_core_api->update_history_entry_title(reply.id, title,
+                                [](orion::Error err){ VERIFY_LOG(err); });
+                        }
+                    }
+                });
             });
         });
 
