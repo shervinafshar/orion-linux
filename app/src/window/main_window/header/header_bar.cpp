@@ -3126,6 +3126,12 @@ get_header_bar_center_alignment(gboolean show_compact_tab_bar)
 static gboolean
 console_errors_visible(HeaderBar* self, guint errors)
 {
+    // Reserve room for the indicator so the address text is not drawn under it
+    // (themes.css .has-console-errors), like .has-audio-icon.
+    if (self->address_entry) {
+        if (errors > 0) gtk_widget_add_css_class(GTK_WIDGET(self->address_entry), "has-console-errors");
+        else gtk_widget_remove_css_class(GTK_WIDGET(self->address_entry), "has-console-errors");
+    }
     return errors > 0;
 }
 

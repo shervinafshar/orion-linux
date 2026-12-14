@@ -501,8 +501,15 @@ dimming {
 }
 
 /* Console errors indicator: the page logged errors */
-#main-window #header-bar-box .address-entry-container .console-errors-button {
+#main-window #header-bar-box .address-entry-container .console-errors-button,
+#main-window .orion-address-host .address-entry-container .console-errors-button {
   color: @error_color;
+}
+
+/* room for the padlock, reader and console errors buttons */
+#main-window #header-bar-box #address-entry.has-console-errors text,
+#main-window .orion-address-host #address-entry.has-console-errors text {
+  padding-left: 64px;
 }
 
 #main-window #header-bar-box .popup-blocked-message,
