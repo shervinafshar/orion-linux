@@ -218,6 +218,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/webextensions/extension.cpp
     core/webextensions/locale.cpp
     core/webextensions/granted_permissions.cpp
+    core/webextensions/registered_content_scripts.cpp
     core/webextensions/private/alarms.cpp
     core/webextensions/private/action_v2.cpp
     core/webextensions/private/extension_api.cpp

@@ -13,8 +13,8 @@ class WebExtension;
 // tab. Code runs in the extension's isolated world (the content script
 // world, where the extension API is installed on demand) or in the page's
 // main world. Access needs host permission for the tab's URL, or activeTab
-// for the active tab. Dynamic content script registration is not
-// implemented yet.
+// for the active tab. registerContentScripts and friends keep scripts in
+// RegisteredContentScripts and configure open tabs again.
 class ScriptingV2Impl : public v2::ScriptingV2 {
 public:
     void set_profile_world(std::weak_ptr<orion::bridge::ProfileWorld> profile_world);
@@ -26,6 +26,14 @@ public:
         const std::string* func) override;
     void insertCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
     void removeCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
+    void registerContentScripts(
+        v2::Promise<void> promise, const std::vector<v2::ScriptingRegisteredContentScript>& scripts) override;
+    void getRegisteredContentScripts(
+        v2::Promise<std::vector<v2::ScriptingRegisteredContentScript>> promise,
+        const v2::ScriptingContentScriptFilter* filter) override;
+    void unregisterContentScripts(v2::Promise<void> promise, const v2::ScriptingContentScriptFilter* filter) override;
+    void updateContentScripts(
+        v2::Promise<void> promise, const std::vector<v2::ScriptingRegisteredContentScript>& scripts) override;
 
 private:
     struct Target {

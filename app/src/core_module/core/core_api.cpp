@@ -25,6 +25,7 @@
 #include <common/src/time_util.h>
 #include <cstdlib>
 #include <core/webextensions/granted_permissions.h>
+#include <core/webextensions/registered_content_scripts.h>
 #include <core/filter_list_metadata.h>
 #include <core/settings.h>
 
@@ -179,6 +180,8 @@ CoreApi::init(const std::string& profiles_db_path)
     m_webextensions.repository = WebExtensionsRepository::create(this);
     WebExtensions::GrantedPermissions::instance().set_directory(
         get_data_directory_path(m_app_id.c_str(), { "extension-permissions" }));
+    WebExtensions::RegisteredContentScripts::instance().set_directory(
+        get_data_directory_path(m_app_id.c_str(), { "extension-content-scripts" }));
 
     std::filesystem::path path = profiles_db_path.empty()
         ? get_data_directory_path(m_app_id.c_str(), { "profiles.db" })

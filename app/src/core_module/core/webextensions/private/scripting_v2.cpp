@@ -1,5 +1,6 @@
 #include <core/webextensions/private/scripting_v2.h>
 #include <core/webextensions/runtime_impl.h>
+#include <core/webextensions/registered_content_scripts.h>
 
 #include <rfl/json.hpp>
 
@@ -222,6 +223,155 @@ ScriptingV2Impl::removeCSS(v2::Promise<void> promise, const v2::ScriptingCSSInje
             if(ok) promise.resolve();
             else promise.reject(message);
         });
+}
+
+namespace {
+
+using Script = RegisteredContentScripts::Script;
+
+// Fields given in update replace those of current; for register, current
+// starts empty.
+std::optional<std::string>
+apply_fields(const v2::ScriptingRegisteredContentScript& from, const WebExtension& extension, Script* script)
+{
+    if(from.matches) script->matches = *from.matches;
+    if(from.excludeMatches) script->exclude_matches = *from.excludeMatches;
+    if(from.js) script->js = *from.js;
+    if(from.css) script->css = *from.css;
+    if(from.allFrames) script->all_frames = *from.allFrames;
+    if(from.runAt) script->run_at = *from.runAt;
+    if(from.world) script->world = *from.world;
+    if(from.persistAcrossSessions) script->persist_across_sessions = *from.persistAcrossSessions;
+    if(script->matches.empty()) return "Script with ID '" + script->id + "' must specify 'matches'.";
+    if(script->js.empty() && script->css.empty()) return "Script with ID '" + script->id + "' must specify at least one js or css file.";
+    for(const auto* files : {&script->js, &script->css}) {
+        for(std::string path : *files) {
+            while(!path.empty() && path.front() == '/') path.erase(0, 1);
+            if(!extension.resources().data_for_path(path)) return "Could not load file: '" + path + "'.";
+        }
+    }
+    return std::nullopt;
+}
+
+v2::ScriptingRegisteredContentScriptStorage
+to_storage(const Script& script)
+{
+    return v2::ScriptingRegisteredContentScriptStorage{
+        .id = script.id,
+        .matches = script.matches,
+        .excludeMatches = script.exclude_matches,
+        .css = script.css,
+        .js = script.js,
+        .allFrames = script.all_frames,
+        .matchOriginAsFallback = std::nullopt,
+        .runAt = script.run_at.value_or("document_idle"),
+        .persistAcrossSessions = script.persist_across_sessions,
+        .world = script.world.value_or("ISOLATED"),
+        .cssOrigin = std::nullopt,
+    };
+}
+
+bool
+selected(const v2::ScriptingContentScriptFilter* filter, const std::string& id)
+{
+    return !filter || !filter->ids || std::find(filter->ids->begin(), filter->ids->end(), id) != filter->ids->end();
+}
+
+} // namespace
+
+void
+ScriptingV2Impl::registerContentScripts(
+    v2::Promise<void> promise, const std::vector<v2::ScriptingRegisteredContentScript>& scripts)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    const std::string extension_id = promise.extension_id();
+    auto extension = runtime->extension_for_id(orion::ExtensionId(extension_id));
+    if(!extension) {
+        promise.reject("Extension is not available.");
+        return;
+    }
+    auto registered = RegisteredContentScripts::instance().get(extension_id);
+    for(const auto& from : scripts) {
+        if(from.id.empty() || from.id.front() == '_') {
+            promise.reject("Content script's ID '" + from.id + "' must not be empty or start with '_'.");
+            return;
+        }
+        if(std::any_of(registered.begin(), registered.end(), [&](const Script& s) { return s.id == from.id; })) {
+            promise.reject("Duplicate script ID '" + from.id + "'");
+            return;
+        }
+        Script script;
+        script.id = from.id;
+        if(auto error = apply_fields(from, *extension, &script)) {
+            promise.reject(*error);
+            return;
+        }
+        registered.push_back(std::move(script));
+    }
+    RegisteredContentScripts::instance().set(extension_id, std::move(registered));
+    runtime->reconfigure_web_views();
+    promise.resolve();
+}
+
+void
+ScriptingV2Impl::getRegisteredContentScripts(
+    v2::Promise<std::vector<v2::ScriptingRegisteredContentScript>> promise,
+    const v2::ScriptingContentScriptFilter* filter)
+{
+    std::vector<v2::ScriptingRegisteredContentScriptStorage> storage;
+    for(const auto& script : RegisteredContentScripts::instance().get(promise.extension_id())) {
+        if(selected(filter, script.id)) storage.push_back(to_storage(script));
+    }
+    std::vector<v2::ScriptingRegisteredContentScript> views;
+    for(const auto& item : storage) views.push_back(v2::from_storage(item));
+    promise.resolve(views);
+}
+
+void
+ScriptingV2Impl::unregisterContentScripts(v2::Promise<void> promise, const v2::ScriptingContentScriptFilter* filter)
+{
+    const std::string extension_id = promise.extension_id();
+    auto registered = RegisteredContentScripts::instance().get(extension_id);
+    if(filter && filter->ids) {
+        for(const auto& id : *filter->ids) {
+            if(std::none_of(registered.begin(), registered.end(), [&](const Script& s) { return s.id == id; })) {
+                promise.reject("Nonexistent script ID '" + id + "'");
+                return;
+            }
+        }
+    }
+    std::erase_if(registered, [filter](const Script& s) { return selected(filter, s.id); });
+    RegisteredContentScripts::instance().set(extension_id, std::move(registered));
+    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views();
+    promise.resolve();
+}
+
+void
+ScriptingV2Impl::updateContentScripts(
+    v2::Promise<void> promise, const std::vector<v2::ScriptingRegisteredContentScript>& scripts)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    const std::string extension_id = promise.extension_id();
+    auto extension = runtime->extension_for_id(orion::ExtensionId(extension_id));
+    if(!extension) {
+        promise.reject("Extension is not available.");
+        return;
+    }
+    auto registered = RegisteredContentScripts::instance().get(extension_id);
+    for(const auto& from : scripts) {
+        auto it = std::find_if(registered.begin(), registered.end(), [&](const Script& s) { return s.id == from.id; });
+        if(it == registered.end()) {
+            promise.reject("Script with ID '" + from.id + "' does not exist or is not fully registered");
+            return;
+        }
+        if(auto error = apply_fields(from, *extension, &*it)) {
+            promise.reject(*error);
+            return;
+        }
+    }
+    RegisteredContentScripts::instance().set(extension_id, std::move(registered));
+    runtime->reconfigure_web_views();
+    promise.resolve();
 }
 
 std::string
