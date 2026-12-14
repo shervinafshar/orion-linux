@@ -1,0 +1,25 @@
+# Fix tracker
+
+One branch per fix, cut from `upstream/main`, pushed to `origin` (our fork).
+`daily` merges all of them for everyday use.
+
+Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-only`.
+
+| Branch | What it fixes | Tested how | Label |
+|---|---|---|---|
+| `fix/spell-check` | Spell check never ran: setting not applied to the web context, and WebKitGTK needs languages set. Enables the Settings toggle. | Xvfb: misspelled words in a textarea get red underlines | upstreamable |
+| `feat/address-bar-suggestions` | Address bar suggestions had UI but no model. Adds a ranked history query and a ListBox popover with arrow keys, Enter, Escape, click. | Xvfb: typing "127" lists 3 visited pages, Down + Enter opens one | upstreamable |
+| `fix/history-titles` | History saved empty titles because the title often arrives after load finish. Updates the entry when the title arrives. | Xvfb: two visits store "alpha page" and "beta page" | upstreamable |
+| `fix/open-urls-from-command-line` | `oriongtk URL` ignored URLs; second launch opened an empty window. Desktop file had no `%U` or MimeType, so Orion could not be the default browser. | Xvfb: first launch with URL opens a tab; second launch with a relative file adds a tab to the running window | upstreamable |
+| `fix/local-files-not-external` | file:// URLs showed "Open in external application?" instead of loading. | Xvfb: typing a file:// URL loads the page | upstreamable |
+
+## Findings without a fix yet
+
+- Camera and microphone remembered choices: the code reads and writes the
+  per-site setting (`orion_webkit_webview.cpp`, user media handler). The
+  README says this is missing. Needs a test with a real camera.
+- The software-GL environment variables in `app/src/main.cpp` apply only to
+  debug builds.
+- Test harness only: WebKit's web-process sandbox (bwrap) cannot start inside
+  the agent sandbox, so test runs set `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
+  Real use must not.
