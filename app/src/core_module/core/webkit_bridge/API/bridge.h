@@ -858,6 +858,10 @@ public:
         const std::string& name, WebViewMessageHandler handler,
         void* context, void(*destroy_context)(void* context),
         const std::string& script_world = {}) = 0;
+    // Removes every script and message handler added through
+    // web_view_add_script and web_view_register_script_message_handler, so
+    // the runtime can configure the web view again after extensions change.
+    virtual void web_view_remove_extension_content() = 0;
     virtual std::string web_view_security_origin_get_host() = 0;
     virtual std::string web_view_uri() = 0;
     virtual std::optional<int64_t> web_view_tab_id() = 0;
@@ -889,6 +893,7 @@ public:
         const std::string& name, WebViewHost::WebViewMessageHandler handler,
         void* context, void(*destroy_context)(void* context),
         const std::string& script_world = {}) const;
+    void web_view_remove_extension_content() const;
     std::string web_view_security_origin_get_host() const;
     std::string web_view_uri() const;
     std::optional<int64_t> web_view_tab_id() const;
