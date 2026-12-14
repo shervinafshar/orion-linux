@@ -61,6 +61,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp
   src/util/search_engines.cpp
+  src/util/extension_store.cpp
   src/util/stop_cancellable.cpp
   src/util/kagi_service.cpp
   src/util/private_windows.cpp

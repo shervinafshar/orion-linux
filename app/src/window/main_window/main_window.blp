@@ -81,6 +81,12 @@ template $MainWindow: Adw.ApplicationWindow {
                   
                   $FindBar find_bar {}
 
+                  // Shown on Chrome Web Store and Firefox Add-ons detail pages.
+                  Adw.Banner extension_store_banner {
+                    revealed: false;
+                    button-clicked => $on_extension_store_banner_button_clicked();
+                  }
+
                   //NOTE: only for debugging, shows current window id
                   Label {
                     label: bind ($get_window_id_label(template.window-id)) as <string>;
