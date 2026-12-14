@@ -40,10 +40,10 @@ Counts: present 23, partial 19, stub 14, missing 10, n-a 6.
 | Privacy & content blocking | Zero telemetry | present | `app/src/window/settings_dialog.blp:2048` | Crash-report sharing is opt-in; no telemetry found |
 | Privacy & content blocking | Block auto-play | present | `app/src/window/settings_for_website_dialog.cpp:261` | Global and per-site autoplay dropdown |
 | Privacy & content blocking | Allow Copy & Paste | present | `app/src/action/main_window/action.cpp:3004` | Forces copy/paste allowed via injected script |
-| Extensions | Chrome and Firefox extension support | partial | `README.md:219` | Load from disk only; scripting/webRequest gaps, some fixed |
+| Extensions | Chrome and Firefox extension support | partial | `README.md:219` | Load from disk only; scripting/webRequest gaps, some fixed (store install: `feat/extension-store-install`) |
 | Extensions | Safari extension support | n-a |  | Safari extension format is Apple-only |
 | Extensions | Popular Extensions list | partial | `app/src/window/popular_extensions_dialog.cpp` | Curated list; install opens store site only |
-| Extensions | Manage Extensions window | partial | `app/src/action/main_window/action_map.cpp:241` | Manage UI works; store install unavailable, disk install only |
+| Extensions | Manage Extensions window | partial | `app/src/action/main_window/action_map.cpp:241` | Manage UI works; store install unavailable, disk install only (store install: `feat/extension-store-install`) |
 | Extensions | Per-site extension permissions | partial | `app/src/window/settings_for_website_dialog.blp:749` | Only 'disable all web extensions' per site |
 | Extensions | Extension Compatibility Mode | missing | no match for compat mode in app/src/window/extension* | Site compatibility mode only |
 | Extensions | Automatic extension updates | stub | `app/src/action/main_window/action.cpp:6878` | do_not_update_extension handler is empty |
