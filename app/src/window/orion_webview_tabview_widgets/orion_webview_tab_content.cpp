@@ -3875,7 +3875,36 @@ orion_webview_tab_content_load_uri(OrionWebviewTabContent* content, orion::Uri u
 
         if(!content->content_webview)
         {
-            MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(content)));
+            GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(content));
+            if (!root || !MAIN_IS_WINDOW(root)) {
+                // The tab is not in a window yet (seen when a new tab is
+                // opened right after a modal dialog closes). Without a window
+                // there is no profile or web view factory, so load once the
+                // tab gets one instead of crashing.
+                orion::log_warning("orion_webview_tab_content_load_uri: tab not in a window yet, deferring %s", uri.uri().c_str());
+                g_object_set_data_full(G_OBJECT(content), "orion-pending-uri",
+                    g_strdup(uri.uri().c_str()), g_free);
+                if (!g_object_get_data(G_OBJECT(content), "orion-pending-uri-handler")) {
+                    gulong handler = g_signal_connect(content, "notify::root",
+                        G_CALLBACK(+[](GObject* object, GParamSpec*, gpointer) {
+                            GtkWidget* widget = GTK_WIDGET(object);
+                            GtkRoot* root = gtk_widget_get_root(widget);
+                            if (!root || !MAIN_IS_WINDOW(root)) return;
+                            gulong id = GPOINTER_TO_SIZE(g_object_get_data(object, "orion-pending-uri-handler"));
+                            g_object_set_data(object, "orion-pending-uri-handler", NULL);
+                            if (id) g_signal_handler_disconnect(object, id);
+                            char* pending = static_cast<char*>(g_object_steal_data(object, "orion-pending-uri"));
+                            if (!pending) return;
+                            std::string pending_uri = pending;
+                            g_free(pending);
+                            orion_webview_tab_content_load_uri(
+                                ORION_WEBVIEW_TAB_CONTENT(object), orion::Uri::parse_strict(pending_uri.c_str()));
+                        }), NULL);
+                    g_object_set_data(G_OBJECT(content), "orion-pending-uri-handler", GSIZE_TO_POINTER(handler));
+                }
+                return;
+            }
+            MainWindow* win = MAIN_WINDOW(root);
             auto& factory = main_window_get_current_webview_factory(win);
             orion::gtk::WeakRefWrapper self_weak(content);
 
