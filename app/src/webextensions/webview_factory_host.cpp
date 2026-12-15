@@ -71,7 +71,7 @@ public:
     void initialize_platform() override;
     void web_view_for_content(int64_t container_id, WebViewReply reply) override;
     WebViewRef web_view_for_content_synchronous(WebViewRef related_webview) override;
-    void web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply) override;
+    void web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply, std::optional<std::string> popup_uri) override;
     bool show_extension_background_web_inspector(orion::ExtensionId extension_id) override;
     void update_background_pages(const WebExtensionBackgroundPagesChange& change) override;
     void register_scheme(
@@ -94,7 +94,7 @@ protected:
     WebKitWebContext* sync_web_context();
     WebViewRef sync_web_view_common(WebViewRef related_view, int64_t container_id = 0);
     WebViewRef sync_web_view_for_content(WebViewRef related_view = nullptr, int64_t container_id = 0);
-    WebViewRef sync_web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewRef related_view = nullptr);
+    WebViewRef sync_web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewRef related_view = nullptr, std::optional<std::string> popup_uri = std::nullopt);
 private:
     using NetworkSessionPtr = UNIQUE_PTR(WebKitNetworkSession, g_object_unref);
     UNIQUE_PTR(WebKitWebContext, g_object_unref) m_context = nullptr;
@@ -824,9 +824,9 @@ WebExtensionWebViewFactoryImpl::sync_web_view_for_content(WebViewRef related_vie
 }
 
 WebViewRef
-WebExtensionWebViewFactoryImpl::sync_web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewRef related_view)
+WebExtensionWebViewFactoryImpl::sync_web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewRef related_view, std::optional<std::string> popup_uri)
 {
-    std::optional<std::string> popup_uri = document_uri(
+    if(!popup_uri) popup_uri = document_uri(
         extension_id, WebExtensionDocumentKind::popup);
     orion::log_debug("popup uri: %s", popup_uri.value_or("<null>").c_str());
     if(!popup_uri) {
@@ -864,13 +864,13 @@ WebExtensionWebViewFactoryImpl::web_view_for_content_synchronous(WebViewRef rela
 }
 
 void
-WebExtensionWebViewFactoryImpl::web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply)
+WebExtensionWebViewFactoryImpl::web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply, std::optional<std::string> popup_uri)
 {
-    when_ready([weak_factory = weak_from_this(), reply = std::move(reply), extension_id] {
+    when_ready([weak_factory = weak_from_this(), reply = std::move(reply), extension_id, popup_uri = std::move(popup_uri)] {
         auto factory = weak_factory.lock();
         if(!factory) return;
         reply(static_cast<WebExtensionWebViewFactoryImpl&>(*factory)
-            .sync_web_view_for_extension_popup(extension_id));
+            .sync_web_view_for_extension_popup(extension_id, nullptr, popup_uri));
     });
 }
 
@@ -955,7 +955,8 @@ public:
     WebViewRef web_view_for_content_synchronous(WebViewRef related_webview) override { return nullptr; }
 
     void web_view_for_extension_popup(
-        orion::ExtensionId extension_id, WebViewReply reply) override {
+        orion::ExtensionId extension_id, WebViewReply reply,
+        std::optional<std::string>) override {
         if(reply) reply(nullptr);
     }
 

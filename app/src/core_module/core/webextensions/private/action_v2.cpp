@@ -268,6 +268,71 @@ ActionV2Impl::icon_for(const std::string& extension_id, std::optional<int64_t> t
     return it->second.global;
 }
 
+std::optional<std::string>
+ActionV2Impl::popup_override_for(const std::string& extension_id, std::optional<int64_t> tab_id) const
+{
+    auto it = m_popups.find(extension_id);
+    if(it == m_popups.end()) return std::nullopt;
+    if(tab_id) {
+        if(auto t = it->second.per_tab.find(*tab_id); t != it->second.per_tab.end()) return t->second;
+    }
+    return it->second.global;
+}
+
+void
+ActionV2Impl::setPopup(
+    v2::Promise<void> promise,
+    const v2::ActionPopupDetails& details)
+{
+    if(!details.popup) {
+        promise.reject("setPopup: popup is required");
+        return;
+    }
+    std::string popup = *details.popup;
+    if(!popup.empty() && popup.find("://") == std::string::npos) {
+        // Relative to the extension: "popup.html" or "/popup.html".
+        auto world = m_profile_world.lock();
+        auto* runtime = world ? world->runtime() : nullptr;
+        auto extension = runtime
+            ? runtime->extension_for_id(orion::ExtensionId(promise.extension_id())) : nullptr;
+        if(!extension) {
+            promise.reject("Unknown extension");
+            return;
+        }
+        while(!popup.empty() && popup.front() == '/') popup.erase(0, 1);
+        popup = extension->resources().scheme() + "://" + promise.extension_id() + "/" + popup;
+    }
+    // shortcut: the popup page of a dynamic popup is not given the "popup"
+    // view type script (only the manifest default_popup is); upgrade if an
+    // extension needs window views of type popup.
+    auto& popups = m_popups[promise.extension_id()];
+    if(details.tabId) {
+        popups.per_tab[*details.tabId] = std::move(popup);
+    } else {
+        popups.global = std::move(popup);
+    }
+    notify_changed(promise.extension_id());
+    promise.resolve();
+}
+
+void
+ActionV2Impl::getPopup(
+    v2::Promise<std::string> promise,
+    const v2::ActionTabDetails& details)
+{
+    std::optional<int64_t> tab_id;
+    if(details.tabId) tab_id = *details.tabId;
+    if(auto popup = popup_override_for(promise.extension_id(), tab_id)) {
+        promise.resolve(*popup);
+        return;
+    }
+    auto world = m_profile_world.lock();
+    auto* runtime = world ? world->runtime() : nullptr;
+    auto extension = runtime
+        ? runtime->extension_for_id(orion::ExtensionId(promise.extension_id())) : nullptr;
+    promise.resolve(extension ? extension->default_popup_uri().value_or("") : "");
+}
+
 std::string
 ActionV2Impl::script_source_for_extension(WebExtension*)
 {
@@ -303,16 +368,6 @@ ActionV2Impl::script_source_for_extension(WebExtension*)
         }
         return context.invokeNative("__setIcon", {details});
     };
-    // shortcut: getPopup reads the manifest's default_popup only and
-    // setPopup is refused; implement both when an extension needs a popup
-    // that changes at run time.
-    implementations["BrowserAction.getPopup"] = () => {
-        const manifest = implementations["Runtime.getManifest"]();
-        const popup = manifest && manifest.browser_action && manifest.browser_action.default_popup;
-        return Promise.resolve(popup ? implementations["Runtime.getURL"]({args: {path: popup}}) : "");
-    };
-    implementations["BrowserAction.setPopup"] = () =>
-        Promise.reject(new Error("browserAction.setPopup is not supported"));
 })();
 )v2action";
 }
