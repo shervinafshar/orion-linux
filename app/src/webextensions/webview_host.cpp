@@ -450,7 +450,8 @@ private:
     static gboolean
     on_user_message_received(WebKitWebView* view, WebKitUserMessage* message, GtkWebViewHost* self)
     {
-        if(g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-send-request") != 0) return FALSE;
+        const bool decide = g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-decide") == 0;
+        if(!decide && g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-send-request") != 0) return FALSE;
         GVariant* params = webkit_user_message_get_parameters(message);
         if(!params || !g_variant_is_of_type(params, G_VARIANT_TYPE("(sssba{ss})"))) return TRUE;
         auto bridge = self->m_bridge.lock();
@@ -474,7 +475,31 @@ private:
             event.request_headers.emplace_back(name, value);
         }
         g_variant_iter_free(headers);
-        bridge->web_view_request(event);
+        if(!decide) {
+            bridge->web_view_request(event);
+            return TRUE;
+        }
+        // Blocking listeners may answer later; the web process waits for the reply.
+        g_object_ref(message);
+        std::weak_ptr<bridge::WebViewBridge> weak_bridge = bridge;
+        bridge->web_view_request_blocking(event,
+            [message, weak_bridge](WebExtensions::WebRequestDecision decision) {
+                GVariantBuilder filters;
+                g_variant_builder_init(&filters, G_VARIANT_TYPE("a(asas)"));
+                if(auto bridge = weak_bridge.lock()) {
+                    for(const auto& filter : bridge->web_request_blocking_filters()) {
+                        GVariantBuilder urls, types;
+                        g_variant_builder_init(&urls, G_VARIANT_TYPE("as"));
+                        g_variant_builder_init(&types, G_VARIANT_TYPE("as"));
+                        for(const auto& u : filter.urls) g_variant_builder_add(&urls, "s", u.c_str());
+                        for(const auto& t : filter.types) g_variant_builder_add(&types, "s", t.c_str());
+                        g_variant_builder_add(&filters, "(asas)", &urls, &types);
+                    }
+                }
+                GVariant* reply = g_variant_new("(bsa(asas))", decision.cancel, decision.redirect_url.c_str(), &filters);
+                webkit_user_message_send_reply(message, webkit_user_message_new("orion-webrequest-decision", reply));
+                g_object_unref(message);
+            });
         return TRUE;
     }
 

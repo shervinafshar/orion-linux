@@ -85,6 +85,11 @@ public:
 
     // The toolbar button of an extension without a popup was clicked.
     virtual void action_clicked(orion::ExtensionId extension_id) = 0;
+    // The same request, for blocking onBeforeRequest listeners: raises the
+    // events and calls done once (maybe later) with their decision.
+    virtual void web_view_request_blocking(
+        int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done) = 0;
+    virtual std::vector<WebRequestBlockingFilter> web_request_blocking_filters() = 0;
 
 protected:
     static std::shared_ptr<WebExtension> make_extension(

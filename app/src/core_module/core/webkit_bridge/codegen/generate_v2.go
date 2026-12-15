@@ -1809,6 +1809,29 @@ public:
         const std::string payload_json = rfl::json::write(Payload{listener, std::move(stored_arguments)});
         webview.web_view_call("__bridge_v2__.handleNotify(...arguments)", payload_json, script_world);
     }
+    // For a blocking listener: the payload carries a reply token, and the page
+    // answers with the listener's return value (see handleNotify).
+    void notify_one_reply(orion::bridge::WebViewBridge& webview, int listener, const std::string& script_world, const std::string& reply_token, const Args&... args) {
+        auto stored_arguments = std::make_tuple(to_storage_value(args)...);
+        struct Payload { int listener; decltype(stored_arguments) arguments; std::string reply; };
+        const std::string payload_json = rfl::json::write(Payload{listener, std::move(stored_arguments), reply_token});
+        webview.web_view_call("__bridge_v2__.handleNotify(...arguments)", payload_json, script_world);
+    }
+    // Calls fn(webview, listener id, registration) for each registration of an extension.
+    template<typename Fn>
+    void for_each_extension_registration(const std::string& extension_id, const Fn& fn) {
+        for(auto webview_it = m_listeners.begin(); webview_it != m_listeners.end();) {
+            auto webview = webview_it->first.lock();
+            if(!webview) {
+                webview_it = m_listeners.erase(webview_it);
+                continue;
+            }
+            for(const auto& [key, registration] : webview_it->second) {
+                if(registration.extension_id == extension_id) fn(*webview, key.second, registration);
+            }
+            ++webview_it;
+        }
+    }
     void notify(const Args&... args) {
         for(auto webview_it = m_listeners.begin(); webview_it != m_listeners.end();) {
             auto webview = webview_it->first.lock();
@@ -2290,7 +2313,11 @@ func generateJSFragment(
             const entry = payload && this.listenerRegistry[payload.listener];
             if(entry) {
                 const args = Array.isArray(payload.arguments) ? payload.arguments : [];
-                entry.listener(...args.map((argument, index) => entry.argumentTypes[index] ? this.project(argument, entry.argumentTypes[index]) : argument));
+                const projected = args.map((argument, index) => entry.argumentTypes[index] ? this.project(argument, entry.argumentTypes[index]) : argument);
+                if(!payload.reply) { entry.listener(...projected); return; }
+                // A blocking listener: its return value (or resolved promise) goes back to the host.
+                const reply = result => this.postMessage(entry.className, "__blockingResponse", [payload.reply, JSON.stringify(result === undefined ? null : result)]).catch(() => {});
+                try { Promise.resolve(entry.listener(...projected)).then(reply, () => reply(null)); } catch(error) { console.error(error); reply(null); }
             }
         },
         project(value, type) {

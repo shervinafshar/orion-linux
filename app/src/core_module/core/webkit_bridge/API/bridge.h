@@ -924,6 +924,11 @@ public:
     // Host to core: a network request of this web view, for webRequest.
     void web_view_request(const WebExtensions::WebRequestEvent& event) const;
     void web_view_select_created_tab(int64_t window_id, int64_t tab_id) const;
+    // The same, for blocking listeners; done is called once, maybe later.
+    void web_view_request_blocking(
+        const WebExtensions::WebRequestEvent& event,
+        std::function<void(WebExtensions::WebRequestDecision)> done) const;
+    std::vector<WebExtensions::WebRequestBlockingFilter> web_request_blocking_filters() const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);
