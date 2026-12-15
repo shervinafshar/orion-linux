@@ -75,6 +75,33 @@ profile_handler_name(const char* prefix, v2::SecurityProfile security_profile)
     return std::string(prefix) + security_profile_name(security_profile);
 }
 
+// The host of a website setting key or URL authority, without a port.
+std::string
+site_host(std::string authority)
+{
+    const auto colon = authority.rfind(':');
+    if(colon != std::string::npos && authority.find(']') == std::string::npos
+        && authority.find_first_not_of("0123456789", colon + 1) == std::string::npos) {
+        authority.erase(colon);
+    }
+    return authority;
+}
+
+const std::string compat_mode_key_prefix = "settings::website::specific::";
+
+// Website of a per-website setting key ("<prefix><website>::<name>").
+std::optional<std::string>
+website_of_setting_key(const std::string& key)
+{
+    const auto delimiter = key.rfind("::");
+    if(key.compare(0, compat_mode_key_prefix.size(), compat_mode_key_prefix) != 0
+        || delimiter == std::string::npos || delimiter <= compat_mode_key_prefix.size()) {
+        return std::nullopt;
+    }
+    return key.substr(
+        compat_mode_key_prefix.size(), delimiter - compat_mode_key_prefix.size());
+}
+
 std::vector<std::string>
 content_script_match_patterns(const std::vector<std::string>& matches)
 {
@@ -468,7 +495,82 @@ WebExtensionsRuntimeImpl::initialize()
         if(!runtime) return;
         runtime->on_extensions_change(extensions_change).detach();
     });
+    m_settings_change_id = api->settings_change().add_observer(
+    [profile_world=m_profile_world](const orion::SettingsChange& change){
+        auto world = profile_world.lock();
+        auto* runtime = world
+            ? static_cast<WebExtensionsRuntimeImpl*>(world->runtime())
+            : nullptr;
+        if(runtime) runtime->on_settings_change(change);
+    });
+    load_compat_sites();
     reload_extensions();
+}
+
+void
+WebExtensionsRuntimeImpl::load_compat_sites()
+{
+    auto profile_world = m_profile_world.lock();
+    if(!profile_world) return;
+    orion::GetAllValuesForWebsiteSettingQuery query{
+        .profile_id = profile_world->profile_id(),
+        .key_name = orion::settings::website::specific::enable_compatibility_mode.key_name(),
+    };
+    profile_world->core_api().get_all_values_for_website_setting(query,
+    [world_weak=m_profile_world](orion::GetAllValuesForWebsiteSettingReply reply){
+        auto world = world_weak.lock();
+        auto* runtime = world
+            ? static_cast<WebExtensionsRuntimeImpl*>(world->runtime())
+            : nullptr;
+        if(!runtime || reply.err) return;
+        bool changed = false;
+        for(const auto& setting : reply.settings) {
+            auto website = website_of_setting_key(setting.key);
+            bool on = false;
+            if(!website || orion::settings::unmarshal_value(setting.value, &on) || !on) continue;
+            changed |= runtime->m_compat_sites.insert(site_host(*website)).second;
+        }
+        if(changed) runtime->reconfigure_web_views();
+    });
+}
+
+void
+WebExtensionsRuntimeImpl::on_settings_change(const orion::SettingsChange& change)
+{
+    auto profile_world = m_profile_world.lock();
+    if(!profile_world) return;
+    bool changed = false;
+    for(const auto& updated : change.updated) {
+        if(updated.profile_id != profile_world->profile_id()
+            || updated.key_name != orion::settings::website::specific::enable_compatibility_mode.key_name()) {
+            continue;
+        }
+        auto website = website_of_setting_key(updated.key);
+        bool on = false;
+        if(!website || orion::settings::unmarshal_value(updated.new_value, &on)) continue;
+        const std::string host = site_host(*website);
+        if(on) changed |= m_compat_sites.insert(host).second;
+        else changed |= m_compat_sites.erase(host) > 0;
+    }
+    // Scripts are fixed when a page loads: the change applies to the next
+    // load or reload of the site.
+    if(changed) reconfigure_web_views();
+}
+
+bool
+WebExtensionsRuntimeImpl::compat_mode_for_url(const std::string& url) const
+{
+    if(m_compat_sites.empty()) return false;
+    const std::string host =
+        site_host(orion::Uri::parse(url.c_str()).authority());
+    for(const auto& site : m_compat_sites) {
+        if(host == site) return true;
+        if(host.size() > site.size() && host.compare(host.size() - site.size(), site.size(), site) == 0
+            && host[host.size() - site.size() - 1] == '.') {
+            return true;
+        }
+    }
+    return false;
 }
 
 WebExtensionsRuntimeImpl::~WebExtensionsRuntimeImpl()
@@ -477,6 +579,8 @@ WebExtensionsRuntimeImpl::~WebExtensionsRuntimeImpl()
     if(profile_world) {
         profile_world->core_api().extensions_change().remove_observer(
             m_extensions_change_id);
+        profile_world->core_api().settings_change().remove_observer(
+            m_settings_change_id);
     }
     static_cast<ContextMenusV2Impl*>(this)->clear_all();
 
@@ -812,6 +916,13 @@ WebExtensionsRuntimeImpl::configure_web_view(
         if(!known) m_configured_web_views.push_back(self);
     }
 
+    // Websites with Compatibility Mode on: no content script runs there.
+    std::vector<std::string> compat_block_list;
+    for(const auto& site : m_compat_sites) {
+        compat_block_list.push_back("*://" + site + "/*");
+        compat_block_list.push_back("*://*." + site + "/*");
+    }
+
     struct ContentScriptRegistration {
         orion::ExtensionId extension_id;
         std::string script_world;
@@ -937,7 +1048,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
                     ? WebViewScriptFrames::all_frames
                     : WebViewScriptFrames::top_frame;
                 web_view_bridge.web_view_add_script(
-                    isolated_api_matches, {},
+                    isolated_api_matches, compat_block_list,
                     content_script_bridge_configuration(
                         native_call_handler, native_event_handler),
                     isolated_world, WebViewScriptInjectionTime::document_start,
@@ -945,7 +1056,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 for(const auto& script : script_source_for_extension(
                     extension.get(), v2::SecurityProfile::ContentScript)) {
                     web_view_bridge.web_view_add_script(
-                        isolated_api_matches, {}, script, isolated_world,
+                        isolated_api_matches, compat_block_list, script, isolated_world,
                         WebViewScriptInjectionTime::document_start, bridge_frames);
                 }
                 web_view_bridge.web_view_add_script(
@@ -969,8 +1080,10 @@ WebExtensionsRuntimeImpl::configure_web_view(
             if(matches.empty()) {
                 continue;
             }
-            const auto exclude_matches =
+            auto exclude_matches =
                 content_script_match_patterns(content_script.exclude_matches);
+            exclude_matches.insert(exclude_matches.end(),
+                compat_block_list.begin(), compat_block_list.end());
             const std::string script_world = uses_main_world(content_script)
                 ? std::string()
                 : isolated_world;

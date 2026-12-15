@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/core_api.h>
+#include <set>
 #include <common/src/coroutine.h>
 #include <core/webextensions/runtime.h>
 #include <core/webextensions/extension.h>
@@ -145,6 +146,9 @@ public:
     // Configures every known web view again (extension set or content
     // scripts changed), so changes apply to their next page load.
     void reconfigure_web_views();
+    // True when Compatibility Mode is on for the site of this URL: no
+    // extension may run in it.
+    bool compat_mode_for_url(const std::string& url) const;
     // For scripting: the content script world of an extension, and a script
     // that installs the extension API there if it is not installed yet.
     static std::string isolated_world_name(const orion::ExtensionId& extension_id);
@@ -161,6 +165,13 @@ protected:
 private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
     orion::ObserverId m_extensions_change_id;
+    orion::ObserverId m_settings_change_id;
+    // Websites (as in the per-website settings) with Compatibility Mode on.
+    // No extension runs on them. shortcut: matched by host and subdomains,
+    // ignoring the port; fine until per-port site settings exist.
+    std::set<std::string> m_compat_sites;
+    void load_compat_sites();
+    void on_settings_change(const orion::SettingsChange& change);
     std::map<orion::ExtensionId, std::shared_ptr<WebExtension>> m_extensions;
     std::optional<WebExtensionList> m_extension_list;
     std::vector<std::function<void()>> m_pending_ready_replies;
