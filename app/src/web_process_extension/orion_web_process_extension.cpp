@@ -192,7 +192,7 @@ filters_want(const PageState& state, const std::string& url, const std::string& 
     return false;
 }
 
-bool first_decide = true;
+bool first_decide = true; // the first decide request of this process
 
 // The page's filters are unknown, or old enough that a listener may have
 // been added or removed since (extensions register listeners after startup).
@@ -304,6 +304,7 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
     g_variant_ref_sink(params);
     const gint64 start = g_get_monotonic_time();
     const gint64 deadline = start + (first_decide ? FIRST_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
+    first_decide = false; // the longer wait is for the first request only
     // Only in the first moments of a new process: the channel reply comes
     // through the main loop. Nothing is parsed yet, so the nested loop is safe.
     while (!channel_ready && g_get_monotonic_time() < deadline) g_main_context_iteration(NULL, FALSE);
@@ -359,7 +360,6 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
         state->known = true;
         state->asked_at = g_get_monotonic_time();
         state->timeouts = 0;
-        first_decide = false;
     } else if (timed_out) {
         // A hung background page must not stall every request: stop asking for a while.
         if (++state->timeouts >= 3) state->disabled_until = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
