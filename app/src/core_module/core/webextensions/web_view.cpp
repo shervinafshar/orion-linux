@@ -320,6 +320,12 @@ execute_proxy_request_with_http_client(
 
 } // namespace
 
+bool
+is_web_accessible_resource(const Manifest& manifest, const std::string& path)
+{
+    return is_web_accessible(manifest, path);
+}
+
 } // namespace WebExtensions
 
 namespace orion::bridge {

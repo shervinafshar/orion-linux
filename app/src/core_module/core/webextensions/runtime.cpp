@@ -166,6 +166,84 @@ content_script_bridge_configuration(
         + rfl::json::write(native_event_handler) + ";";
 }
 
+// Content scripts such as Return YouTube Dislike append
+// <script src="<extension URL>"> to the page to run a web accessible file in
+// the page's own world. WebKit applies the page's Content Security Policy to
+// that load, and fires neither load nor error when it refuses, so the script
+// never runs and the extension waits forever. Firefox exempts these loads.
+// This shim (installed in the content script world) catches such a script
+// element before it is inserted and asks the UI process to run the file in
+// the page world, which user-script evaluation does without the page CSP,
+// then fires load (or error) on the element.
+// shortcut: main frame only (web_view_run_javascript has no frame target),
+// and the file runs when the element is appended, not in document order
+// with other scripts; upgrade with a frame-aware host call.
+std::string
+page_script_shim(const std::string& prefix, const std::string& handler)
+{
+    return "(function(){if(window.__orionPageScripts)return;"
+        "const prefix=" + rfl::json::write(prefix) + ",handler=" + rfl::json::write(handler) + ";"
+        "const pending=new Map();let next=1;"
+        "window.__orionPageScripts={done(id,ok){const node=pending.get(id);if(!node)return;"
+        "pending.delete(id);node.dispatchEvent(new Event(ok?\"load\":\"error\"));}};"
+        "const intercept=function(node){"
+        "if(!(node instanceof HTMLScriptElement)||node.__orionPageScript)return false;"
+        "const src=node.src;if(!src||src.indexOf(prefix)!==0)return false;"
+        "node.__orionPageScript=true;const id=next++;pending.set(id,node);"
+        "window.webkit.messageHandlers[handler].postMessage(JSON.stringify("
+        "{id:id,path:src.slice(prefix.length).split(/[?#]/)[0]}));return true;};"
+        "const wrap=function(proto,name,single){const original=proto[name];if(!original)return;"
+        "proto[name]=function(...args){"
+        "if(single){if(intercept(args[0]))return args[0];return original.apply(this,args);}"
+        "return original.apply(this,args.filter(function(arg){return !intercept(arg);}));};};"
+        "wrap(Node.prototype,\"appendChild\",true);wrap(Node.prototype,\"insertBefore\",true);"
+        "wrap(Element.prototype,\"append\",false);wrap(Element.prototype,\"prepend\",false);"
+        "})();";
+}
+
+struct PageScriptContext {
+    std::weak_ptr<orion::bridge::WebViewBridge> web_view;
+    std::shared_ptr<WebExtension> extension;
+    std::string script_world;
+};
+
+struct PageScriptRequest {
+    int id = 0;
+    std::string path;
+};
+
+void
+on_page_script_request(const std::string& message_json, void* user_data)
+{
+    const auto* context = static_cast<std::shared_ptr<PageScriptContext>*>(user_data)->get();
+    auto web_view = context->web_view.lock();
+    auto request = rfl::json::read<PageScriptRequest>(message_json);
+    if(!web_view || !request) return;
+    const auto id = request->id;
+    const auto world = context->script_world;
+    auto done = [web_view, world, id](bool ok) {
+        web_view->web_view_run_javascript(
+            "window.__orionPageScripts&&window.__orionPageScripts.done("
+                + std::to_string(id) + "," + (ok ? "true" : "false") + ")",
+            false, world, [](bool, const std::string&) {});
+    };
+    std::string path = request->path;
+    while(!path.empty() && path.front() == '/') path.erase(path.begin());
+    if(!is_web_accessible_resource(context->extension->resources().manifest(), path)) {
+        orion::log_warning("WebExtensions: page script %s is not web accessible", path.c_str());
+        done(false);
+        return;
+    }
+    auto source = content_script_resource(*context->extension, path);
+    if(!source) {
+        done(false);
+        return;
+    }
+    *source += "\n//# sourceURL=" + content_script_source_uri(*context->extension, path);
+    web_view->web_view_run_javascript(*source, false, std::string(),
+        [done](bool ok, const std::string&) { done(ok); });
+}
+
 } // namespace
 
 class NativeBridgeContext {
@@ -707,6 +785,8 @@ WebExtensionsRuntimeImpl::configure_web_view(
         std::string script_world;
         std::string native_call_handler;
         std::string native_event_handler;
+        std::string page_script_handler;
+        std::shared_ptr<WebExtension> extension;
     };
 
     auto profile_world = m_profile_world;
@@ -826,11 +906,19 @@ WebExtensionsRuntimeImpl::configure_web_view(
                     isolated_api_matches, {}, script, isolated_world,
                     WebViewScriptInjectionTime::document_start, bridge_frames);
             }
+            const std::string page_script_handler = content_script_handler_name(
+                "pageScriptBridgeContentScript", extension->extension_id());
+            web_view_bridge.web_view_add_script(
+                isolated_api_matches, {},
+                page_script_shim(content_script_source_uri(*extension, ""), page_script_handler),
+                isolated_world, WebViewScriptInjectionTime::document_start, bridge_frames);
             content_script_bridges.push_back({
                 .extension_id = extension->extension_id(),
                 .script_world = isolated_world,
                 .native_call_handler = native_call_handler,
                 .native_event_handler = native_event_handler,
+                .page_script_handler = page_script_handler,
+                .extension = extension,
             });
         }
 
@@ -977,6 +1065,18 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 "WebExtensions: failed to register content-script call "
                 "handler for %s",
                 bridge.extension_id.value.c_str());
+        }
+        {
+            auto page_context = std::make_shared<PageScriptContext>(PageScriptContext{
+                web_view_bridge.weak_from_this(), bridge.extension, bridge.script_world});
+            if(!web_view_bridge.web_view_register_script_message_handler(
+                bridge.page_script_handler, on_page_script_request,
+                new std::shared_ptr<PageScriptContext>(page_context),
+                [](void* data) { delete static_cast<std::shared_ptr<PageScriptContext>*>(data); },
+                bridge.script_world)) {
+                orion::log_debug("WebExtensions: failed to register page script handler for %s",
+                    bridge.extension_id.value.c_str());
+            }
         }
         if(!web_view_bridge.web_view_register_script_message_handler(
             bridge.native_event_handler, on_native_event,
