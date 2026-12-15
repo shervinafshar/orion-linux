@@ -155,6 +155,96 @@ ScriptingV2Impl::__executeScript(
         });
 }
 
+void
+ScriptingV2Impl::tabs_execute_script(
+    v2::Promise<std::vector<rfl::Generic>> promise, const int* tab_id, const v2::TabsInjectDetails& details)
+{
+    // shortcut: only the main frame; allFrames, matchAboutBlank and runAt are
+    // ignored (code runs when called). Upgrade with a frame-aware host call.
+    if(details.frameId && *details.frameId != 0) {
+        promise.reject("tabs.executeScript: only the main frame (frameId 0) is supported");
+        return;
+    }
+    if(static_cast<bool>(details.code) == static_cast<bool>(details.file)) {
+        promise.reject("Exactly one of 'code' and 'file' must be specified.");
+        return;
+    }
+    int id = 0;
+    if(tab_id) {
+        id = *tab_id;
+    } else if(auto bridge = promise.webview().lock(); bridge && bridge->web_view_active_tab_id()) {
+        id = static_cast<int>(*bridge->web_view_active_tab_id());
+    } else {
+        promise.reject("tabs.executeScript: no tab to script");
+        return;
+    }
+    std::string error;
+    const v2::ScriptingInjectionTarget injection_target{id};
+    auto target = resolve_target(promise.extension_id(), injection_target, error);
+    if(!target) {
+        promise.reject(error);
+        return;
+    }
+    std::string source;
+    if(details.code) {
+        source = *details.code;
+    } else {
+        auto text = resource_text(*target->extension, *details.file, error);
+        if(!text) {
+            promise.reject(error);
+            return;
+        }
+        source = *text;
+    }
+    const std::string world = WebExtensionsRuntimeImpl::isolated_world_name(target->extension->extension_id());
+    auto web_view = target->web_view;
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    web_view->web_view_run_javascript(runtime->isolated_world_bootstrap(*target->extension), false, world,
+        [promise, web_view, source, world](bool ok, const std::string& message) {
+            if(!ok) {
+                promise.reject("Could not prepare the content script world: " + message);
+                return;
+            }
+            web_view->web_view_run_javascript(source, false, world,
+                [promise](bool ok, const std::string& json_or_error) {
+                    if(!ok) {
+                        promise.reject(json_or_error);
+                        return;
+                    }
+                    rfl::Generic result;
+                    if(!json_or_error.empty()) {
+                        if(auto value = rfl::json::read<rfl::Generic>(json_or_error)) result = *value;
+                    }
+                    promise.resolve(std::vector<rfl::Generic>{result});
+                });
+        });
+}
+
+void
+ScriptingV2Impl::tabs_inject_css(
+    v2::Promise<void> promise, const int* tab_id, const std::string* code, const std::string* file, bool remove)
+{
+    if(static_cast<bool>(code) == static_cast<bool>(file)) {
+        promise.reject("Exactly one of 'code' and 'file' must be specified.");
+        return;
+    }
+    int id = 0;
+    if(tab_id) {
+        id = *tab_id;
+    } else if(auto bridge = promise.webview().lock(); bridge && bridge->web_view_active_tab_id()) {
+        id = static_cast<int>(*bridge->web_view_active_tab_id());
+    } else {
+        promise.reject("tabs.insertCSS: no tab to style");
+        return;
+    }
+    const v2::ScriptingInjectionTarget target{id};
+    std::vector<std::string> files;
+    if(file) files.push_back(*file);
+    const v2::ScriptingCSSInjection injection{.css = code, .files = file ? &files : nullptr, .target = target};
+    if(remove) removeCSS(promise, injection);
+    else insertCSS(promise, injection);
+}
+
 std::optional<std::string>
 ScriptingV2Impl::css_source(
     const WebExtension& extension, const v2::ScriptingCSSInjection& injection, std::string& error)

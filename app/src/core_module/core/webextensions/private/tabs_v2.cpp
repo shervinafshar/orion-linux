@@ -127,4 +127,23 @@ TabsV2Impl::query(
         });
 }
 
+void
+TabsV2Impl::executeScript(
+    v2::Promise<std::vector<rfl::Generic>> promise, const int* tabId, const v2::TabsInjectDetails& details)
+{
+    static_cast<WebExtensionsRuntimeImpl*>(this)->tabs_execute_script(promise, tabId, details);
+}
+
+void
+TabsV2Impl::insertCSS(v2::Promise<void> promise, const int* tabId, const v2::TabsInjectDetails& details)
+{
+    static_cast<WebExtensionsRuntimeImpl*>(this)->tabs_inject_css(promise, tabId, details.code, details.file, false);
+}
+
+void
+TabsV2Impl::removeCSS(v2::Promise<void> promise, const int* tabId, const v2::TabsRemoveCSSDetails& details)
+{
+    static_cast<WebExtensionsRuntimeImpl*>(this)->tabs_inject_css(promise, tabId, details.code, details.file, true);
+}
+
 } // namespace WebExtensions
