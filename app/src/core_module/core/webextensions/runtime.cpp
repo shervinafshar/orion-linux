@@ -709,7 +709,7 @@ WebExtensionsRuntimeImpl::script_source_for_extension(
 }
 
 void
-WebExtensionsRuntimeImpl::reconfigure_web_views()
+WebExtensionsRuntimeImpl::reconfigure_web_views(bool tabs_only)
 {
     std::erase_if(m_configured_web_views,
         [](const auto& weak) { return weak.expired(); });
@@ -718,6 +718,7 @@ WebExtensionsRuntimeImpl::reconfigure_web_views()
     for(const auto& weak : web_views) {
         auto bridge = weak.lock();
         if(!bridge) continue;
+        if(tabs_only && !bridge->web_view_tab_id()) continue;
         bridge->web_view_remove_extension_content();
         configure_web_view(*bridge);
     }

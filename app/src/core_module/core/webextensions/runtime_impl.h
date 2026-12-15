@@ -123,7 +123,10 @@ public:
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
     // Configures every known web view again (extension set or content
     // scripts changed), so changes apply to their next page load.
-    void reconfigure_web_views();
+    // tabs_only: leave extension pages (background, popup) alone. Removing
+    // the message handlers of a running page drops its calls to the host
+    // that are still in flight.
+    void reconfigure_web_views(bool tabs_only = false);
     // For scripting: the content script world of an extension, and a script
     // that installs the extension API there if it is not installed yet.
     static std::string isolated_world_name(const orion::ExtensionId& extension_id);
