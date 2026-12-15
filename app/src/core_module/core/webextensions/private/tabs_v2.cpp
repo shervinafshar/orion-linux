@@ -39,6 +39,22 @@ TabsV2Impl::~TabsV2Impl()
     }
 }
 
+std::string
+TabsV2Impl::script_source_for_extension(WebExtension*)
+{
+    return R"v2tabs(
+(function(){
+    const implementations = window.__webextensions_v2_implementations__ =
+        window.__webextensions_v2_implementations__ || {};
+
+    implementations["Tabs.TAB_ID_NONE"] = () => -1;
+    implementations["Tabs.SPLIT_VIEW_ID_NONE"] = () => -1;
+    implementations["Tabs.TAB_INDEX_NONE"] = () => -1;
+    implementations["Tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND"] = () => 2;
+})();
+)v2tabs";
+}
+
 void
 TabsV2Impl::set_profile_world(
     std::weak_ptr<orion::bridge::ProfileWorld> profile_world)
