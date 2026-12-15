@@ -303,6 +303,16 @@ ActionV2Impl::script_source_for_extension(WebExtension*)
         }
         return context.invokeNative("__setIcon", {details});
     };
+    // shortcut: getPopup reads the manifest's default_popup only and
+    // setPopup is refused; implement both when an extension needs a popup
+    // that changes at run time.
+    implementations["BrowserAction.getPopup"] = () => {
+        const manifest = implementations["Runtime.getManifest"]();
+        const popup = manifest && manifest.browser_action && manifest.browser_action.default_popup;
+        return Promise.resolve(popup ? implementations["Runtime.getURL"]({args: {path: popup}}) : "");
+    };
+    implementations["BrowserAction.setPopup"] = () =>
+        Promise.reject(new Error("browserAction.setPopup is not supported"));
 })();
 )v2action";
 }

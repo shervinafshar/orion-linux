@@ -27,6 +27,15 @@ dictionary ActionSetIconDetails {
 };
 
 [AdditionalProperties=false]
+dictionary ActionPopupDetails {
+    optional string popup;
+    optional integer tabId;
+
+    [Tags=Firefox]
+    optional integer windowId;
+};
+
+[AdditionalProperties=false]
 dictionary ActionTabDetails {
     optional integer tabId;
 
@@ -87,10 +96,56 @@ interface Action {
     event onClicked: ActionClickedListener;
 };
 
-// The Manifest V2 name of the same button. Only the click event is
-// implemented under it so far.
+// The Manifest V2 name of the same button. It has the badge and icon
+// methods of action; getPopup and setPopup are not implemented beyond
+// reading the manifest's default popup.
 [Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
 [Global="browserAction"]
 interface BrowserAction {
+    function Promise<void> setBadgeBackgroundColor(
+        ActionBadgeBackgroundColorDetails details
+    );
+
+    [Tags=Chrome]
+    function void setBadgeBackgroundColor(
+        ActionBadgeBackgroundColorDetails details,
+        ActionVoidCallback callback
+    );
+
+    function Promise<void> setBadgeText(ActionBadgeTextDetails details);
+
+    [Tags=Chrome]
+    function void setBadgeText(
+        ActionBadgeTextDetails details,
+        ActionVoidCallback callback
+    );
+
+    function Promise<string> getBadgeText(ActionTabDetails details);
+
+    [Tags=Chrome]
+    function void getBadgeText(
+        ActionTabDetails details,
+        ActionStringCallback callback
+    );
+
+    [Implementation=JavaScript("Action.setIcon")]
+    function Promise<void> setIcon(ActionSetIconDetails details);
+
+    [Tags=Chrome]
+    [Implementation=JavaScript("Action.setIcon")]
+    function void setIcon(
+        ActionSetIconDetails details,
+        ActionVoidCallback callback
+    );
+
+    [Internal]
+    function Promise<void> __setIcon(ActionSetIconDetails details);
+
+    [Implementation=JavaScript("BrowserAction.getPopup")]
+    function Promise<string> getPopup(ActionTabDetails details);
+
+    [Implementation=JavaScript("BrowserAction.setPopup")]
+    function Promise<void> setPopup(ActionPopupDetails details);
+
     event onClicked: ActionClickedListener;
 };
