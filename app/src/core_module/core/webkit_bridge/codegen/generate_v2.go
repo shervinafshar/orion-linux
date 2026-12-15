@@ -2316,7 +2316,8 @@ func generateJSFragment(
                     }
                 }
                 for(const [name, field] of Object.entries(type.fields)) {
-                    if(Object.prototype.hasOwnProperty.call(value, name)) result[name] = this.project(value[name], field.type);
+                    // null for an optional member means "absent", as in Chrome and Firefox.
+                    if(Object.prototype.hasOwnProperty.call(value, name) && !(value[name] === null && field.optional && field.type.kind !== "nullable")) result[name] = this.project(value[name], field.type);
                 }
                 return result;
             }
@@ -2333,7 +2334,8 @@ func generateJSFragment(
             if(type.kind === "dictionary") {
                 const result = type.additional ? {...value} : {};
                 for(const [name, field] of Object.entries(type.fields)) {
-                    if(Object.prototype.hasOwnProperty.call(value, name) && value[name] !== undefined) {
+                    if(Object.prototype.hasOwnProperty.call(value, name) && value[name] !== undefined
+                        && !(value[name] === null && field.optional && field.type.kind !== "nullable")) {
                         result[name] = this.normalize(value[name], field.type);
                     } else if(field.hasDefault) {
                         result[name] = field.defaultValue;
@@ -2359,7 +2361,9 @@ func generateJSFragment(
                 if(value === null || typeof value !== "object" || Array.isArray(value)) return false;
                 for(const [name, field] of Object.entries(type.fields)) {
                     if(!field.optional && !(name in value)) return false;
-                    if(name in value && value[name] !== undefined && !this.typeMatches(value[name], field.type)) return false;
+                    if(name in value && value[name] !== undefined
+                        && !(value[name] === null && field.optional && field.type.kind !== "nullable")
+                        && !this.typeMatches(value[name], field.type)) return false;
                 }
                 return type.additional || Object.keys(value).every(name => name in type.fields);
             }
