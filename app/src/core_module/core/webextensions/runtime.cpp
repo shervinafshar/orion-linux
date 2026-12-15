@@ -1060,7 +1060,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
                         WebViewScriptInjectionTime::document_start, bridge_frames);
                 }
                 web_view_bridge.web_view_add_script(
-                    isolated_api_matches, {},
+                    isolated_api_matches, compat_block_list,
                     page_script_shim(content_script_source_uri(*extension, ""), page_script_handler),
                     isolated_world, WebViewScriptInjectionTime::document_start, bridge_frames);
             }
