@@ -12,6 +12,7 @@ struct PermissionPromptRequest {
     std::string extension_name;
     std::vector<std::string> permissions; // API names: "tabs", "bookmarks", ...
     std::vector<std::string> origins;     // match patterns: "https://*.example.com/*", "<all_urls>"
+    std::vector<std::string> data_collection; // Firefox data collection categories: "browsingActivity", ...
 };
 
 // Host-implemented prompt, set with CoreApi::set_permission_prompt_provider.

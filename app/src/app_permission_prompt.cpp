@@ -37,6 +37,28 @@ describe_permission(const std::string& permission)
     return orion::text::translatef(_("Use the “%1$s” feature"), permission.c_str());
 }
 
+std::string
+describe_data_collection(const std::string& category)
+{
+    static const std::map<std::string, const char*> descriptions = {
+        {"browsingActivity", N_("Collect data about your browsing activity")},
+        {"websiteActivity", N_("Collect data about your activity on websites")},
+        {"websiteContent", N_("Collect website content")},
+        {"personallyIdentifyingInfo", N_("Collect personally identifying information")},
+        {"authenticationInfo", N_("Collect authentication information")},
+        {"locationInfo", N_("Collect location information")},
+        {"financialAndPaymentInfo", N_("Collect financial and payment information")},
+        {"healthInfo", N_("Collect health information")},
+        {"personalCommunications", N_("Collect personal communications")},
+        {"searchTerms", N_("Collect your search terms")},
+        {"bookmarksInfo", N_("Collect your bookmarks")},
+        {"technicalAndInteraction", N_("Collect technical and interaction data")},
+    };
+    auto it = descriptions.find(category);
+    if (it != descriptions.end()) return _(it->second);
+    return orion::text::translatef(_("Collect “%1$s” data"), category.c_str());
+}
+
 // "https://*.example.com/*" -> "example.com"; all-sites patterns -> "".
 std::string
 host_of_pattern(const std::string& pattern)
@@ -65,6 +87,7 @@ public:
 
         std::set<std::string> lines;
         for (const auto& permission : request.permissions) lines.insert(describe_permission(permission));
+        for (const auto& category : request.data_collection) lines.insert(describe_data_collection(category));
         bool all_sites = false;
         std::set<std::string> hosts;
         for (const auto& origin : request.origins) {
