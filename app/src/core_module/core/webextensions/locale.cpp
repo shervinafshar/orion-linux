@@ -126,7 +126,7 @@ extension_messages_json(const WebExtension& extension)
 }
 
 std::string
-localize_manifest_string(const WebExtension& extension, const std::string& text)
+localize_manifest_string(const WebExtension& extension, const std::string& text, bool json_escape)
 {
     if(text.find("__MSG_") == std::string::npos) return text;
     const auto messages = extension_messages_json(extension);
@@ -148,6 +148,11 @@ localize_manifest_string(const WebExtension& extension, const std::string& text)
                     }
                 }
             }
+        }
+        if(json_escape) {
+            // Inside a JSON string: keep quotes and newlines escaped.
+            message = rfl::json::write(message);
+            message = message.substr(1, message.size() - 2);
         }
         result += message;
         position = end + 2;

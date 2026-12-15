@@ -1,5 +1,6 @@
 #include <common/src/uri.h>
 #include <core/webextensions/extension.h>
+#include <core/webextensions/locale.h>
 #include <core/webextensions/private/runtime.h>
 #include <core/webextensions/runtime_impl.h>
 
@@ -66,7 +67,10 @@ RuntimeImpl::script_source_for_extension(WebExtension* extension)
     std::optional<WebExtensionResourceData> manifest_data = extension->resources().data_for_path("manifest.json");
     std::string manifest = "{}";
     if(manifest_data) {
-        manifest = std::string((const char*)manifest_data->data, manifest_data->datalen);
+        manifest = localize_manifest_string(
+            *extension,
+            std::string((const char*)manifest_data->data, manifest_data->datalen),
+            true);
     }
     const std::string id = extension->extension_id().value;
     const std::string scheme = extension->resources().scheme();
