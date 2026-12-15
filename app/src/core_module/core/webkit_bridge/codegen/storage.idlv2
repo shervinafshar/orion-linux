@@ -243,9 +243,10 @@ interface StorageAreaSession {
     function Promise<void> clear();
     function void clear(StorageVoidCallback callback);
 
-    [Tags=BackgroundScript,ExtensionPage]
+    // Present in every context, as in Chromium: Vimium checks that it exists
+    // in its content scripts and otherwise swaps storage.session for
+    // storage.local. The implementation still rejects content scripts.
     function Promise<void> setAccessLevel(StorageAccessLevelOptions accessOptions);
-    [Tags=BackgroundScript,ExtensionPage]
     function void setAccessLevel(
         StorageAccessLevelOptions accessOptions,
         StorageVoidCallback callback
