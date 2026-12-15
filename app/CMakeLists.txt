@@ -68,6 +68,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/privacy_badge.cpp
   src/util/website_color.cpp
   src/util/tab_group_shortcuts.cpp
+  src/window/link_preview.cpp
   src/util/profile_manager.cpp
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp

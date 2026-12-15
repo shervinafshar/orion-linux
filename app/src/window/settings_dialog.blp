@@ -1454,7 +1454,6 @@ template $SettingsDialog: Adw.Dialog {
                 }
                 margin-bottom:15;
                 CheckButton openExternalPreviewCheckButton {
-                  sensitive: false; // TODO: wire this
                   label:_("Open external links in Preview (hold Shift to open in new tab)");
                   map => $on_open_external_links_in_preview_check_button_map();
                   toggled => $on_open_external_links_in_preview_check_button_toggled();

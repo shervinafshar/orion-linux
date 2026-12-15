@@ -320,27 +320,22 @@ move_webview_to_tab(OrionWebviewPreviewWindow* self)
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
     if(!self->webview) return;
 
-    g_signal_handlers_disconnect_by_data(webkit_web_view_get_back_forward_list(self->webview), self);
-    g_signal_handlers_disconnect_by_data(self->webview, self);
-
-    orion::gtk::StrongRefWrapper webview_strong(g_steal_pointer(&self->webview));
+    // Open the page in a new tab of the source window. Moving this live web
+    // view into the tab (orion_webview_tab_content_new_from_webview) left the
+    // tab blank: the view drew nothing after leaving this window. Loading the
+    // URL again costs a reload but always works.
+    const char* uri = webkit_web_view_get_uri(self->webview);
+    query.uri = (uri && *uri) ? uri : "orion://newtab/";
     orion::gtk::WeakRefWrapper window_weak(self->source_win);
 
-    global_core_api->create_tab(query, [webview_strong = std::move(webview_strong), window_weak](orion::CreateTabReply reply){
+    global_core_api->create_tab(query, [window_weak](orion::CreateTabReply reply){
         VERIFY_LOG(reply.err);
-
         auto window_strong = window_weak.lock();
         if(window_strong)
         {
             MainWindow* win = MAIN_WINDOW(window_strong.get());
-
-            //NOTE: avoids raciness because this callback is always fired before change notifications
-            gtk_widget_unparent(GTK_WIDGET(webview_strong.get()));
-            OrionWebviewTabContent* content = orion_webview_tab_content_new_from_webview(reply.id, ORION_WEBKIT_WEBVIEW(webview_strong.get()));
-
-            OrionApp* app = ORION_APP(g_application_get_default());
-            orion_app_add_shared_pinned_tab(app, content);
             main_window_autoselect_next_created_tab_with_id(win, reply.id);
+            gtk_window_present(GTK_WINDOW(win));
         }
     });
 #else
