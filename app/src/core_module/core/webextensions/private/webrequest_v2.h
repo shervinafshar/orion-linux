@@ -33,8 +33,6 @@ public:
     // constants. Extensions read them to feature-detect (Privacy Badger).
     static std::string script_source_for_extension(WebExtension* extension);
 
-    void on_request(int64_t tab_id, const WebRequestEvent& event);
-    // `done` set: also ask the blocking onBeforeRequest listeners and call
     // `done` once with their decision (immediately if there are none).
     void on_request(int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done = {});
     std::vector<WebRequestBlockingFilter> blocking_filters();
