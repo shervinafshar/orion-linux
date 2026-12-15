@@ -20,6 +20,9 @@ class WebViewHost;
 
 namespace WebExtensions {
 
+// Whether the manifest lists path in web_accessible_resources.
+bool is_web_accessible_resource(const Manifest& manifest, const std::string& path);
+
 struct WebExtensionSchemeRegistration {
     std::string scheme;
     bool secure = false;
