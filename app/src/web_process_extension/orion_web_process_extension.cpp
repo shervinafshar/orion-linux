@@ -10,15 +10,20 @@
 //
 // Blocking: the browser process knows which extensions listen with
 // "blocking" and their url/type filters. A request that matches one of
-// those filters is sent as ORION_WEBREQUEST_DECIDE_MESSAGE (same parameters)
-// and this process waits (at most DECIDE_TIMEOUT_MS) for the reply
+// those filters is sent on the decide channel (same parameters, see
+// below) and this process blocks (at most DECIDE_TIMEOUT_MS) for the reply
 // "(bsa(asas))": cancel, redirect url, and the current filters
 // (urls, types). The request is then cancelled, redirected or let through.
-// Before the first reply of a page the filters are unknown and every
-// request is sent as a decide message. A timeout lets the request through.
+// While the filters are unknown or stale (state_stale) every request is
+// sent for a decision. A timeout lets the request through.
 // Decisions are cached per page by url and type until the page's uri changes.
 
 #include <webkit/webkit-web-process-extension.h>
+#include <gio/gunixfdlist.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <cerrno>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -28,8 +33,11 @@
 
 #define ORION_WEBREQUEST_MESSAGE "orion-webrequest-send-request"
 #define ORION_CONSOLE_ERROR_MESSAGE "orion-console-error"
-#define ORION_WEBREQUEST_DECIDE_MESSAGE "orion-webrequest-decide"
+#define ORION_WEBREQUEST_CHANNEL_MESSAGE "orion-webrequest-channel"
 #define DECIDE_TIMEOUT_MS 1000
+#define FIRST_DECIDE_TIMEOUT_MS 3000 // an extension may still be starting
+#define REFRESH_EMPTY_US 500000     // no listener yet: ask again soon
+#define REFRESH_US 5000000          // listeners may have changed
 
 namespace {
 
@@ -95,9 +103,9 @@ struct Decision {
 
 struct PageState {
     bool known = false;
+    gint64 asked_at = 0;                   // monotonic microseconds of the last reply
     std::vector<Filter> filters;
     std::map<std::string, Decision> cache; // type + "\n" + url
-    bool in_decision = false;
     int timeouts = 0;                      // in a row
     gint64 disabled_until = 0;             // monotonic microseconds
 };
@@ -185,106 +193,179 @@ filters_want(const PageState& state, const std::string& url, const std::string& 
     return false;
 }
 
-struct DecideContext {
-    int refs = 3; // reply callback, timeout callback, the waiting handler
-    bool done = false;
-    bool timed_out = false;
-    bool ok = false;
-    Decision decision;
-    std::vector<Filter> filters;
-    guint timer = 0;
-};
+bool first_decide = true;
 
-void
-decide_unref(DecideContext* ctx)
+// The page's filters are unknown, or old enough that a listener may have
+// been added or removed since (extensions register listeners after startup).
+bool
+state_stale(const PageState& state)
 {
-    if (--ctx->refs == 0) delete ctx;
+    if (!state.known) return true;
+    const gint64 age = g_get_monotonic_time() - state.asked_at;
+    return age > (state.filters.empty() ? REFRESH_EMPTY_US : REFRESH_US);
 }
 
+// ---- decide channel -------------------------------------------------
+//
+// At startup the process asks the browser for one end of a socket pair
+// (message ORION_WEBREQUEST_CHANNEL_MESSAGE, fd in the reply). A decide
+// request is written there and the answer read back with a blocking
+// poll, so the main loop does not run while send-request waits. (An
+// earlier version spun the main loop for the reply; that re-entered
+// WebKit's HTML parser and heavy pages stopped loading.)
+// Frames, host byte order:
+//   request: u32 size, u64 id, u64 page id, serialized "(sssba{ss})"
+//   reply:   u32 size, u64 id, serialized "(bsa(asas))"
+
+int channel_fd = -1;
+bool channel_ready = false; // the browser answered (with or without an fd)
+guint64 next_request_id = 1;
+
 void
-on_decide_reply(GObject* source, GAsyncResult* result, gpointer data)
+on_channel_reply(GObject* source, GAsyncResult* result, gpointer)
 {
-    auto* ctx = static_cast<DecideContext*>(data);
-    GError* error = NULL;
-    WebKitUserMessage* reply = webkit_web_page_send_message_to_view_finish(WEBKIT_WEB_PAGE(source), result, &error);
+    WebKitUserMessage* reply = webkit_web_process_extension_send_message_to_context_finish(
+        WEBKIT_WEB_PROCESS_EXTENSION(source), result, NULL);
     if (reply) {
-        GVariant* params = webkit_user_message_get_parameters(reply);
-        if (params && g_variant_is_of_type(params, G_VARIANT_TYPE("(bsa(asas))"))) {
-            gboolean cancel = FALSE;
-            const char* redirect = NULL;
-            GVariantIter* filters = NULL;
-            g_variant_get(params, "(b&sa(asas))", &cancel, &redirect, &filters);
-            ctx->decision.cancel = cancel;
-            ctx->decision.redirect = redirect ? redirect : "";
-            GVariant* entry = NULL;
-            while ((entry = g_variant_iter_next_value(filters))) {
-                Filter filter;
-                GVariant* urls = g_variant_get_child_value(entry, 0);
-                GVariant* types = g_variant_get_child_value(entry, 1);
-                const gchar** u = g_variant_get_strv(urls, NULL);
-                const gchar** t = g_variant_get_strv(types, NULL);
-                for (const gchar** i = u; i && *i; ++i) filter.urls.push_back(*i);
-                for (const gchar** i = t; i && *i; ++i) filter.types.push_back(*i);
-                g_free(u);
-                g_free(t);
-                g_variant_unref(urls);
-                g_variant_unref(types);
-                g_variant_unref(entry);
-                ctx->filters.push_back(std::move(filter));
-            }
-            g_variant_iter_free(filters);
-            ctx->ok = true;
-        }
+        GUnixFDList* list = webkit_user_message_get_fd_list(reply);
+        if (list && g_unix_fd_list_get_length(list) > 0) channel_fd = g_unix_fd_list_get(list, 0, NULL);
         g_object_unref(reply);
     }
-    if (error) g_error_free(error);
-    ctx->done = true;
-    decide_unref(ctx);
+    if (debug_enabled()) g_printerr("orion-wr: channel fd=%d\n", channel_fd);
+    channel_ready = true;
 }
 
-gboolean
-on_decide_timeout(gpointer data)
+// Reads exactly size bytes before deadline (monotonic microseconds).
+bool
+read_exact(int fd, char* data, size_t size, gint64 deadline)
 {
-    auto* ctx = static_cast<DecideContext*>(data);
-    ctx->timer = 0;
-    if (!ctx->done) ctx->timed_out = true;
-    ctx->done = true;
-    decide_unref(ctx);
-    return G_SOURCE_REMOVE;
+    size_t done = 0;
+    while (done < size) {
+        const gint64 left = deadline - g_get_monotonic_time();
+        if (left <= 0) return false;
+        struct pollfd p = {fd, POLLIN, 0};
+        const int ready = poll(&p, 1, (int)((left + 999) / 1000));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) return false;
+        const ssize_t n = read(fd, data + done, size - done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        done += (size_t)n;
+    }
+    return true;
 }
 
-// Sends the decide message and waits for the reply, running the main loop
-// meanwhile. Returns false when there was no answer in time.
-// shortcut: the nested loop also runs page script and other signals for
-// this web process; requests they make meanwhile are let through
-// (in_decision). Upgrade: a dedicated reply channel.
+bool
+write_all(int fd, const char* data, size_t size)
+{
+    size_t done = 0;
+    while (done < size) {
+        const ssize_t n = send(fd, data + done, size - done, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        done += (size_t)n;
+    }
+    return true;
+}
+
+// Fills decision and filters from a "(bsa(asas))" reply.
+void
+parse_reply(GVariant* params, Decision* decision, std::vector<Filter>* filters_out)
+{
+    gboolean cancel = FALSE;
+    const char* redirect = NULL;
+    GVariantIter* filters = NULL;
+    g_variant_get(params, "(b&sa(asas))", &cancel, &redirect, &filters);
+    decision->cancel = cancel;
+    decision->redirect = redirect ? redirect : "";
+    GVariant* entry = NULL;
+    while ((entry = g_variant_iter_next_value(filters))) {
+        Filter filter;
+        GVariant* urls = g_variant_get_child_value(entry, 0);
+        GVariant* types = g_variant_get_child_value(entry, 1);
+        const gchar** u = g_variant_get_strv(urls, NULL);
+        const gchar** t = g_variant_get_strv(types, NULL);
+        for (const gchar** i = u; i && *i; ++i) filter.urls.push_back(*i);
+        for (const gchar** i = t; i && *i; ++i) filter.types.push_back(*i);
+        g_free(u);
+        g_free(t);
+        g_variant_unref(urls);
+        g_variant_unref(types);
+        g_variant_unref(entry);
+        filters_out->push_back(std::move(filter));
+    }
+    g_variant_iter_free(filters);
+}
+
+// Sends one decide request on the channel and blocks for its answer.
+// Returns false when there was no answer in time (or no channel).
 bool
 ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* out)
 {
-    auto* ctx = new DecideContext();
-    ctx->timer = g_timeout_add(DECIDE_TIMEOUT_MS, on_decide_timeout, ctx);
-    state->in_decision = true;
-    webkit_web_page_send_message_to_view(page, webkit_user_message_new(ORION_WEBREQUEST_DECIDE_MESSAGE, params),
-        NULL, on_decide_reply, ctx);
-    while (!ctx->done) g_main_context_iteration(NULL, TRUE);
-    state->in_decision = false;
-    if (ctx->timer) { // answered before the timeout: drop its source and reference
-        g_source_remove(ctx->timer);
-        ctx->timer = 0;
-        decide_unref(ctx);
+    g_variant_ref_sink(params);
+    const gint64 start = g_get_monotonic_time();
+    const gint64 deadline = start + (first_decide ? FIRST_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
+    // Only in the first moments of a new process: the channel reply comes
+    // through the main loop. Nothing is parsed yet, so the nested loop is safe.
+    while (!channel_ready && g_get_monotonic_time() < deadline) g_main_context_iteration(NULL, FALSE);
+
+    bool ok = false;
+    bool timed_out = false;
+    if (channel_fd >= 0) {
+        const guint64 id = next_request_id++;
+        const guint64 page_id = webkit_web_page_get_id(page);
+        const gsize body = g_variant_get_size(params);
+        std::string frame(4 + 16 + body, '\0');
+        const guint32 size = (guint32)(16 + body);
+        memcpy(&frame[0], &size, 4);
+        memcpy(&frame[4], &id, 8);
+        memcpy(&frame[12], &page_id, 8);
+        g_variant_store(params, &frame[20]);
+        if (write_all(channel_fd, frame.data(), frame.size())) {
+            timed_out = true;
+            for (;;) {
+                guint32 reply_size = 0;
+                guint64 reply_id = 0;
+                if (!read_exact(channel_fd, reinterpret_cast<char*>(&reply_size), 4, deadline) || reply_size < 8) break;
+                std::string reply(reply_size, '\0');
+                if (!read_exact(channel_fd, &reply[0], reply_size, deadline + G_USEC_PER_SEC)) {
+                    // Out of step with the frames: stop using the channel (fail open).
+                    close(channel_fd);
+                    channel_fd = -1;
+                    break;
+                }
+                memcpy(&reply_id, reply.data(), 8);
+                if (reply_id != id) continue; // the late answer to a request that timed out
+                timed_out = false;
+                GBytes* bytes = g_bytes_new(reply.data() + 8, reply.size() - 8);
+                GVariant* answer = g_variant_ref_sink(
+                    g_variant_new_from_bytes(G_VARIANT_TYPE("(bsa(asas))"), bytes, FALSE));
+                g_bytes_unref(bytes);
+                if (g_variant_is_normal_form(answer)) {
+                    std::vector<Filter> filters;
+                    parse_reply(answer, out, &filters);
+                    state->filters = std::move(filters);
+                    ok = true;
+                }
+                g_variant_unref(answer);
+                break;
+            }
+        }
     }
-    const bool ok = ctx->ok;
+    g_variant_unref(params);
+    if (debug_enabled()) {
+        g_printerr("orion-wr: waited %d ms ok=%d\n", (int)((g_get_monotonic_time() - start) / 1000), ok);
+    }
     if (ok) {
-        *out = ctx->decision;
-        state->filters = ctx->filters;
         state->known = true;
+        state->asked_at = g_get_monotonic_time();
         state->timeouts = 0;
-    } else if (ctx->timed_out) {
+        first_decide = false;
+    } else if (timed_out) {
         // A hung background page must not stall every request: stop asking for a while.
         if (++state->timeouts >= 3) state->disabled_until = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
         if (debug_enabled()) g_printerr("orion-wr: decide timed out\n");
     }
-    decide_unref(ctx);
     return ok;
 }
 
@@ -331,8 +412,8 @@ on_send_request(WebKitWebPage* page, WebKitURIRequest* request, WebKitURIRespons
         &header_builder);
 
     PageState* state = page_state(page);
-    const bool wants_decision = !state->in_decision && g_get_monotonic_time() >= state->disabled_until
-        && (!state->known || filters_want(*state, url, type));
+    const bool wants_decision = g_get_monotonic_time() >= state->disabled_until
+        && (state_stale(*state) || filters_want(*state, url, type));
     if (!wants_decision) {
         webkit_web_page_send_message_to_view(page, webkit_user_message_new(ORION_WEBREQUEST_MESSAGE, params),
             NULL, NULL, NULL);
@@ -402,4 +483,6 @@ extern "C" G_MODULE_EXPORT void
 webkit_web_process_extension_initialize(WebKitWebProcessExtension* extension)
 {
     g_signal_connect(extension, "page-created", G_CALLBACK(on_page_created), NULL);
+    webkit_web_process_extension_send_message_to_context(extension,
+        webkit_user_message_new(ORION_WEBREQUEST_CHANNEL_MESSAGE, NULL), NULL, on_channel_reply, NULL);
 }

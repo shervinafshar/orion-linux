@@ -516,6 +516,7 @@ WebExtensionWebViewFactoryImpl::sync_web_context()
                 }
                 webkit_web_context_set_web_process_extensions_directory(context, dir.c_str());
             }), NULL);
+        attach_webrequest_channel(m_context.get());
 
         // TODO: Should these gresource-font scheme registrations be made by calling
         // WebExtensionWebViewFactoryImpl::register_scheme instead?

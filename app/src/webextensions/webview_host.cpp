@@ -11,7 +11,15 @@
 #include <vector>
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <functional>
+#include <gio/gunixfdlist.h>
 #include <jsc/jsc.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <webkit/webkit.h>
 #endif
 
@@ -54,6 +62,7 @@ public:
         // and the main document's completion.
         m_request_handlers[0] = g_signal_connect(webview, "user-message-received", G_CALLBACK(on_user_message_received), this);
         m_request_handlers[1] = g_signal_connect(webview, "load-changed", G_CALLBACK(on_request_load_changed), this);
+        hosts().push_back(this);
     }
 
     std::weak_ptr<bridge::WebViewBridge> bridge() const
@@ -63,6 +72,8 @@ public:
 
     ~GtkWebViewHost() override
     {
+        auto& all = hosts();
+        all.erase(std::remove(all.begin(), all.end(), this), all.end());
         for(const gulong handler : m_request_handlers) {
             if(handler && g_signal_handler_is_connected(m_web_view, handler)) {
                 g_signal_handler_disconnect(m_web_view, handler);
@@ -450,13 +461,21 @@ private:
     static gboolean
     on_user_message_received(WebKitWebView* view, WebKitUserMessage* message, GtkWebViewHost* self)
     {
-        const bool decide = g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-decide") == 0;
-        if(!decide && g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-send-request") != 0) return FALSE;
+        if(g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-send-request") != 0) return FALSE;
         GVariant* params = webkit_user_message_get_parameters(message);
         if(!params || !g_variant_is_of_type(params, G_VARIANT_TYPE("(sssba{ss})"))) return TRUE;
         auto bridge = self->m_bridge.lock();
         if(!bridge) return TRUE;
+        // Requests that need an answer come through the decide channel below.
+        bridge->web_view_request(request_event(params));
+        return TRUE;
+    }
 
+public:
+    // A webRequest event from the web process's "(sssba{ss})" parameters.
+    static WebExtensions::WebRequestEvent
+    request_event(GVariant* params)
+    {
         const char* url = NULL;
         const char* method = NULL;
         const char* type = NULL;
@@ -475,15 +494,26 @@ private:
             event.request_headers.emplace_back(name, value);
         }
         g_variant_iter_free(headers);
-        if(!decide) {
-            bridge->web_view_request(event);
-            return TRUE;
+        return event;
+    }
+
+    // Runs the blocking listeners for one request and passes the answer,
+    // "(bsa(asas))" (cancel, redirect url, current filters), to reply.
+    void
+    decide(const WebExtensions::WebRequestEvent& event, std::function<void(GVariant*)> reply)
+    {
+        auto bridge = m_bridge.lock();
+        if(!bridge) {
+            reply(g_variant_new("(bsa(asas))", FALSE, "", NULL));
+            return;
         }
-        // Blocking listeners may answer later; the web process waits for the reply.
-        g_object_ref(message);
+        WebKitWebView* view = WEBKIT_WEB_VIEW(m_web_view);
+        g_object_ref(view);
+        const bool is_main_frame = event.main_frame;
+        const std::string request_url = event.url;
         std::weak_ptr<bridge::WebViewBridge> weak_bridge = bridge;
         bridge->web_view_request_blocking(event,
-            [message, weak_bridge](WebExtensions::WebRequestDecision decision) {
+            [reply, view, is_main_frame, request_url, weak_bridge](WebExtensions::WebRequestDecision decision) {
                 GVariantBuilder filters;
                 g_variant_builder_init(&filters, G_VARIANT_TYPE("a(asas)"));
                 if(auto bridge = weak_bridge.lock()) {
@@ -496,12 +526,48 @@ private:
                         g_variant_builder_add(&filters, "(asas)", &urls, &types);
                     }
                 }
-                GVariant* reply = g_variant_new("(bsa(asas))", decision.cancel, decision.redirect_url.c_str(), &filters);
-                webkit_user_message_send_reply(message, webkit_user_message_new("orion-webrequest-decision", reply));
-                g_object_unref(message);
+                if(is_main_frame && !decision.cancel && !decision.redirect_url.empty()
+                    && decision.redirect_url != request_url) {
+                    // A redirect set inside the request leaves the old URL in the
+                    // address bar. Cancel this load and navigate to the target instead.
+                    struct Redirect { WebKitWebView* view; std::string url; };
+                    auto* redirect = new Redirect{view, decision.redirect_url};
+                    g_idle_add([](gpointer data) -> gboolean {
+                        auto* r = static_cast<Redirect*>(data);
+                        webkit_web_view_load_uri(r->view, r->url.c_str());
+                        g_object_unref(r->view);
+                        delete r;
+                        return G_SOURCE_REMOVE;
+                    }, redirect);
+                    decision.cancel = true;
+                    decision.redirect_url.clear();
+                } else {
+                    g_object_unref(view);
+                }
+                reply(g_variant_new("(bsa(asas))", decision.cancel, decision.redirect_url.c_str(), &filters));
             });
-        return TRUE;
     }
+
+    // The host whose web view shows the given WebKitWebPage id.
+    static GtkWebViewHost*
+    find_by_page_id(guint64 page_id)
+    {
+        for(auto* host : hosts()) {
+            if(G_IS_OBJECT(host->m_web_view) && webkit_web_view_get_page_id(WEBKIT_WEB_VIEW(host->m_web_view)) == page_id) {
+                return host;
+            }
+        }
+        return nullptr;
+    }
+
+    static std::vector<GtkWebViewHost*>&
+    hosts()
+    {
+        static std::vector<GtkWebViewHost*> all;
+        return all;
+    }
+
+private:
 
     static void
     on_request_load_changed(WebKitWebView* view, WebKitLoadEvent load_event, GtkWebViewHost* self)
@@ -571,7 +637,116 @@ public:
     }
 };
 
+// ---- webRequest decide channel ---------------------------------------
+//
+// Each web process gets one end of a socket pair. It writes a decide
+// request and blocks on the socket for the answer, without running its
+// main loop: a nested main loop there re-enters WebKit's HTML parser
+// (seen on theguardian.com: the parser never resumed after a decided
+// preload). This end is read on the UI main loop.
+// Frames, host byte order (both ends are on this machine):
+//   request: u32 size, u64 id, u64 page id, serialized "(sssba{ss})"
+//   reply:   u32 size, u64 id, serialized "(bsa(asas))"
+// size counts the bytes after it.
+
+struct DecideChannel {
+    int fd;
+    std::string in;
+};
+
+void
+channel_write(int fd, guint64 id, GVariant* reply)
+{
+    g_variant_ref_sink(reply);
+    const gsize body = g_variant_get_size(reply);
+    std::string frame(4 + 8 + body, '\0');
+    const guint32 size = (guint32)(8 + body);
+    memcpy(&frame[0], &size, 4);
+    memcpy(&frame[4], &id, 8);
+    g_variant_store(reply, &frame[12]);
+    g_variant_unref(reply);
+    size_t done = 0;
+    while(done < frame.size()) {
+        ssize_t n = send(fd, frame.data() + done, frame.size() - done, MSG_NOSIGNAL);
+        if(n > 0) { done += (size_t)n; continue; }
+        if(n < 0 && (errno == EINTR)) continue;
+        if(n < 0 && errno == EAGAIN) {
+            struct pollfd p = {fd, POLLOUT, 0};
+            if(poll(&p, 1, 1000) > 0) continue;
+        }
+        return; // the web process is gone or stuck; it times out on its side
+    }
+}
+
+void
+channel_handle(int fd, const char* data, size_t size)
+{
+    if(size < 16) return;
+    guint64 id = 0, page_id = 0;
+    memcpy(&id, data, 8);
+    memcpy(&page_id, data + 8, 8);
+    GBytes* bytes = g_bytes_new(data + 16, size - 16);
+    GVariant* params = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE("(sssba{ss})"), bytes, FALSE));
+    g_bytes_unref(bytes);
+    GtkWebViewHost* host = g_variant_is_normal_form(params) ? GtkWebViewHost::find_by_page_id(page_id) : nullptr;
+    if(!host) {
+        channel_write(fd, id, g_variant_new("(bsa(asas))", FALSE, "", NULL));
+    } else {
+        // shortcut: the fd may be closed and reused before a late answer; the
+        // id check on the web process side drops a stray reply.
+        host->decide(GtkWebViewHost::request_event(params), [fd, id](GVariant* reply) { channel_write(fd, id, reply); });
+    }
+    g_variant_unref(params);
+}
+
+gboolean
+on_channel_readable(gint fd, GIOCondition condition, gpointer data)
+{
+    auto* channel = static_cast<DecideChannel*>(data);
+    char buffer[16384];
+    for(;;) {
+        ssize_t n = recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+        if(n > 0) { channel->in.append(buffer, (size_t)n); continue; }
+        if(n < 0 && errno == EINTR) continue;
+        if(n < 0 && errno == EAGAIN) break;
+        close(fd); // n == 0 (web process exited) or an error
+        delete channel;
+        return G_SOURCE_REMOVE;
+    }
+    while(channel->in.size() >= 4) {
+        guint32 size = 0;
+        memcpy(&size, channel->in.data(), 4);
+        if(channel->in.size() < 4 + (size_t)size) break;
+        channel_handle(fd, channel->in.data() + 4, size);
+        channel->in.erase(0, 4 + (size_t)size);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+// A web process asks for its channel once, at startup.
+gboolean
+on_context_message(WebKitWebContext*, WebKitUserMessage* message, gpointer)
+{
+    if(g_strcmp0(webkit_user_message_get_name(message), "orion-webrequest-channel") != 0) return FALSE;
+    int fds[2];
+    if(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) != 0) return TRUE; // no reply: the web process fails open
+    GUnixFDList* list = g_unix_fd_list_new();
+    g_unix_fd_list_append(list, fds[1], NULL);
+    close(fds[1]);
+    webkit_user_message_send_reply(message,
+        webkit_user_message_new_with_fd_list("orion-webrequest-channel", g_variant_new_int32(0), list));
+    g_object_unref(list);
+    g_unix_fd_add(fds[0], (GIOCondition)(G_IO_IN | G_IO_HUP | G_IO_ERR), on_channel_readable, new DecideChannel{fds[0], std::string()});
+    return TRUE;
+}
+
 } // namespace
+
+void
+attach_webrequest_channel(void* web_context)
+{
+    g_signal_connect(WEBKIT_WEB_CONTEXT(web_context), "user-message-received", G_CALLBACK(on_context_message), NULL);
+}
 
 std::unique_ptr<bridge::WebViewHost>
 create_app_web_view_host(
@@ -589,6 +764,11 @@ app_web_view_bridge(OpaqueWebView* web_view)
 }
 
 #else
+
+void
+attach_webrequest_channel(void*)
+{
+}
 
 std::unique_ptr<bridge::WebViewHost>
 create_app_web_view_host(bridge::WebViewBridge&, OpaqueWebView*)
