@@ -2378,7 +2378,14 @@ func generateJSFragment(
             const walk = (pi, ai) => {
                 const key = pi + ":" + ai;
                 if(memo.has(key)) return memo.get(key);
-                if(pi === params.length) return ai === args.length ? {values: {}, score: 0} : null;
+                if(pi === params.length) {
+                    if(ai === args.length) return {values: {}, score: 0};
+                    // Extra trailing undefined or null arguments are ignored (some
+                    // extensions pass them to functions that take none), but an
+                    // exact match scores better.
+                    for(let i = ai; i < args.length; ++i) if(args[i] !== undefined && args[i] !== null) return null;
+                    return {values: {}, score: 20};
+                }
                 const param = params[pi];
                 let best = null;
                 if(param.optional) {
@@ -2560,7 +2567,8 @@ func generateJSFragment(
             const matches = variants.map(variant => ({variant, match: __bridge_v2__.bind(args, variant.params)})).filter(item => item.match);
             matches.sort((a, b) => a.match.score - b.match.score);
             if(matches.length === 0 || (matches.length > 1 && matches[0].match.score === matches[1].match.score)) {
-                throw new TypeError("No unambiguous v2 overload matches provided arguments");
+                let shown; try { shown = JSON.stringify(args, (k, v) => typeof v === "function" ? "<function>" : v).slice(0, 200); } catch(e) { shown = "(unserializable)"; }
+                throw new TypeError("No unambiguous v2 overload matches " + variants[0].id + " with arguments " + shown);
             }
             const selected = matches[0];
             const nativeArgs = {...selected.match.values};

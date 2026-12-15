@@ -240,6 +240,8 @@ callback VoidCallback = void();
 callback AnyCallback = void(optional any response);
 callback WindowCallback = void(optional Window backgroundPage);
 callback PlatformInfoCallback = void(PlatformInfo platformInfo);
+[Tags=Firefox]
+callback BrowserInfoCallback = void(BrowserInfo browserInfo);
 callback DirectoryEntryCallback = void(DirectoryEntry directoryEntry);
 callback ContextsCallback = void(sequence<ExtensionContext> contexts);
 callback RequestUpdateCheckCallback = void(
@@ -375,7 +377,7 @@ interface Runtime {
 
     [Implementation=JavaScript("Runtime.sendMessage")]
     function Promise<any> sendMessage(
-        string extensionId,
+        [Undefined=Missing,Null=Missing] optional string extensionId,
         any message,
         [Undefined=Missing,Null=Missing] optional SendMessageOptions options
     );
@@ -391,7 +393,7 @@ interface Runtime {
     [Tags=Chrome]
     [Implementation=JavaScript("Runtime.sendMessage")]
     function void sendMessage(
-        string extensionId,
+        [Undefined=Missing,Null=Missing] optional string extensionId,
         any message,
         [Undefined=Missing,Null=Missing] optional SendMessageOptions options,
         AnyCallback callback
@@ -436,6 +438,10 @@ interface Runtime {
 
     [Tags=Firefox]
     function Promise<BrowserInfo> getBrowserInfo();
+
+    // Tampermonkey passes a callback, which Firefox also accepts.
+    [Tags=Firefox]
+    function void getBrowserInfo(BrowserInfoCallback callback);
 
     [Internal]
     function Promise<any> __sendMessageLocal(
