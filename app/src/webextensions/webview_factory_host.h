@@ -128,6 +128,9 @@ public:
         orion::ProfileId profile_id,
         orion::PrivateMode private_mode
     );
+    void action_clicked(orion::ExtensionId id) const {
+        if(auto bridge = m_bridge.lock()) bridge->action_clicked(id);
+    }
 protected:
     void detach() { m_attachment.reset(); }
     void initialize_platform() override {}
@@ -153,9 +156,6 @@ protected:
         orion::ExtensionId id, WebExtensions::WebExtensionDocumentKind kind) const {
         auto bridge = m_bridge.lock();
         return bridge ? bridge->document_uri(id, kind) : std::nullopt;
-    }
-    void action_clicked(orion::ExtensionId id) const {
-        if(auto bridge = m_bridge.lock()) bridge->action_clicked(id);
     }
 
 private:
