@@ -1702,6 +1702,13 @@ orion_webview_tab_view_init_from_tabs(OrionWebviewTabView* view, const std::vect
     }
     g_signal_handlers_unblock_matched(view->tab_view, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, (gpointer)on_tab_view_page_attached, NULL);
     g_signal_handlers_unblock_matched(view->tab_view, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, (gpointer)sync_selected_page_to_backend, NULL);
+
+    // The window had no selected tab (a new window), but the tab view shows
+    // one now. Save it, or the window keeps no selected tab and extensions'
+    // tabs.query({active: true}) finds nothing.
+    if (selected_tab.value == 0 && adw_tab_view_get_selected_page(view->tab_view)) {
+        sync_selected_page_to_backend(view->tab_view, NULL, view);
+    }
 }
 
 static void
