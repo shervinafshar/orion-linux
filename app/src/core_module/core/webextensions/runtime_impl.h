@@ -121,6 +121,7 @@ public:
         orion::ExtensionId extension_id,
         WebExtensionDocumentKind kind) const override;
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
+    void action_clicked(orion::ExtensionId extension_id) override;
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);

@@ -294,6 +294,7 @@ public:
     std::optional<std::string> document_uri(
         ExtensionId extension_id,
         WebExtensions::WebExtensionDocumentKind kind) const;
+    void action_clicked(ExtensionId extension_id) const;
 
 private:
     explicit WebViewFactoryBridge(ProfileWorld& parent);

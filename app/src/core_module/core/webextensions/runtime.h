@@ -42,6 +42,9 @@ public:
 
     virtual void configure_web_view(orion::bridge::WebViewBridge& web_view) = 0;
 
+    // The toolbar button of an extension without a popup was clicked.
+    virtual void action_clicked(orion::ExtensionId extension_id) = 0;
+
 protected:
     static std::shared_ptr<WebExtension> make_extension(
         orion::ExtensionId extension_id,

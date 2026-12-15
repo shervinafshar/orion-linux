@@ -1069,6 +1069,15 @@ on_extension_button_clicked(GtkButton* button, ExtensionButton* extension_button
     if(!extension) {
         return;
     }
+    if(!extension->default_popup_uri()) {
+        // No popup: the click goes to the extension's action.onClicked
+        // listeners (an empty popover would be a blank white box).
+        main_window_get_current_webview_factory(
+            MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)))
+        ).action_clicked(extension->extension_id());
+        self->extension_popover = nullptr;
+        return;
+    }
     self->extension_popover = extension_popover_new(extension->extension_id());
     gtk_widget_set_parent(GTK_WIDGET(self->extension_popover), GTK_WIDGET(self));
 

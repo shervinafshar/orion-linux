@@ -154,6 +154,9 @@ protected:
         auto bridge = m_bridge.lock();
         return bridge ? bridge->document_uri(id, kind) : std::nullopt;
     }
+    void action_clicked(orion::ExtensionId id) const {
+        if(auto bridge = m_bridge.lock()) bridge->action_clicked(id);
+    }
 
 private:
     std::weak_ptr<orion::bridge::WebViewFactoryBridge> m_bridge;

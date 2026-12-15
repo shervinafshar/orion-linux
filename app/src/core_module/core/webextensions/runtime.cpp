@@ -670,6 +670,12 @@ WebExtensionsRuntimeImpl::extension_for_id(ExtensionId extension_id) const
     return extension == m_extensions.end() ? nullptr : extension->second;
 }
 
+void
+WebExtensionsRuntimeImpl::action_clicked(orion::ExtensionId extension_id)
+{
+    ActionV2Impl::dispatch_click(extension_id.value);
+}
+
 std::optional<std::string>
 WebExtensionsRuntimeImpl::document_uri(
     ExtensionId extension_id, WebExtensionDocumentKind kind) const

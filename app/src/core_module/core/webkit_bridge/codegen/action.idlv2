@@ -27,6 +27,7 @@ dictionary ActionSetIconDetails {
 };
 
 callback ActionVoidCallback = void();
+callback ActionClickedListener = void(optional tabs.Tab tab);
 
 [Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
 [Global="action"]
@@ -56,4 +57,15 @@ interface Action {
         ActionSetIconDetails details,
         ActionVoidCallback callback
     );
+    // Fired for a click on the toolbar button of an extension that has no
+    // popup.
+    event onClicked: ActionClickedListener;
+};
+
+// The Manifest V2 name of the same button. Only the click event is
+// implemented under it so far.
+[Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
+[Global="browserAction"]
+interface BrowserAction {
+    event onClicked: ActionClickedListener;
 };
