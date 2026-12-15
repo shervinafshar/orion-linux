@@ -14,6 +14,10 @@ message ManifestSidePanel {
     string default_path;
 }
 
+message ManifestOptionsUi {
+    string page;
+}
+
 message ManifestBackground {
     string page;
     repeatable string scripts;
@@ -44,6 +48,8 @@ message Manifest {
     ManifestSidebarAction sidebar_action;
     ManifestSidePanel side_panel;
     ManifestBackground background;
+    ManifestOptionsUi options_ui;
+    string options_page;
     repeatable string permissions;
     repeatable ManifestContentScript content_scripts;
 }

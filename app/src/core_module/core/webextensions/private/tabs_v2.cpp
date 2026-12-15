@@ -1,5 +1,8 @@
 #include <core/webextensions/private/tabs_v2.h>
+#include <core/webextensions/extension.h>
 #include <core/webextensions/runtime_impl.h>
+
+#include <cctype>
 
 namespace WebExtensions {
 
@@ -124,6 +127,125 @@ TabsV2Impl::query(
                     resolve_active_tab(
                         api, promise, windows_reply.windows.front().selected_tab_id);
                 });
+        });
+}
+
+namespace {
+
+bool
+has_scheme(const std::string& url)
+{
+    const auto colon = url.find(':');
+    if(colon == std::string::npos || colon == 0) return false;
+    for(size_t i = 0; i < colon; ++i) {
+        const char c = url[i];
+        if(!(std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-' || c == '.')) return false;
+    }
+    return true;
+}
+
+void
+create_tab_in_window(
+    orion::CoreApi* api,
+    std::weak_ptr<orion::bridge::WebViewBridge> caller,
+    orion::WindowId window_id, std::string url, bool active, bool pinned,
+    std::function<void(std::optional<std::string>, rfl::Generic)> done)
+{
+    orion::CreateTabQuery query{};
+    query.window_id = window_id;
+    query.uri = url;
+    query.is_pinned = pinned;
+    api->create_tab(query,
+        [api, caller, window_id, active, done](orion::CreateTabReply reply) {
+            if(reply.err) {
+                done(reply.err.message(), rfl::Generic());
+                return;
+            }
+            // Must run before the tab change reaches the window's tab view.
+            if(active) {
+                if(auto bridge = caller.lock()) {
+                    bridge->web_view_select_created_tab(window_id.value, reply.id.value);
+                }
+            }
+            api->get_tabs({reply.id}, [active, done](orion::GetTabsReply tabs_reply) {
+                if(tabs_reply.tabs.empty()) {
+                    done(std::nullopt, rfl::Generic());
+                    return;
+                }
+                done(std::nullopt, make_tab(tabs_reply.tabs.front(), active));
+            });
+        });
+}
+
+} // namespace
+
+void
+open_extension_tab(
+    std::weak_ptr<orion::bridge::ProfileWorld> profile_world_weak,
+    std::weak_ptr<orion::bridge::WebViewBridge> caller,
+    const std::string& extension_id,
+    std::string url,
+    std::optional<int64_t> window_id,
+    bool active,
+    bool pinned,
+    std::function<void(std::optional<std::string>, rfl::Generic)> done)
+{
+    auto profile_world = profile_world_weak.lock();
+    auto* runtime = profile_world ? profile_world->runtime() : nullptr;
+    if(!runtime) {
+        done(std::string("Extension runtime is not available"), rfl::Generic());
+        return;
+    }
+    if(url.empty()) url = "orion://newtab/";
+    if(url.rfind("javascript:", 0) == 0) {
+        done(std::string("javascript: URLs are not allowed"), rfl::Generic());
+        return;
+    }
+    if(!has_scheme(url)) {
+        // Relative to the extension: "options.html" or "/options.html".
+        auto extension = runtime->extension_for_id(orion::ExtensionId(extension_id));
+        if(!extension) {
+            done(std::string("Unknown extension"), rfl::Generic());
+            return;
+        }
+        while(!url.empty() && url.front() == '/') url.erase(0, 1);
+        url = extension->resources().scheme() + "://" + extension_id + "/" + url;
+    }
+
+    orion::CoreApi* api = &profile_world->core_api();
+    if(!window_id) {
+        if(auto bridge = caller.lock()) window_id = bridge->web_view_window_id();
+    }
+    if(window_id) {
+        create_tab_in_window(api, caller, orion::WindowId(*window_id), url, active, pinned, done);
+        return;
+    }
+    // A background page has no window: use the selected one.
+    api->get_selected_window_id(runtime->profile_id(),
+        [api, caller, url, active, pinned, done](orion::GetSelectedWindowIdReply reply) {
+            if(!reply.window_exists) {
+                done(std::string("No window to open the tab in"), rfl::Generic());
+                return;
+            }
+            create_tab_in_window(api, caller, reply.window_id, url, active, pinned, done);
+        });
+}
+
+void
+TabsV2Impl::create(
+    v2::Promise<rfl::Generic> promise,
+    const v2::TabsCreateProperties& props)
+{
+    std::optional<int64_t> window_id;
+    // WINDOW_ID_CURRENT (-2) and other negatives mean the caller's window.
+    if(props.windowId && *props.windowId >= 0) window_id = *props.windowId;
+    const bool active = props.active ? *props.active : (props.selected ? *props.selected : true);
+    const bool pinned = props.pinned ? *props.pinned : false;
+    open_extension_tab(m_profile_world, promise.webview(), promise.extension_id(),
+        props.url ? *props.url : std::string(), window_id, active, pinned,
+        [promise](std::optional<std::string> error, rfl::Generic tab) {
+            if(error) promise.reject(*error);
+            else promise.resolve(std::move(tab));
         });
 }
 

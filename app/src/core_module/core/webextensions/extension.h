@@ -20,7 +20,8 @@ enum class WebExtensionDocumentKind {
     popup,
     sidebar,
     background_page,
-    background_service_worker
+    background_service_worker,
+    options
 };
 
 struct WebExtensionContentScript {

@@ -221,6 +221,21 @@ public:
         return main_window_get_current_tab_id(window).value;
     }
 
+    void
+    web_view_select_created_tab(int64_t window_id, int64_t tab_id) override
+    {
+        GApplication* app = g_application_get_default();
+        if(!app) return;
+        for(GList* l = gtk_application_get_windows(GTK_APPLICATION(app)); l; l = l->next) {
+            if(!MAIN_IS_WINDOW(l->data)) continue;
+            MainWindow* win = MAIN_WINDOW(l->data);
+            if(main_window_get_window_id(win).value != window_id) continue;
+            main_window_autoselect_next_created_tab_with_id(win, orion::TabId(tab_id));
+            gtk_window_present(GTK_WINDOW(win));
+            return;
+        }
+    }
+
 private:
     bridge::HostAttachment m_attachment;
     std::weak_ptr<bridge::WebViewBridge> m_bridge;

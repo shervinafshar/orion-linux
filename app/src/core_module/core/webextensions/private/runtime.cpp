@@ -1,6 +1,7 @@
 #include <common/src/uri.h>
 #include <core/webextensions/extension.h>
 #include <core/webextensions/private/runtime.h>
+#include <core/webextensions/private/tabs_v2.h>
 #include <core/webextensions/runtime_impl.h>
 
 #include <algorithm>
@@ -26,6 +27,30 @@ void
 RuntimeImpl::reload(v2::Promise<void> promise)
 {
     reload_extension(m_profile_world, std::move(promise));
+}
+
+void
+RuntimeImpl::openOptionsPage(v2::Promise<void> promise)
+{
+    auto world = m_profile_world.lock();
+    auto* runtime = world ? world->runtime() : nullptr;
+    if(!runtime) {
+        promise.reject("Extension runtime is not available");
+        return;
+    }
+    const std::string extension_id = promise.extension_id();
+    const auto uri = runtime->document_uri(
+        orion::ExtensionId(extension_id), WebExtensionDocumentKind::options);
+    if(!uri) {
+        promise.reject("This extension has no options page");
+        return;
+    }
+    open_extension_tab(m_profile_world, promise.webview(), extension_id, *uri,
+        std::nullopt, true, false,
+        [promise](std::optional<std::string> error, rfl::Generic) {
+            if(error) promise.reject(*error);
+            else promise.resolve();
+        });
 }
 
 detached_task

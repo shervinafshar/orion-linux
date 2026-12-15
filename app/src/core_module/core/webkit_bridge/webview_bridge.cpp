@@ -105,4 +105,10 @@ WebViewBridge::web_view_active_tab_id() const
     return m_host ? m_host->web_view_active_tab_id() : std::nullopt;
 }
 
+void
+WebViewBridge::web_view_select_created_tab(int64_t window_id, int64_t tab_id) const
+{
+    if (m_host) m_host->web_view_select_created_tab(window_id, tab_id);
+}
+
 } // namespace orion::bridge

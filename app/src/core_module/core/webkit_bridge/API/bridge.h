@@ -863,6 +863,9 @@ public:
     virtual std::optional<int64_t> web_view_tab_id() = 0;
     virtual std::optional<int64_t> web_view_window_id() = 0;
     virtual std::optional<int64_t> web_view_active_tab_id() = 0;
+    // Select tab_id in window window_id once the application adds it (call
+    // from the create_tab reply, before the tab change is delivered).
+    virtual void web_view_select_created_tab(int64_t window_id, int64_t tab_id) {}
 
 private:
     friend class WebViewBridge;
@@ -894,6 +897,7 @@ public:
     std::optional<int64_t> web_view_tab_id() const;
     std::optional<int64_t> web_view_window_id() const;
     std::optional<int64_t> web_view_active_tab_id() const;
+    void web_view_select_created_tab(int64_t window_id, int64_t tab_id) const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include <core/core_api.h>
 
@@ -15,8 +18,25 @@ public:
     void query(
         v2::Promise<std::vector<rfl::Generic>> promise,
         const v2::TabsQueryInfo& query_info) override;
+    void create(
+        v2::Promise<rfl::Generic> promise,
+        const v2::TabsCreateProperties& create_properties) override;
 private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };
+
+// Opens url (absolute, or relative to the extension's base URL) in a new tab
+// for tabs.create and runtime.openOptionsPage. The window is window_id, else
+// the caller's window, else the selected window. done gets the new tab as a
+// tabs.Tab object, or an error message.
+void open_extension_tab(
+    std::weak_ptr<orion::bridge::ProfileWorld> profile_world,
+    std::weak_ptr<orion::bridge::WebViewBridge> caller,
+    const std::string& extension_id,
+    std::string url,
+    std::optional<int64_t> window_id,
+    bool active,
+    bool pinned,
+    std::function<void(std::optional<std::string> error, rfl::Generic tab)> done);
 
 } // namespace WebExtensions
