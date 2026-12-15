@@ -490,4 +490,77 @@ ScriptingV2Impl::script_source_for_extension(WebExtension*)
 )v2scripting";
 }
 
+void
+ContentScriptsImpl::__register(
+    v2::Promise<void> promise, const v2::ScriptingRegisteredContentScript& from)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    const std::string extension_id = promise.extension_id();
+    if(!runtime->extension_for_id(orion::ExtensionId(extension_id))) {
+        promise.reject("Extension is not available.");
+        return;
+    }
+    Script script;
+    script.id = from.id;
+    if(from.matches) script.matches = *from.matches;
+    if(from.excludeMatches) script.exclude_matches = *from.excludeMatches;
+    if(from.js) script.js = *from.js;
+    if(from.css) script.css = *from.css;
+    if(from.allFrames) script.all_frames = *from.allFrames;
+    if(from.runAt) script.run_at = *from.runAt;
+    if(from.world) script.world = *from.world;
+    script.persist_across_sessions = false;
+    if(script.id.empty() || script.matches.empty() || (script.js.empty() && script.css.empty())) {
+        promise.reject("contentScripts.register needs matches and at least one js or css entry.");
+        return;
+    }
+    auto registered = RegisteredContentScripts::instance().get(extension_id);
+    registered.push_back(std::move(script));
+    RegisteredContentScripts::instance().set(extension_id, std::move(registered));
+    runtime->reconfigure_web_views();
+    promise.resolve();
+}
+
+void
+ContentScriptsImpl::__unregister(v2::Promise<void> promise, const std::string& id)
+{
+    const std::string extension_id = promise.extension_id();
+    auto registered = RegisteredContentScripts::instance().get(extension_id);
+    std::erase_if(registered, [&id](const Script& s) { return s.id == id; });
+    RegisteredContentScripts::instance().set(extension_id, std::move(registered));
+    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views();
+    promise.resolve();
+}
+
+std::string
+ContentScriptsImpl::script_source_for_extension(WebExtension*)
+{
+    return R"v2contentscripts(
+(function(){
+    const implementations = window.__webextensions_v2_implementations__ =
+        window.__webextensions_v2_implementations__ || {};
+    // Entries are {code} or {file}; the host takes strings, code behind a prefix.
+    const entries = (list) => (list || []).map((entry) =>
+        typeof entry.code === "string" ? "orion-inline-code:" + entry.code : entry.file);
+    implementations["ContentScripts.register"] = (context) => {
+        const options = context.args.options || {};
+        const id = "cs-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const script = {
+            id,
+            matches: options.matches,
+            excludeMatches: options.excludeMatches,
+            js: entries(options.js),
+            css: entries(options.css),
+            allFrames: Boolean(options.allFrames),
+            runAt: options.runAt,
+            world: options.world,
+        };
+        return context.invokeNative("__register", {script}).then(() => ({
+            unregister: () => context.invokeNative("__unregister", {id}),
+        }));
+    };
+})();
+)v2contentscripts";
+}
+
 } // namespace WebExtensions

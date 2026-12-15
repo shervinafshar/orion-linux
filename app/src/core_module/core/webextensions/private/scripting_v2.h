@@ -55,4 +55,15 @@ private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };
 
+// Firefox contentScripts.register, kept in the same registry as
+// scripting.registerContentScripts (never persisted).
+class ContentScriptsImpl : public v2::ContentScriptsV2 {
+public:
+    static std::string script_source_for_extension(WebExtension* extension);
+
+    void __register(
+        v2::Promise<void> promise, const v2::ScriptingRegisteredContentScript& script) override;
+    void __unregister(v2::Promise<void> promise, const std::string& id) override;
+};
+
 } // namespace WebExtensions

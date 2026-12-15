@@ -10,6 +10,7 @@
 #include <core/webextensions/runtime.h>
 #include <core/webextensions/extension.h>
 #include <core/webextensions/repository.h>
+#include <core/webextensions/registered_content_scripts.h>
 #include <core/webextensions/runtime_impl.h>
 #include <core/webextensions/web_view.h>
 #include <core/webkit_bridge/API/bridge.h>
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <cstring>
 
 using namespace orion;
 
@@ -121,9 +123,16 @@ content_script_match_patterns(const std::vector<std::string>& matches)
     return result;
 }
 
+// Code given to contentScripts.register is kept in the script's file list
+// behind this prefix; `path` then becomes a name for the source URL.
 std::optional<std::string>
-content_script_resource(const WebExtension& extension, const std::string& path)
+content_script_resource(const WebExtension& extension, std::string& path)
 {
+    if(path.rfind(kInlineCodePrefix, 0) == 0) {
+        std::string code = path.substr(std::strlen(kInlineCodePrefix));
+        path = "contentScripts.register";
+        return code;
+    }
     auto resource = extension.resources().data_for_path(path);
     if(!resource) {
         orion::log_warning(
@@ -877,6 +886,20 @@ WebExtensionsRuntimeImpl::script_source_for_extension(
     std::stringstream ss;
     ss << "(function(){" << std::endl;
     ss << "    window.__extern__ = {};" << std::endl;
+    if(security_profile != v2::SecurityProfile::ContentScript) {
+        // WebKit has no requestIdleCallback; extensions written for Firefox
+        // and Chrome call it unguarded (uBlock Origin's tab binding throws
+        // without it, so it never starts filtering).
+        ss << "    if(typeof window.requestIdleCallback !== \"function\") {" << std::endl;
+        ss << "        window.requestIdleCallback = function(callback) {" << std::endl;
+        ss << "            const start = Date.now();" << std::endl;
+        ss << "            return setTimeout(function() {" << std::endl;
+        ss << "                callback({didTimeout: false, timeRemaining: function() { return Math.max(0, 50 - (Date.now() - start)); }});" << std::endl;
+        ss << "            }, 1);" << std::endl;
+        ss << "        };" << std::endl;
+        ss << "        window.cancelIdleCallback = function(id) { clearTimeout(id); };" << std::endl;
+        ss << "    }" << std::endl;
+    }
     ss << "})();" << std::endl;
     scripts.push_back(ss.str());
     gather_script_source_for_extension(scripts, extension);
@@ -1090,7 +1113,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 : isolated_world;
             const auto frames = content_script_frames(content_script);
 
-            for(const auto& path : content_script.css) {
+            for(auto path : content_script.css) {
                 auto source = content_script_resource(*extension, path);
                 if(!source) {
                     continue;
@@ -1101,7 +1124,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
                     script_world, WebViewScriptInjectionTime::document_start,
                     frames);
             }
-            for(const auto& path : content_script.js) {
+            for(auto path : content_script.js) {
                 auto source = content_script_resource(*extension, path);
                 if(!source) {
                     continue;

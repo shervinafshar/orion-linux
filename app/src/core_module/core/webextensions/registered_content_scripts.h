@@ -8,6 +8,10 @@
 
 namespace WebExtensions {
 
+// A js or css entry that starts with this holds source code, not a file path.
+// Only contentScripts.register writes such entries.
+inline constexpr const char kInlineCodePrefix[] = "orion-inline-code:";
+
 // Content scripts an extension added at run time with
 // scripting.registerContentScripts. Those with persistAcrossSessions (the
 // default) are kept in one JSON file per extension id.

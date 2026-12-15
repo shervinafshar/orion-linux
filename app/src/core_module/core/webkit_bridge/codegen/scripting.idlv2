@@ -176,3 +176,19 @@ interface ScriptingV2 {
         ScriptingVoidCallback callback
     );
 };
+
+// Firefox's legacy contentScripts.register, which uBlock Origin calls to
+// inject its cosmetic filters. Code strings are sent to the host in the file
+// list behind an internal prefix; a script lasts until unregister.
+[Tags=Firefox,BackgroundScript,ExtensionPage]
+[Global="contentScripts"]
+interface ContentScriptsV2 {
+    [Implementation=JavaScript("ContentScripts.register")]
+    function Promise<any> register(any options);
+
+    [Internal]
+    function Promise<void> __register(ScriptingRegisteredContentScript script);
+
+    [Internal]
+    function Promise<void> __unregister(string id);
+};
