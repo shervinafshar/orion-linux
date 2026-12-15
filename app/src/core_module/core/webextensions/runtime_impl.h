@@ -96,7 +96,7 @@ class WebExtensionsRuntimeImpl :
         WebRequestV2Impl, WebNavigationV2Impl, TabsV2Impl,
         StorageV2Impl, StorageAreaLocalV2Impl, StorageAreaSyncV2Impl,
         StorageAreaManagedV2Impl, StorageAreaSessionV2Impl,
-        I18nImpl, WindowsImpl, ScriptingV2Impl,
+        I18nImpl, WindowsImpl, ScriptingV2Impl, ContentScriptsImpl,
         PageAction, TestImpl>
 {
 public:
