@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -9,7 +10,7 @@
 
 namespace WebExtensions {
 
-class ActionV2Impl : public v2::Action {
+class ActionV2Impl : public v2::Action, public v2::BrowserAction {
 public:
     void setBadgeBackgroundColor(
         v2::Promise<void> promise,
@@ -25,6 +26,11 @@ public:
         const v2::ActionSetIconDetails& details) override;
 
     static std::string script_source_for_extension(WebExtension* extension);
+
+    void set_profile_world(std::weak_ptr<orion::bridge::ProfileWorld> profile_world);
+    // The toolbar button of an extension without a popup was clicked: fires
+    // action.onClicked and browserAction.onClicked with the selected tab.
+    void dispatch_click(const std::string& extension_id);
 
     WebExtensionsRuntime::ActionBadge badge_for(
         const std::string& extension_id, std::optional<int64_t> tab_id) const;
@@ -49,6 +55,8 @@ private:
     std::map<std::string, ExtensionIcons> m_icons;
 
     void notify_changed(const std::string& extension_id);
+
+    std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };
 
 } // namespace WebExtensions

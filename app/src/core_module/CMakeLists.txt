@@ -145,7 +145,6 @@ add_interface(
     core/webkit_bridge/codegen/extension_list.json.idl
     core/webkit_bridge/codegen/manifest.json.idl
 
-    core/webkit_bridge/codegen/browseraction.idl
     core/webkit_bridge/codegen/pageaction.idl
 )
 

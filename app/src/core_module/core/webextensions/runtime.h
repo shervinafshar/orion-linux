@@ -77,6 +77,9 @@ public:
     // A tab's network request (observe-only), raised as webRequest events.
     virtual void web_view_request(int64_t tab_id, const WebRequestEvent& event) = 0;
 
+    // The toolbar button of an extension without a popup was clicked.
+    virtual void action_clicked(orion::ExtensionId extension_id) = 0;
+
 protected:
     static std::shared_ptr<WebExtension> make_extension(
         orion::ExtensionId extension_id,

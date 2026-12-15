@@ -522,6 +522,15 @@ WebViewFactoryBridge::document_uri(
         ? runtime->document_uri(extension_id, kind) : std::nullopt;
 }
 
+void
+WebViewFactoryBridge::action_clicked(ExtensionId extension_id) const
+{
+    auto world = m_parent.lock();
+    if(auto* runtime = world && m_host ? world->runtime() : nullptr) {
+        runtime->action_clicked(extension_id);
+    }
+}
+
 WebExtensionSchemeResponse
 WebViewFactoryBridge::extension_resource_for_request(
     const WebExtensionResourceRequest& request) const

@@ -121,6 +121,7 @@ public:
         orion::ExtensionId extension_id,
         WebExtensionDocumentKind kind) const override;
     void configure_web_view(orion::bridge::WebViewBridge& web_view) override;
+    void action_clicked(orion::ExtensionId extension_id) override;
     ActionBadge action_badge(
         const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const override
     {
