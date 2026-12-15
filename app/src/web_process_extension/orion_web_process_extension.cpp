@@ -29,7 +29,6 @@
 #define ORION_WEBREQUEST_MESSAGE "orion-webrequest-send-request"
 #define ORION_WEBREQUEST_DECIDE_MESSAGE "orion-webrequest-decide"
 #define DECIDE_TIMEOUT_MS 1000
-#define ORION_CONSOLE_ERROR_MESSAGE "orion-console-error"
 
 namespace {
 
@@ -370,30 +369,11 @@ on_page_uri_changed(GObject* page, GParamSpec*, gpointer)
     state->cache.clear();
 }
 
-// Console errors indicator: report each console error of the page as
-// ORION_CONSOLE_ERROR_MESSAGE, parameters (text, source, line) as "(ssu)".
-void
-on_console_message_sent(WebKitWebPage* page, WebKitConsoleMessage* message, gpointer)
-{
-    if (webkit_console_message_get_level(message) != WEBKIT_CONSOLE_MESSAGE_LEVEL_ERROR) return;
-    const char* text = webkit_console_message_get_text(message);
-    const char* source = webkit_console_message_get_source_id(message);
-    // WebKit's own favicon request failing (404) is not the page's error.
-    if (source && g_str_has_suffix(source, "/favicon.ico")) return;
-    GVariant* params = g_variant_new("(ssu)", text ? text : "", source ? source : "",
-        webkit_console_message_get_line(message));
-    webkit_web_page_send_message_to_view(page, webkit_user_message_new(ORION_CONSOLE_ERROR_MESSAGE, params),
-        NULL, NULL, NULL);
-}
-
 void
 on_page_created(WebKitWebProcessExtension*, WebKitWebPage* page, gpointer)
 {
     g_signal_connect(page, "send-request", G_CALLBACK(on_send_request), NULL);
     g_signal_connect(page, "notify::uri", G_CALLBACK(on_page_uri_changed), NULL);
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    g_signal_connect(page, "console-message-sent", G_CALLBACK(on_console_message_sent), NULL);
-    G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
 } // namespace
