@@ -27,6 +27,8 @@ public:
     void __portDisconnect(v2::Promise<void> promise, const std::string& socket) override;
     void __portPostMessage(v2::Promise<void> promise, const std::string& socket, const rfl::Generic& message) override;
     void setUninstallURL(v2::Promise<void> promise, const std::string* url) override;
+    void getPlatformInfo(v2::Promise<v2::PlatformInfo> promise) override;
+    void getBrowserInfo(v2::Promise<v2::BrowserInfo> promise) override;
     void reload(v2::Promise<void> promise) override;
 
 private:

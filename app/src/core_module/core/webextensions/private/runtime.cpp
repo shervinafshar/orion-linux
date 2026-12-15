@@ -23,6 +23,36 @@ RuntimeImpl::setUninstallURL(v2::Promise<void> promise, const std::string*)
 }
 
 void
+RuntimeImpl::getPlatformInfo(v2::Promise<v2::PlatformInfo> promise)
+{
+#if defined(__x86_64__)
+    const std::string arch = "x86-64";
+#elif defined(__i386__)
+    const std::string arch = "x86-32";
+#elif defined(__aarch64__)
+    const std::string arch = "arm64";
+#else
+    const std::string arch = "arm";
+#endif
+    const std::string os = "linux";
+    promise.resolve(v2::PlatformInfo{.os = os, .arch = arch});
+}
+
+void
+RuntimeImpl::getBrowserInfo(v2::Promise<v2::BrowserInfo> promise)
+{
+    // shortcut: the version is the Firefox version Orion's default user agent
+    // claims (settings.h custom_user_agent); upgrade when that is tracked in
+    // one place.
+    const std::string name = "Orion";
+    const std::string vendor = "Orion";
+    const std::string version = "149.0";
+    const std::string build_id = "20100101";
+    promise.resolve(v2::BrowserInfo{
+        .name = name, .vendor = vendor, .version = version, .buildID = build_id});
+}
+
+void
 RuntimeImpl::reload(v2::Promise<void> promise)
 {
     reload_extension(m_profile_world, std::move(promise));
