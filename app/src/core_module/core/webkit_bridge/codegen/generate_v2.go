@@ -2316,7 +2316,7 @@ func generateJSFragment(
                 const projected = args.map((argument, index) => entry.argumentTypes[index] ? this.project(argument, entry.argumentTypes[index]) : argument);
                 if(!payload.reply) { entry.listener(...projected); return; }
                 // A blocking listener: its return value (or resolved promise) goes back to the host.
-                const reply = result => this.postMessage(entry.className, "__blockingResponse", [payload.reply, JSON.stringify(result === undefined ? null : result)]).catch(() => {});
+                const reply = result => this.postMessage(entry.className, "__blockingResponse", {token: payload.reply, response: JSON.stringify(result === undefined ? null : result)}).catch(() => {});
                 try { Promise.resolve(entry.listener(...projected)).then(reply, () => reply(null)); } catch(error) { console.error(error); reply(null); }
             }
         },
