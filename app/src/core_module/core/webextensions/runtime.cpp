@@ -1,6 +1,7 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include <core/core_api.h>
+#include <core/settings.h>
 #include <common/src/coroutine.h>
 #include <common/src/dispatch.h>
 #include <common/src/log.h>
