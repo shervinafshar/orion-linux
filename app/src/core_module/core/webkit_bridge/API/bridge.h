@@ -869,6 +869,15 @@ public:
     // web_view_add_script and web_view_register_script_message_handler, so
     // the runtime can configure the web view again after extensions change.
     virtual void web_view_remove_extension_content() = 0;
+    // Frame channel: lets an extension document embedded in a web page
+    // (a frame the host cannot address with web_view_call) receive replies
+    // and events. The frame long-polls poll_handler_name with {"frame":"<id>"}
+    // and gets queued web_view_call()s made with the script world
+    // world_prefix + <id>, each as {"b":body,"a":argument0_json}. Removed by
+    // web_view_remove_extension_content. Returns false when unsupported.
+    virtual bool web_view_register_frame_channel(
+        const std::string& poll_handler_name, const std::string& world_prefix)
+    { return false; }
     // Runs JavaScript in the main frame, in script_world (empty: the page's
     // world). As a function body, a returned promise is awaited. reply gets
     // (true, result as JSON, "" for undefined) or (false, error message).
@@ -911,6 +920,8 @@ public:
         void* context, void(*destroy_context)(void* context),
         const std::string& script_world = {}) const;
     void web_view_remove_extension_content() const;
+    bool web_view_register_frame_channel(
+        const std::string& poll_handler_name, const std::string& world_prefix) const;
     void web_view_run_javascript(
         const std::string& source, bool as_function_body,
         const std::string& script_world, WebViewHost::WebViewJavaScriptReply reply) const;
