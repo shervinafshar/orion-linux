@@ -64,6 +64,10 @@ ScriptingV2Impl::resolve_target(
         return std::nullopt;
     }
     const std::string url = web_view->web_view_uri();
+    if(runtime->compat_mode_for_url(url)) {
+        error = "Cannot access contents of the page. Compatibility Mode is on for this website.";
+        return std::nullopt;
+    }
     bool allowed = extension->can_access_url(url);
     if(!allowed) {
         // activeTab: Chrome grants it on a user gesture; Orion has no gesture
