@@ -28,6 +28,7 @@
 #include <webextensions/webview_factory_host.h>
 #include <webextensions/profile_host.h>
 
+#include "window/link_preview.h"
 #include "app.h"
 #include "accel/accel.h"
 #include "window/main_window/main_window.h"
@@ -1698,7 +1699,7 @@ struct PendingUris {
 };
 
 static void
-orion_app_open_uris_in_window(MainWindow* win, const std::vector<std::string>& uris)
+orion_app_open_uris_in_tabs(MainWindow* win, const std::vector<std::string>& uris)
 {
     for (const auto& uri : uris) {
         orion::log_info("opening URI from command line: %s", uri.c_str());
@@ -1707,8 +1708,34 @@ orion_app_open_uris_in_window(MainWindow* win, const std::vector<std::string>& u
     gtk_window_present(GTK_WINDOW(win));
 }
 
+// Settings > Browsing > "Open external links in Preview (hold Shift to open in
+// new tab)": a single link from another app opens in a Link Preview over win.
+static void
+orion_app_open_uris_in_window(MainWindow* win, const std::vector<std::string>& uris, bool allow_preview)
+{
+    if (!allow_preview || uris.size() != 1 || main_window_get_private_mode(win) != orion::PrivateMode::no) {
+        orion_app_open_uris_in_tabs(win, uris);
+        return;
+    }
+    orion::gtk::WeakRefWrapper weak(win);
+    global_core_api->get_setting(main_window_get_current_profile_id(win),
+        orion::settings::browsing::open_external_links_in_preview,
+        [weak, uris](orion::GetSettingReply<bool> reply) {
+            VERIFY_LOG(reply.err);
+            auto strong = weak.lock();
+            if (!strong) return;
+            MainWindow* win = MAIN_WINDOW(strong.get());
+            if (reply.value) {
+                orion::log_info("opening URI from command line in Link Preview: %s", uris.front().c_str());
+                orion::link_preview::show(win, uris.front());
+            } else {
+                orion_app_open_uris_in_tabs(win, uris);
+            }
+        });
+}
+
 static bool
-orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
+orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris, bool allow_preview)
 {
     GtkWindow* active = gtk_application_get_active_window(GTK_APPLICATION(self));
     if (!active || !MAIN_IS_WINDOW(active)) return false;
@@ -1720,22 +1747,25 @@ orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
     OrionWebviewTabView* view = main_window_get_webview_tab_view(MAIN_WINDOW(active));
     if (!view || gtk_widget_get_root(GTK_WIDGET(view)) != GTK_ROOT(active)) return false;
 
+    // Shift is read now, while the user may still hold it.
+    allow_preview = allow_preview && !orion::link_preview::shift_held();
+
     // Settings > General > "Open external links in": the last active profile
     // (this window) or the default profile.
     orion::ProfileId active_profile = main_window_get_current_profile_id(MAIN_WINDOW(active));
     orion::gtk::WeakRefWrapper active_weak(active);
     global_core_api->get_setting(active_profile, orion::settings::general::open_external_links_in,
-        [active_weak, active_profile, uris](orion::GetSettingReply<orion::settings::OpenExternalLinksIn> reply) {
+        [active_weak, active_profile, uris, allow_preview](orion::GetSettingReply<orion::settings::OpenExternalLinksIn> reply) {
             VERIFY_LOG(reply.err);
-            auto open_in_active = [active_weak, uris]() {
+            auto open_in_active = [active_weak, uris, allow_preview]() {
                 auto strong = active_weak.lock();
-                if (strong) orion_app_open_uris_in_window(MAIN_WINDOW(strong.get()), uris);
+                if (strong) orion_app_open_uris_in_window(MAIN_WINDOW(strong.get()), uris, allow_preview);
             };
             if (reply.value != orion::settings::OpenExternalLinksIn::default_profile) {
                 open_in_active();
                 return;
             }
-            global_core_api->get_default_profile_id([open_in_active, active_profile, uris](orion::GetDefaultProfileIdReply reply) {
+            global_core_api->get_default_profile_id([open_in_active, active_profile, uris, allow_preview](orion::GetDefaultProfileIdReply reply) {
                 VERIFY_LOG(reply.err);
                 if (reply.err || reply.profile_id == orion::ProfileId(0) || reply.profile_id == active_profile) {
                     open_in_active();
@@ -1748,7 +1778,7 @@ orion_app_open_uris_now(OrionApp* self, const std::vector<std::string>& uris)
                     MainWindow* win = MAIN_WINDOW(l->data);
                     if (main_window_get_current_profile_id(win) == reply.profile_id
                         && main_window_get_private_mode(win) == orion::PrivateMode::no) {
-                        orion_app_open_uris_in_window(win, uris);
+                        orion_app_open_uris_in_window(win, uris, allow_preview);
                         return;
                     }
                 }
@@ -1766,14 +1796,16 @@ void
 orion_app_open_uris(OrionApp* self, std::vector<std::string> uris)
 {
     if (uris.empty()) return;
-    if (orion_app_open_uris_now(self, uris)) return;
+    // Orion already running: a link from another app may open in a preview.
+    if (orion_app_open_uris_now(self, uris, true)) return;
 
     // At startup the first window is created asynchronously (session restore),
     // so wait for it. Give up after about 30 s.
     auto* pending = new PendingUris{ ORION_APP(g_object_ref(self)), std::move(uris), 0 };
     g_timeout_add(100, [](gpointer data) -> gboolean {
         auto* pending = static_cast<PendingUris*>(data);
-        bool done = orion_app_open_uris_now(pending->app, pending->uris);
+        // Starting up: open in tabs, the user launched the browser.
+        bool done = orion_app_open_uris_now(pending->app, pending->uris, false);
         if (!done && ++pending->attempts < 300) return G_SOURCE_CONTINUE;
         if (!done) orion::log_warning("no window to open command-line URIs in");
         g_object_unref(pending->app);
