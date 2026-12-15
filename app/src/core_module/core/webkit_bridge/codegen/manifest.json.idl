@@ -55,4 +55,6 @@ message Manifest {
     repeatable string optional_permissions;
     repeatable string optional_host_permissions;
     repeatable ManifestContentScript content_scripts;
+    // MV2: list of paths. MV3: list of {resources, matches}.
+    any web_accessible_resources;
 }

@@ -36,6 +36,10 @@ enum class WebExtensionRequestStatus {
 struct WebExtensionRequestSecurityOrigin {
     std::string request_host;
     std::string web_view_host;
+    // Host of the Origin or Referer header: the document that made the
+    // request, which differs from the web view for extension iframes
+    // embedded in a web page.
+    std::string initiator_host;
 };
 
 using WebExtensionHttpHeaders = std::vector<std::pair<std::string, std::string>>;

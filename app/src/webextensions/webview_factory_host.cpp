@@ -196,7 +196,7 @@ not_found_response(WebKitURISchemeRequest* request)
 }
 
 static WebExtensionRequestSecurityOrigin
-request_security_origin(WebKitURISchemeRequest* request)
+request_security_origin(WebKitURISchemeRequest* request, const WebExtensionHttpHeaders& headers)
 {
     UNIQUE_PTR(WebKitSecurityOrigin, webkit_security_origin_unref) web_view_security_origin(
         webkit_security_origin_new_for_uri(
@@ -213,9 +213,19 @@ request_security_origin(WebKitURISchemeRequest* request)
 
     std::string web_view_security_origin_host = coalesce(webkit_security_origin_get_host(web_view_security_origin.get()), "");
     std::string request_security_origin_host = coalesce(webkit_security_origin_get_host(request_security_origin.get()), "");
+    std::string initiator_host;
+    for(const auto& header : headers) {
+        if(0 == g_ascii_strcasecmp(header.first.c_str(), "Origin") || 0 == g_ascii_strcasecmp(header.first.c_str(), "Referer")) {
+            UNIQUE_PTR(WebKitSecurityOrigin, webkit_security_origin_unref) initiator(
+                webkit_security_origin_new_for_uri(header.second.c_str()));
+            initiator_host = coalesce(webkit_security_origin_get_host(initiator.get()), "");
+            if(!initiator_host.empty()) break;
+        }
+    }
     return {
         .request_host = request_security_origin_host,
         .web_view_host = web_view_security_origin_host,
+        .initiator_host = initiator_host,
     };
 }
 
@@ -370,7 +380,7 @@ on_extension_scheme_request(WebKitURISchemeRequest* request, const WebExtensionS
     handler(
         {
             .uri = webkit_uri_scheme_request_get_uri(request),
-            .security_origin = request_security_origin(request),
+            .security_origin = request_security_origin(request, headers),
             .method = method ? method : "GET",
             .headers = std::move(headers),
             .body = std::move(*body),

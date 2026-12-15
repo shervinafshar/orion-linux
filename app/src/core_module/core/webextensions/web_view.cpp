@@ -18,7 +18,89 @@ static bool
 same_security_origin(const WebExtensionRequestSecurityOrigin& security_origin)
 {
     return !security_origin.request_host.empty()
-        && security_origin.request_host == security_origin.web_view_host;
+        && (security_origin.request_host == security_origin.web_view_host
+            || security_origin.request_host == security_origin.initiator_host);
+}
+
+// '*' in a pattern matches any run of characters, including '/'.
+static bool
+glob_match(const std::string& pattern, const std::string& text)
+{
+    size_t p = 0, t = 0, star = std::string::npos, mark = 0;
+    while(t < text.size()) {
+        if(p < pattern.size() && pattern[p] == '*') {
+            star = p++;
+            mark = t;
+        } else if(p < pattern.size() && pattern[p] == text[t]) {
+            ++p;
+            ++t;
+        } else if(star != std::string::npos) {
+            p = star + 1;
+            t = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while(p < pattern.size() && pattern[p] == '*') ++p;
+    return p == pattern.size();
+}
+
+// Whether the manifest lists path in web_accessible_resources, which lets
+// web pages (iframes, subresources) load it. shortcut: the MV3 "matches"
+// of an entry are not checked, so any page may load a listed resource;
+// upgrade when the embedding page's URL reaches this check.
+static bool
+is_web_accessible(const Manifest& manifest, const std::string& path)
+{
+    if(!manifest.web_accessible_resources) {
+        return false;
+    }
+    const auto entries = manifest.web_accessible_resources->to_array();
+    if(!entries) {
+        return false;
+    }
+    std::string relative = path;
+    while(!relative.empty() && relative.front() == '/') relative.erase(0, 1);
+    auto matches = [&](const rfl::Generic& pattern) {
+        const auto text = pattern.to_string();
+        if(!text) return false;
+        std::string glob = *text;
+        while(!glob.empty() && glob.front() == '/') glob.erase(0, 1);
+        return glob_match(glob, relative);
+    };
+    for(const auto& entry : *entries) {
+        if(matches(entry)) {
+            return true;
+        }
+        const auto object = entry.to_object();
+        const auto resources = object
+            ? object->get("resources").and_then([](const rfl::Generic& g) { return g.to_array(); })
+            : rfl::Result<rfl::Generic::Array>(rfl::Error("none"));
+        if(resources) {
+            for(const auto& resource : *resources) {
+                if(matches(resource)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// WebKit sends no Origin or Referer header with stylesheet, image and font
+// requests to a custom scheme, so these cannot be traced to the extension
+// iframe that made them. shortcut: such header-less requests for passive file
+// types are allowed whatever the embedding page; upgrade when the requesting
+// frame is available from WebKit.
+static bool
+is_passive_resource(const std::string& path)
+{
+    for(const char* suffix : {".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
+            ".ico", ".woff", ".woff2", ".ttf", ".otf"}) {
+        const std::string s(suffix);
+        if(path.size() >= s.size() && path.compare(path.size() - s.size(), s.size(), s) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static std::optional<orion::Uri>
@@ -444,12 +526,6 @@ WebExtensionSchemeResponse
 WebViewFactoryBridge::extension_resource_for_request(
     const WebExtensionResourceRequest& request) const
 {
-    if(!WebExtensions::same_security_origin(request.security_origin)) {
-        log_warning("WebExtensionWebView> Attempted to access extension outside security origin");
-        return WebExtensions::scheme_response(
-            WebExtensionRequestStatus::forbidden, 403, "Forbidden");
-    }
-
     Uri uri = Uri::parse_strict(request.uri.c_str());
     log_debug("WebExtensionWebView> Intercepted request: %s", uri.to_string().c_str());
 
@@ -457,6 +533,16 @@ WebViewFactoryBridge::extension_resource_for_request(
     if(!extension) {
         return WebExtensions::scheme_response(
             WebExtensionRequestStatus::not_found, 404, "Not Found");
+    }
+    // Other origins (web pages, other extensions) get only what the
+    // manifest lists in web_accessible_resources.
+    if(!WebExtensions::same_security_origin(request.security_origin)
+        && !WebExtensions::is_web_accessible(extension->resources().manifest(), uri.path())
+        && !(request.security_origin.initiator_host.empty()
+            && WebExtensions::is_passive_resource(uri.path()))) {
+        log_warning("WebExtensionWebView> Attempted to access extension outside security origin: %s", request.uri.c_str());
+        return WebExtensions::scheme_response(
+            WebExtensionRequestStatus::forbidden, 403, "Forbidden");
     }
     if(extension->resources().scheme() != uri.scheme()) {
         log_debug(
