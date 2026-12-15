@@ -687,6 +687,20 @@ WebExtensionsRuntimeImpl::script_source_for_extension(
     std::stringstream ss;
     ss << "(function(){" << std::endl;
     ss << "    window.__extern__ = {};" << std::endl;
+    if(security_profile != v2::SecurityProfile::ContentScript) {
+        // WebKit has no requestIdleCallback; extensions written for Firefox
+        // and Chrome call it unguarded (uBlock Origin's tab binding throws
+        // without it, so it never starts filtering).
+        ss << "    if(typeof window.requestIdleCallback !== \"function\") {" << std::endl;
+        ss << "        window.requestIdleCallback = function(callback) {" << std::endl;
+        ss << "            const start = Date.now();" << std::endl;
+        ss << "            return setTimeout(function() {" << std::endl;
+        ss << "                callback({didTimeout: false, timeRemaining: function() { return Math.max(0, 50 - (Date.now() - start)); }});" << std::endl;
+        ss << "            }, 1);" << std::endl;
+        ss << "        };" << std::endl;
+        ss << "        window.cancelIdleCallback = function(id) { clearTimeout(id); };" << std::endl;
+        ss << "    }" << std::endl;
+    }
     ss << "})();" << std::endl;
     scripts.push_back(ss.str());
     gather_script_source_for_extension(scripts, extension);
