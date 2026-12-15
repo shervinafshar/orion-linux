@@ -60,6 +60,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/file_util.cpp
   src/util/bookmarks_util.cpp
   src/util/menu_util.cpp
+  src/util/youtube_adblock.cpp
   src/util/profile_manager.cpp
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp

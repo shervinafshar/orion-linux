@@ -127,6 +127,7 @@ check_button_funcs_define(submit_form_automatically_check_button, orion::setting
 
 check_button_funcs_define(disable_history_check_button, orion::settings::privacy::disable_history)
 check_button_funcs_define(auto_update_content_blockers_check_button, orion::settings::privacy::auto_update_content_blockers)
+check_button_funcs_define(block_youtube_ads_check_button, orion::settings::privacy::block_youtube_ads)
 
 check_button_funcs_define(also_use_search_engine_in_private_browsing_check_button, orion::settings::search::also_use_search_engine_in_private_browsing)
 check_button_funcs_define(autocomplete_top_hits_check_button, orion::settings::search::autocomplete_top_hits)

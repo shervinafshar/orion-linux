@@ -116,6 +116,7 @@ SETTING_VALUE(settings::privacy, remove_history_items_mode, RemoveHistoryItemsMo
 SETTING_VALUE(settings::privacy, delete_cookies_mode, DeleteCookiesMode, DeleteCookiesMode::manually);
 SETTING_VALUE(settings::privacy, disable_history, bool, false);
 SETTING_VALUE(settings::privacy, auto_update_content_blockers, bool, false);
+SETTING_VALUE(settings::privacy, block_youtube_ads, bool, true);
 SETTING_VALUE(settings::privacy, share_crash_reports, ShareCrashReports, ShareCrashReports::after_asking_for_approval);
 SETTING_VALUE(settings::privacy, custom_user_agent, std::string, "Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0");
 

@@ -59,6 +59,7 @@ check_button_funcs_declare(submit_form_automatically_check_button);
 
 check_button_funcs_declare(disable_history_check_button);
 check_button_funcs_declare(auto_update_content_blockers_check_button);
+check_button_funcs_declare(block_youtube_ads_check_button);
 
 check_button_funcs_declare(also_use_search_engine_in_private_browsing_check_button);
 check_button_funcs_declare(autocomplete_top_hits_check_button);
