@@ -139,6 +139,13 @@ WebExtensionImpl::document_uri(WebExtensionDocumentKind kind) const
             return background_page_uri();
         case WebExtensionDocumentKind::background_service_worker:
             return background_service_worker_uri();
+        case WebExtensionDocumentKind::options: {
+            // options_ui.page (current) or options_page (older manifests)
+            const auto& manifest = m_resources->manifest();
+            const std::optional<std::string> ui_page = manifest.options_ui
+                ? manifest.options_ui->page : std::nullopt;
+            return make_uri(*this, coalesce(ui_page, manifest.options_page));
+        }
     }
     return std::nullopt;
 }

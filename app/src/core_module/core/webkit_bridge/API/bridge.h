@@ -880,6 +880,9 @@ public:
     virtual std::optional<int64_t> web_view_tab_id() = 0;
     virtual std::optional<int64_t> web_view_window_id() = 0;
     virtual std::optional<int64_t> web_view_active_tab_id() = 0;
+    // Select tab_id in window window_id once the application adds it (call
+    // from the create_tab reply, before the tab change is delivered).
+    virtual void web_view_select_created_tab(int64_t window_id, int64_t tab_id) {}
 
 private:
     friend class WebViewBridge;
@@ -919,6 +922,7 @@ public:
     void web_view_navigation(const WebExtensions::WebNavigationEvent& event) const;
     // Host to core: a network request of this web view, for webRequest.
     void web_view_request(const WebExtensions::WebRequestEvent& event) const;
+    void web_view_select_created_tab(int64_t window_id, int64_t tab_id) const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

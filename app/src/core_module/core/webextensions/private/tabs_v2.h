@@ -1,7 +1,10 @@
 #pragma once
 
 #include <map>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include <core/core_api.h>
 
@@ -20,6 +23,9 @@ public:
     void sendMessage(
         v2::Promise<rfl::Generic> promise, const int& tabId,
         const rfl::Generic& message, const v2::TabsSendMessageOptions* options) override;
+    void create(
+        v2::Promise<rfl::Generic> promise,
+        const v2::TabsCreateProperties& create_properties) override;
 private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 
@@ -34,5 +40,19 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     std::map<int64_t, int64_t> m_tab_windows; // tab id -> window id, for onRemoved
 };
+
+// Opens url (absolute, or relative to the extension's base URL) in a new tab
+// for tabs.create and runtime.openOptionsPage. The window is window_id, else
+// the caller's window, else the selected window. done gets the new tab as a
+// tabs.Tab object, or an error message.
+void open_extension_tab(
+    std::weak_ptr<orion::bridge::ProfileWorld> profile_world,
+    std::weak_ptr<orion::bridge::WebViewBridge> caller,
+    const std::string& extension_id,
+    std::string url,
+    std::optional<int64_t> window_id,
+    bool active,
+    bool pinned,
+    std::function<void(std::optional<std::string> error, rfl::Generic tab)> done);
 
 } // namespace WebExtensions

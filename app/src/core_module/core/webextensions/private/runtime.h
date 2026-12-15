@@ -31,6 +31,7 @@ public:
     void __portPostMessage(v2::Promise<void> promise, const std::string& socket, const rfl::Generic& message) override;
     void setUninstallURL(v2::Promise<void> promise, const std::string* url) override;
     void reload(v2::Promise<void> promise) override;
+    void openOptionsPage(v2::Promise<void> promise) override;
 
     // tabs.sendMessage: delivers to the calling extension's content scripts
     // in the given tab (all frames) and resolves with the first response.

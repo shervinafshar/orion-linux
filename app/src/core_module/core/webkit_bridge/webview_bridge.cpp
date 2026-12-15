@@ -153,4 +153,10 @@ WebViewBridge::web_view_request(const WebExtensions::WebRequestEvent& event) con
     }
 }
 
+void
+WebViewBridge::web_view_select_created_tab(int64_t window_id, int64_t tab_id) const
+{
+    if (m_host) m_host->web_view_select_created_tab(window_id, tab_id);
+}
+
 } // namespace orion::bridge
