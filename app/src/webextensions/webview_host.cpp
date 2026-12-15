@@ -16,6 +16,7 @@
 #include <cstring>
 #include <functional>
 #include <gio/gunixfdlist.h>
+#include <glib-unix.h>
 #include <jsc/jsc.h>
 #include <poll.h>
 #include <sys/socket.h>
