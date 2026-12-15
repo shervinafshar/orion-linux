@@ -897,6 +897,11 @@ public:
     std::optional<int64_t> web_view_active_tab_id() const;
     // Host to core: a network request of this web view, for webRequest.
     void web_view_request(const WebExtensions::WebRequestEvent& event) const;
+    // The same, for blocking listeners; done is called once, maybe later.
+    void web_view_request_blocking(
+        const WebExtensions::WebRequestEvent& event,
+        std::function<void(WebExtensions::WebRequestDecision)> done) const;
+    std::vector<WebExtensions::WebRequestBlockingFilter> web_request_blocking_filters() const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

@@ -47,6 +47,12 @@ public:
     // A tab's network request (observe-only), raised as webRequest events.
     virtual void web_view_request(int64_t tab_id, const WebRequestEvent& event) = 0;
 
+    // The same request, for blocking onBeforeRequest listeners: raises the
+    // events and calls done once (maybe later) with their decision.
+    virtual void web_view_request_blocking(
+        int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done) = 0;
+    virtual std::vector<WebRequestBlockingFilter> web_request_blocking_filters() = 0;
+
 protected:
     static std::shared_ptr<WebExtension> make_extension(
         orion::ExtensionId extension_id,

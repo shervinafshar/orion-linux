@@ -125,6 +125,15 @@ public:
     {
         WebRequestV2Impl::on_request(tab_id, event);
     }
+    void web_view_request_blocking(
+        int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done) override
+    {
+        WebRequestV2Impl::on_request(tab_id, event, std::move(done));
+    }
+    std::vector<WebRequestBlockingFilter> web_request_blocking_filters() override
+    {
+        return WebRequestV2Impl::blocking_filters();
+    }
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);

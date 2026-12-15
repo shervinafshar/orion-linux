@@ -139,6 +139,32 @@ registration_matches(const std::string& arguments_json, int64_t tab_id, const Ur
     return true;
 }
 
+// True when the registration's extraInfoSpec asks for "blocking".
+bool
+registration_blocking(const std::string& arguments_json)
+{
+    auto arguments = rfl::json::read<rfl::Generic>(arguments_json);
+    if(!arguments) return false;
+    auto object = arguments->to_object();
+    if(!object) return false;
+    auto spec = string_list(*object, "extraInfoSpec");
+    return spec && std::find(spec->begin(), spec->end(), "blocking") != spec->end();
+}
+
+// A blocking listener's return value: {cancel: true} or {redirectUrl: "..."}.
+void
+merge_response(WebRequestDecision& decision, const std::string& response_json)
+{
+    auto response = rfl::json::read<rfl::Generic>(response_json);
+    if(!response) return;
+    auto object = response->to_object();
+    if(!object) return;
+    if(auto cancel = object->get("cancel"); cancel && cancel->to_bool() && *cancel->to_bool()) decision.cancel = true;
+    if(decision.redirect_url.empty()) {
+        if(auto redirect = object->get("redirectUrl"); redirect && redirect->to_string()) decision.redirect_url = *redirect->to_string();
+    }
+}
+
 } // namespace
 
 const std::vector<std::string>&
@@ -167,7 +193,7 @@ WebRequestV2Impl::host_patterns(const std::shared_ptr<WebExtension>& extension)
 }
 
 void
-WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event)
+WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done)
 {
     auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
     const UrlParts url = split_url(event.url);
@@ -197,8 +223,10 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event)
             notify(extension->extension_id().value);
         }
     };
+    // Blocking listeners are called separately, with a reply (below).
     auto matches = [&](orion::bridge::WebViewBridge&, const auto& registration) {
-        return registration_matches(registration.arguments_json, tab_id, url, event.resource_type);
+        return registration_matches(registration.arguments_json, tab_id, url, event.resource_type)
+            && !registration_blocking(registration.arguments_json);
     };
 
     if(event.type == WebRequestEventType::before_request) {
@@ -257,6 +285,29 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event)
             onBeforeRequest.notify_extension_if(extension_id, matches, v2::from_storage(before));
             onBeforeSendHeaders.notify_extension_if(extension_id, matches, v2::from_storage(send_headers));
         });
+        if(!done) return;
+
+        auto pending = std::make_shared<PendingDecision>();
+        pending->done = std::move(done);
+        const auto details = v2::from_storage(before);
+        for_each_allowed([&](const std::string& extension_id) {
+            if(pending->finished) return;
+            onBeforeRequest.for_each_extension_registration(extension_id,
+                [&](orion::bridge::WebViewBridge& webview, int listener, const auto& registration) {
+                    if(!registration_matches(registration.arguments_json, tab_id, url, event.resource_type)
+                        || !registration_blocking(registration.arguments_json)) return;
+                    const uint64_t token = m_next_token++;
+                    m_pending_tokens[token] = PendingToken{pending, extension_id};
+                    ++pending->remaining;
+                    onBeforeRequest.notify_one_reply(webview, listener, registration.script_world, std::to_string(token), details);
+                });
+        });
+        if(pending->remaining == 0) {
+            pending->finished = true;
+            pending->done({});
+        }
+        // shortcut: replies that never come leave tokens behind; drop the oldest past 4096.
+        while(m_pending_tokens.size() > 4096) m_pending_tokens.erase(m_pending_tokens.begin());
         return;
     }
 
@@ -291,6 +342,60 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event)
     for_each_allowed([&](const std::string& extension_id) {
         onCompleted.notify_extension_if(extension_id, matches, v2::from_storage(completed));
     });
+}
+
+std::vector<WebRequestBlockingFilter>
+WebRequestV2Impl::blocking_filters()
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    std::vector<WebRequestBlockingFilter> filters;
+    for(const auto& weak_extension : runtime->get_extensions().value_or(WebExtensionList())) {
+        auto extension = weak_extension.lock();
+        if(!extension) continue;
+        onBeforeRequest.for_each_extension_registration(extension->extension_id().value,
+            [&](orion::bridge::WebViewBridge&, int, const auto& registration) {
+                if(!registration_blocking(registration.arguments_json)) return;
+                auto arguments = rfl::json::read<rfl::Generic>(registration.arguments_json);
+                if(!arguments) return;
+                auto object = arguments->to_object();
+                if(!object) return;
+                auto filter = object->get("filter");
+                if(!filter) return;
+                auto filter_object = filter->to_object();
+                if(!filter_object) return;
+                WebRequestBlockingFilter entry;
+                entry.urls = string_list(*filter_object, "urls").value_or(std::vector<std::string>());
+                entry.types = string_list(*filter_object, "types").value_or(std::vector<std::string>());
+                filters.push_back(std::move(entry));
+            });
+    }
+    return filters;
+}
+
+void
+WebRequestV2Impl::handlerBehaviorChanged(v2::Promise<void> promise)
+{
+    // The host keeps no decision cache; the web process drops its own when
+    // the next page loads. shortcut: no push to open pages.
+    promise.resolve();
+}
+
+void
+WebRequestV2Impl::__blockingResponse(v2::Promise<void> promise, const std::string& token, const std::string& response)
+{
+    promise.resolve();
+    uint64_t id = 0;
+    try { id = std::stoull(token); } catch(...) { return; }
+    auto it = m_pending_tokens.find(id);
+    if(it == m_pending_tokens.end() || it->second.extension_id != promise.extension_id()) return;
+    auto pending = it->second.decision;
+    m_pending_tokens.erase(it);
+    if(pending->finished) return;
+    merge_response(pending->decision, response);
+    if(--pending->remaining == 0 || pending->decision.cancel) {
+        pending->finished = true;
+        pending->done(pending->decision);
+    }
 }
 
 } // namespace WebExtensions

@@ -302,6 +302,13 @@ callback WebRequestAuthRequiredListener = (object | undefined)(
 [Permissions=webRequest]
 [Global="webRequest"]
 interface WebRequest {
+    // Drops the host's cached blocking decisions.
+    function Promise<void> handlerBehaviorChanged();
+
+    // The page's answer to a blocking listener call (JSON of its return value).
+    [Internal]
+    function Promise<void> __blockingResponse(string token, string response);
+
     event onBeforeRequest: WebRequestOnBeforeRequestListener with (
         WebRequestRequestFilter filter,
         optional sequence<WebRequestOnBeforeRequestOption> extraInfoSpec

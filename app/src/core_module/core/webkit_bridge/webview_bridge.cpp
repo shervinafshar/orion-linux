@@ -120,4 +120,26 @@ WebViewBridge::web_view_request(const WebExtensions::WebRequestEvent& event) con
     }
 }
 
+void
+WebViewBridge::web_view_request_blocking(
+    const WebExtensions::WebRequestEvent& event, std::function<void(WebExtensions::WebRequestDecision)> done) const
+{
+    const std::optional<int64_t> tab_id = web_view_tab_id();
+    auto parent = m_parent.lock();
+    auto* runtime = parent ? parent->runtime() : nullptr;
+    if(!tab_id || !runtime) {
+        done({});
+        return;
+    }
+    runtime->web_view_request_blocking(*tab_id, event, std::move(done));
+}
+
+std::vector<WebExtensions::WebRequestBlockingFilter>
+WebViewBridge::web_request_blocking_filters() const
+{
+    auto parent = m_parent.lock();
+    auto* runtime = parent ? parent->runtime() : nullptr;
+    return runtime ? runtime->web_request_blocking_filters() : std::vector<WebExtensions::WebRequestBlockingFilter>();
+}
+
 } // namespace orion::bridge
