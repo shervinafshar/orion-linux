@@ -403,7 +403,7 @@ ScriptingV2Impl::registerContentScripts(
         registered.push_back(std::move(script));
     }
     RegisteredContentScripts::instance().set(extension_id, std::move(registered));
-    runtime->reconfigure_web_views();
+    runtime->reconfigure_web_views(true);
     promise.resolve();
 }
 
@@ -436,7 +436,7 @@ ScriptingV2Impl::unregisterContentScripts(v2::Promise<void> promise, const v2::S
     }
     std::erase_if(registered, [filter](const Script& s) { return selected(filter, s.id); });
     RegisteredContentScripts::instance().set(extension_id, std::move(registered));
-    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views();
+    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views(true);
     promise.resolve();
 }
 
@@ -464,7 +464,7 @@ ScriptingV2Impl::updateContentScripts(
         }
     }
     RegisteredContentScripts::instance().set(extension_id, std::move(registered));
-    runtime->reconfigure_web_views();
+    runtime->reconfigure_web_views(true);
     promise.resolve();
 }
 
@@ -517,7 +517,7 @@ ContentScriptsImpl::__register(
     auto registered = RegisteredContentScripts::instance().get(extension_id);
     registered.push_back(std::move(script));
     RegisteredContentScripts::instance().set(extension_id, std::move(registered));
-    runtime->reconfigure_web_views();
+    runtime->reconfigure_web_views(true);
     promise.resolve();
 }
 
@@ -528,7 +528,7 @@ ContentScriptsImpl::__unregister(v2::Promise<void> promise, const std::string& i
     auto registered = RegisteredContentScripts::instance().get(extension_id);
     std::erase_if(registered, [&id](const Script& s) { return s.id == id; });
     RegisteredContentScripts::instance().set(extension_id, std::move(registered));
-    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views();
+    static_cast<WebExtensionsRuntimeImpl*>(this)->reconfigure_web_views(true);
     promise.resolve();
 }
 
