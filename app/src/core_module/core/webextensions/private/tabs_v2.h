@@ -21,6 +21,11 @@ public:
     void create(
         v2::Promise<rfl::Generic> promise,
         const v2::TabsCreateProperties& create_properties) override;
+    void get(v2::Promise<rfl::Generic> promise, const int& tabId) override;
+    void update(
+        v2::Promise<rfl::Generic> promise, const int* tabId,
+        const v2::TabsUpdateProperties& update_properties) override;
+    void remove(v2::Promise<void> promise, const rfl::Generic& tab_ids) override;
 private:
     std::weak_ptr<orion::bridge::ProfileWorld> m_profile_world;
 };

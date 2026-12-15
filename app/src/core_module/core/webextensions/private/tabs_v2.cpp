@@ -249,4 +249,176 @@ TabsV2Impl::create(
         });
 }
 
+namespace {
+
+// Looks up a tab that belongs to this runtime (open window of the same
+// profile and private mode). done gets the tab and its window, or nullopt.
+using OwnTabDone = std::function<void(std::optional<std::pair<orion::TabDto, orion::WindowDto>>)>;
+
+void
+find_own_tab(std::weak_ptr<orion::bridge::ProfileWorld> profile_world_weak, int64_t tab_id, OwnTabDone done)
+{
+    auto profile_world = profile_world_weak.lock();
+    auto* runtime = profile_world ? profile_world->runtime() : nullptr;
+    if(!runtime || tab_id <= 0) {
+        done(std::nullopt);
+        return;
+    }
+    orion::CoreApi* api = &profile_world->core_api();
+    const orion::ProfileId profile_id = runtime->profile_id();
+    const bool private_runtime = runtime->private_mode() == orion::PrivateMode::yes;
+    api->get_tabs({orion::TabId(tab_id)},
+        [api, profile_id, private_runtime, done](orion::GetTabsReply tabs_reply) {
+            if(tabs_reply.tabs.empty()) {
+                done(std::nullopt);
+                return;
+            }
+            const orion::TabDto tab = tabs_reply.tabs.front();
+            api->get_windows({tab.window_id},
+                [tab, profile_id, private_runtime, done](orion::GetWindowsReply windows_reply) {
+                    if(windows_reply.windows.empty()) {
+                        done(std::nullopt);
+                        return;
+                    }
+                    const orion::WindowDto& window = windows_reply.windows.front();
+                    if(window.profile_id != profile_id || window.is_private != private_runtime
+                        || !window.has_ui_window) {
+                        done(std::nullopt);
+                        return;
+                    }
+                    done(std::make_pair(tab, window));
+                });
+        });
+}
+
+std::string
+no_tab_message(int64_t tab_id)
+{
+    return "No tab with id: " + std::to_string(tab_id) + ".";
+}
+
+} // namespace
+
+void
+TabsV2Impl::get(v2::Promise<rfl::Generic> promise, const int& tabId)
+{
+    const int64_t id = tabId;
+    find_own_tab(m_profile_world, id, [promise, id](auto found) {
+        if(!found) promise.reject(no_tab_message(id));
+        else promise.resolve(make_tab(found->first, found->first.id == found->second.selected_tab_id));
+    });
+}
+
+void
+TabsV2Impl::update(
+    v2::Promise<rfl::Generic> promise, const int* tabId,
+    const v2::TabsUpdateProperties& props)
+{
+    // shortcut: url, muted, openerTabId and the other properties are not
+    // applied (the core has no navigate-from-extension call yet); only
+    // active/highlighted/selected and pinned are. Reject a url so the caller
+    // does not assume it navigated. Upgrade when a navigate call exists.
+    if(props.url) {
+        promise.reject("tabs.update: the url property is not supported");
+        return;
+    }
+    std::optional<int64_t> id;
+    if(tabId) id = *tabId;
+    else if(auto bridge = promise.webview().lock()) id = bridge->web_view_active_tab_id();
+    if(!id) {
+        promise.reject("tabs.update: no tab to update");
+        return;
+    }
+    const bool activate = (props.active && *props.active)
+        || (props.highlighted && *props.highlighted) || (props.selected && *props.selected);
+    const std::optional<bool> pinned = props.pinned ? std::optional<bool>(*props.pinned) : std::nullopt;
+    auto profile_world = m_profile_world.lock();
+    if(!profile_world) {
+        promise.reject(no_tab_message(*id));
+        return;
+    }
+    orion::CoreApi* api = &profile_world->core_api();
+    const int64_t tab_id = *id;
+    find_own_tab(m_profile_world, tab_id, [api, promise, tab_id, activate, pinned](auto found) {
+        if(!found) {
+            promise.reject(no_tab_message(tab_id));
+            return;
+        }
+        const orion::TabDto tab = found->first;
+        const orion::WindowDto window = found->second;
+        auto finish = [api, promise, tab_id]() {
+            api->get_tabs({orion::TabId(tab_id)}, [api, promise](orion::GetTabsReply reply) {
+                if(reply.tabs.empty()) {
+                    promise.resolve(rfl::Generic());
+                    return;
+                }
+                const orion::TabDto updated = reply.tabs.front();
+                api->get_windows({updated.window_id}, [promise, updated](orion::GetWindowsReply windows) {
+                    const bool active = !windows.windows.empty()
+                        && windows.windows.front().selected_tab_id == updated.id;
+                    promise.resolve(make_tab(updated, active));
+                });
+            });
+        };
+        auto select = [api, tab, window, activate, finish]() {
+            if(!activate || window.selected_tab_id == tab.id) {
+                finish();
+                return;
+            }
+            orion::UpdateWindowQuery query{};
+            query.id = window.id;
+            query.selected_tab_id = tab.id;
+            query.update_selected_tab_id = true;
+            api->update_window(query, [finish](orion::Error) { finish(); });
+        };
+        if(pinned && *pinned != tab.is_pinned) {
+            orion::UpdateTabQuery query{};
+            query.id = tab.id;
+            query.window_id = tab.window_id;
+            query.is_pinned = *pinned;
+            query.update_is_pinned = true;
+            api->update_tab(query, [select](orion::Error) { select(); });
+        } else {
+            select();
+        }
+    });
+}
+
+void
+TabsV2Impl::remove(v2::Promise<void> promise, const rfl::Generic& tab_ids)
+{
+    std::vector<int64_t> ids;
+    if(auto one = tab_ids.to_int(); one) {
+        ids.push_back(*one);
+    } else if(auto arr = tab_ids.to_array(); arr) {
+        for(const auto& item : *arr) {
+            if(auto v = item.to_int(); v) ids.push_back(*v);
+        }
+    }
+    auto profile_world = m_profile_world.lock();
+    if(!profile_world || ids.empty()) {
+        promise.resolve();
+        return;
+    }
+    orion::CoreApi* api = &profile_world->core_api();
+    struct State { std::vector<orion::TabId> owned; std::optional<std::string> error; size_t pending; };
+    auto state = std::make_shared<State>();
+    state->pending = ids.size();
+    for(const int64_t id : ids) {
+        find_own_tab(m_profile_world, id, [api, promise, state, id](auto found) {
+            if(found) state->owned.push_back(found->first.id);
+            else if(!state->error) state->error = no_tab_message(id);
+            if(--state->pending) return;
+            if(state->error) {
+                promise.reject(*state->error);
+                return;
+            }
+            api->delete_tabs(state->owned, [promise](orion::Error err) {
+                if(err) promise.reject(err.message());
+                else promise.resolve();
+            });
+        });
+    }
+}
+
 } // namespace WebExtensions
