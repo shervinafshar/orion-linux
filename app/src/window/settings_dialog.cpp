@@ -1687,6 +1687,8 @@ settings_dialog_class_init(SettingsDialogClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, on_disable_history_check_button_toggled);
     gtk_widget_class_bind_template_callback(widget_class, on_auto_update_content_blockers_check_button_map);
     gtk_widget_class_bind_template_callback(widget_class, on_auto_update_content_blockers_check_button_toggled);
+    gtk_widget_class_bind_template_callback(widget_class, on_block_youtube_ads_check_button_map);
+    gtk_widget_class_bind_template_callback(widget_class, on_block_youtube_ads_check_button_toggled);
     
     gtk_widget_class_bind_template_callback(widget_class, on_also_use_search_engine_in_private_browsing_check_button_map);
     gtk_widget_class_bind_template_callback(widget_class, on_also_use_search_engine_in_private_browsing_check_button_toggled);

@@ -223,6 +223,7 @@
     <!-- WORLD: PAGE_TWEAKS_SCRIPT_WORLD -->
     <!-- custom scripts -->
     <file alias="scripts/element_picker.js" compressed="true">data/scripts/element_picker.js</file>
+    <file alias="scripts/youtube_adblock.js" compressed="true">data/scripts/youtube_adblock.js</file>
     <!-- ENDWORLD: PAGE_TWEAKS_SCRIPT_WORLD -->
 
 

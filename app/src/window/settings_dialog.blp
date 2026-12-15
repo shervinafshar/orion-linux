@@ -2194,10 +2194,17 @@ template $SettingsDialog: Adw.Dialog {
                   row:10;
                   column:1;
                 }
+                orientation: vertical;
+                spacing: 6;
                 CheckButton auto_update_content_blockers_check_button {
                   label:_("Auto-update content blockers");
                   map => $on_auto_update_content_blockers_check_button_map();
                   toggled => $on_auto_update_content_blockers_check_button_toggled();
+                }
+                CheckButton block_youtube_ads_check_button {
+                  label:_("Block YouTube ads (applies on reload)");
+                  map => $on_block_youtube_ads_check_button_map();
+                  toggled => $on_block_youtube_ads_check_button_toggled();
                 }
               }
               Box {

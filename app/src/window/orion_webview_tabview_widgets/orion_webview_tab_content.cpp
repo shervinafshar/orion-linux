@@ -12,6 +12,7 @@
 #include <core/scripts/edit_text_on_page_scripts.h>
 #include <core/scripts/allow_copy_and_paste_scripts.h>
 
+#include "util/youtube_adblock.h"
 #include "app.h"
 
 #include "orion_webview_tab_content.h"
@@ -4613,6 +4614,7 @@ orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool r
     inject_script(self->content_webview, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, orion::gtk::get_form_submit_script(), AUTOFILL_WORLD);
     inject_script(self->content_webview, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, orion::gtk::get_console_redirect_script(), CONSOLE_REDIRECT_WORLD);
     inject_script(self->content_webview, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, orion::gtk::get_reader_epoch_script("readerEpoch"), READABILITY_SCRIPT_WORLD);
+    orion::youtube_adblock::attach(self->content_webview, GTK_WIDGET(self));
 
     g_object_bind_property(self, "can-go-back", self->content_webview, "can-go-back", G_BINDING_SYNC_CREATE);
     g_object_bind_property(self, "can-go-forward", self->content_webview, "can-go-forward", G_BINDING_SYNC_CREATE);
