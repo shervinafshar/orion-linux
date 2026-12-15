@@ -202,6 +202,17 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event, std::
     const int frame_id = event.main_frame ? 0 : (event.resource_type == "sub_frame" ? 1 : 0);
     const int parent_frame_id = event.main_frame ? -1 : (event.resource_type == "sub_frame" ? 0 : -1);
 
+    // The page a subresource belongs to. shortcut: thirdParty compares host
+    // names, not registrable domains; upgrade when a public suffix list is at hand.
+    const UrlParts document = split_url(event.document_url);
+    const std::optional<std::string> document_url =
+        event.document_url.empty() ? std::nullopt : std::optional<std::string>(event.document_url);
+    const std::optional<std::string> initiator = event.document_url.empty() || document.host.empty()
+        ? std::nullopt
+        : std::optional<std::string>(document.scheme + "://" + document.host);
+    const bool third_party = !event.document_url.empty() && document.host != url.host;
+    const std::string frame_type = frame_id == 0 ? "outermost_frame" : "sub_frame";
+
     std::string request_id;
     if(event.type == WebRequestEventType::completed) {
         auto it = m_main_request_ids.find(tab_id);
@@ -243,14 +254,14 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event, std::
             .documentId = std::nullopt,
             .parentDocumentId = std::nullopt,
             .documentLifecycle = std::string("active"),
-            .frameType = event.main_frame ? std::string("outermost_frame") : std::string("sub_frame"),
-            .initiator = std::nullopt,
+            .frameType = frame_type,
+            .initiator = initiator,
             .incognito = std::nullopt,
             .cookieStoreId = std::nullopt,
-            .originUrl = std::nullopt,
-            .documentUrl = std::nullopt,
+            .originUrl = document_url,
+            .documentUrl = document_url,
             .urlClassification = std::nullopt,
-            .thirdParty = false,
+            .thirdParty = third_party,
         };
         std::vector<rfl::Generic> headers;
         for(const auto& [name, value] : event.request_headers) {
@@ -272,14 +283,14 @@ WebRequestV2Impl::on_request(int64_t tab_id, const WebRequestEvent& event, std::
             .documentId = std::nullopt,
             .parentDocumentId = std::nullopt,
             .documentLifecycle = std::string("active"),
-            .frameType = event.main_frame ? std::string("outermost_frame") : std::string("sub_frame"),
-            .initiator = std::nullopt,
+            .frameType = frame_type,
+            .initiator = initiator,
             .incognito = std::nullopt,
             .cookieStoreId = std::nullopt,
-            .originUrl = std::nullopt,
-            .documentUrl = std::nullopt,
+            .originUrl = document_url,
+            .documentUrl = document_url,
             .urlClassification = std::nullopt,
-            .thirdParty = false,
+            .thirdParty = third_party,
         };
         for_each_allowed([&](const std::string& extension_id) {
             onBeforeRequest.notify_extension_if(extension_id, matches, v2::from_storage(before));

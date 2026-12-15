@@ -253,7 +253,7 @@ private:
         auto bridge = self->m_bridge.lock();
         if(!bridge) return TRUE;
         // Requests that need an answer come through the decide channel below.
-        bridge->web_view_request(request_event(params));
+        bridge->web_view_request(self->with_document(request_event(params)));
         return TRUE;
     }
 
@@ -283,16 +283,28 @@ public:
         return event;
     }
 
+    // shortcut: frames are not tracked, so the document of a subresource
+    // request is taken to be the tab's current page.
+    WebExtensions::WebRequestEvent
+    with_document(WebExtensions::WebRequestEvent event) const
+    {
+        if(!event.main_frame) {
+            if(const char* page_uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(m_web_view))) event.document_url = page_uri;
+        }
+        return event;
+    }
+
     // Runs the blocking listeners for one request and passes the answer,
     // "(bsa(asas))" (cancel, redirect url, current filters), to reply.
     void
-    decide(const WebExtensions::WebRequestEvent& event, std::function<void(GVariant*)> reply)
+    decide(WebExtensions::WebRequestEvent event, std::function<void(GVariant*)> reply)
     {
         auto bridge = m_bridge.lock();
         if(!bridge) {
             reply(g_variant_new("(bsa(asas))", FALSE, "", NULL));
             return;
         }
+        event = with_document(std::move(event));
         WebKitWebView* view = WEBKIT_WEB_VIEW(m_web_view);
         g_object_ref(view);
         const bool is_main_frame = event.main_frame;

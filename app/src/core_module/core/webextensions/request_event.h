@@ -22,6 +22,7 @@ struct WebRequestEvent {
     std::string method = "GET";
     std::string resource_type = "other"; // webRequest.ResourceType
     bool main_frame = false;
+    std::string document_url;            // page the request came from; empty for main_frame
     std::vector<std::pair<std::string, std::string>> request_headers;
     int status_code = 0;                 // completed
 };
