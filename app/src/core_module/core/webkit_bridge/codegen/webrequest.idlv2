@@ -302,6 +302,36 @@ callback WebRequestAuthRequiredListener = (object | undefined)(
 [Permissions=webRequest]
 [Global="webRequest"]
 interface WebRequest {
+    [Implementation=JavaScript("WebRequest.OnBeforeRequestOptions")]
+    readonly property object OnBeforeRequestOptions;
+
+    [Implementation=JavaScript("WebRequest.OnBeforeSendHeadersOptions")]
+    readonly property object OnBeforeSendHeadersOptions;
+
+    [Implementation=JavaScript("WebRequest.OnSendHeadersOptions")]
+    readonly property object OnSendHeadersOptions;
+
+    [Implementation=JavaScript("WebRequest.OnHeadersReceivedOptions")]
+    readonly property object OnHeadersReceivedOptions;
+
+    [Implementation=JavaScript("WebRequest.OnAuthRequiredOptions")]
+    readonly property object OnAuthRequiredOptions;
+
+    [Implementation=JavaScript("WebRequest.OnResponseStartedOptions")]
+    readonly property object OnResponseStartedOptions;
+
+    [Implementation=JavaScript("WebRequest.OnBeforeRedirectOptions")]
+    readonly property object OnBeforeRedirectOptions;
+
+    [Implementation=JavaScript("WebRequest.OnCompletedOptions")]
+    readonly property object OnCompletedOptions;
+
+    [Implementation=JavaScript("WebRequest.OnErrorOccurredOptions")]
+    readonly property object OnErrorOccurredOptions;
+
+    [Implementation=JavaScript("WebRequest.MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES")]
+    readonly property number MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES;
+
     event onBeforeRequest: WebRequestOnBeforeRequestListener with (
         WebRequestRequestFilter filter,
         optional sequence<WebRequestOnBeforeRequestOption> extraInfoSpec

@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <string>
+
 namespace WebExtensions {
 
 class WebExtension;
@@ -20,6 +22,10 @@ class WebExtension;
 // permissions cover.
 class WebRequestV2Impl : public v2::WebRequest {
 public:
+    // The webRequest.On*Options and MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES
+    // constants. Extensions read them to feature-detect (Privacy Badger).
+    static std::string script_source_for_extension(WebExtension* extension);
+
     void on_request(int64_t tab_id, const WebRequestEvent& event);
 
 private:
