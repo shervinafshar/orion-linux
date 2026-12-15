@@ -91,14 +91,28 @@ interface Action {
     [Internal]
     function Promise<void> __setIcon(ActionSetIconDetails details);
 
+    function Promise<string> getPopup(ActionTabDetails details);
+
+    [Tags=Chrome]
+    function void getPopup(
+        ActionTabDetails details,
+        ActionStringCallback callback
+    );
+
+    function Promise<void> setPopup(ActionPopupDetails details);
+
+    [Tags=Chrome]
+    function void setPopup(
+        ActionPopupDetails details,
+        ActionVoidCallback callback
+    );
+
     // Fired for a click on the toolbar button of an extension that has no
     // popup.
     event onClicked: ActionClickedListener;
 };
 
-// The Manifest V2 name of the same button. It has the badge and icon
-// methods of action; getPopup and setPopup are not implemented beyond
-// reading the manifest's default popup.
+// The Manifest V2 name of the same button, with the same methods as action.
 [Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
 [Global="browserAction"]
 interface BrowserAction {
@@ -141,11 +155,21 @@ interface BrowserAction {
     [Internal]
     function Promise<void> __setIcon(ActionSetIconDetails details);
 
-    [Implementation=JavaScript("BrowserAction.getPopup")]
     function Promise<string> getPopup(ActionTabDetails details);
 
-    [Implementation=JavaScript("BrowserAction.setPopup")]
+    [Tags=Chrome]
+    function void getPopup(
+        ActionTabDetails details,
+        ActionStringCallback callback
+    );
+
     function Promise<void> setPopup(ActionPopupDetails details);
+
+    [Tags=Chrome]
+    function void setPopup(
+        ActionPopupDetails details,
+        ActionVoidCallback callback
+    );
 
     event onClicked: ActionClickedListener;
 };

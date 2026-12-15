@@ -19,15 +19,17 @@ struct _ExtensionPopover
     WebKitWebView* content_webview;
 #endif
     orion::ExtensionId id;
+    std::optional<std::string> popup_uri; // set by action.setPopup, else the manifest's
 };
 
 G_DEFINE_TYPE(ExtensionPopover, extension_popover, GTK_TYPE_POPOVER)
 
 GtkPopover*
-extension_popover_new(orion::ExtensionId id)
+extension_popover_new(orion::ExtensionId id, std::optional<std::string> popup_uri)
 {
     ExtensionPopover* self = EXTENSION_POPOVER(g_object_new(EXTENSION_POPOVER_TYPE, NULL));
     self->id = id;
+    self->popup_uri = std::move(popup_uri);
 	return GTK_POPOVER(self);
 }
 
@@ -51,13 +53,14 @@ extension_popover_attached(GtkWidget* widget)
         self->content_webview = content_webview;
         adw_bin_set_child(self->content_bin, GTK_WIDGET(self->content_webview));
 #endif // defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-    });
+    }, self->popup_uri);
 }
 
 static void
 extension_popover_init(ExtensionPopover* self)
 {
     std::construct_at(&self->id);
+    std::construct_at(&self->popup_uri);
 	gtk_widget_init_template(GTK_WIDGET(self));
 }
 
@@ -65,6 +68,7 @@ static void
 extension_popover_finalize(GObject* gobject)
 {
     ExtensionPopover* self = EXTENSION_POPOVER(gobject);
+    std::destroy_at(&self->popup_uri);
     std::destroy_at(&self->id);
     G_OBJECT_CLASS(extension_popover_parent_class)->finalize(gobject);
 }

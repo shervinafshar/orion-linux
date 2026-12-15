@@ -1072,7 +1072,18 @@ on_extension_button_clicked(GtkButton* button, ExtensionButton* extension_button
     if(!extension) {
         return;
     }
-    if(!extension->default_popup_uri()) {
+    // A popup set with action.setPopup (for the current tab, else extension
+    // wide) replaces the manifest's default_popup; "" removes the popup.
+    MainWindow* main_window = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    const orion::TabId current_tab = main_window_get_current_tab_id(main_window);
+    const std::optional<std::string> popup_override =
+        main_window_get_current_extensions_runtime(main_window).action_popup(
+            extension->extension_id(),
+            current_tab.value ? std::optional<int64_t>(current_tab.value) : std::nullopt);
+    const std::optional<std::string> popup_uri = popup_override
+        ? (popup_override->empty() ? std::nullopt : popup_override)
+        : extension->default_popup_uri();
+    if(!popup_uri) {
         // No popup: the click goes to the extension's action.onClicked
         // listeners (an empty popover would be a blank white box).
         main_window_get_current_webview_factory(
@@ -1081,7 +1092,8 @@ on_extension_button_clicked(GtkButton* button, ExtensionButton* extension_button
         self->extension_popover = nullptr;
         return;
     }
-    self->extension_popover = extension_popover_new(extension->extension_id());
+    self->extension_popover = extension_popover_new(
+        extension->extension_id(), popup_override ? popup_uri : std::nullopt);
     gtk_widget_set_parent(GTK_WIDGET(self->extension_popover), GTK_WIDGET(self));
 
     graphene_point_t zero{};

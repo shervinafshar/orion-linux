@@ -61,6 +61,12 @@ public:
     virtual std::optional<ActionIcon> action_icon(
         const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const = 0;
 
+    // The popup set with action.setPopup for tab_id (else the extension-wide
+    // one): nullopt when none was set (use the manifest default_popup), ""
+    // when the popup was removed, else the full popup URL.
+    virtual std::optional<std::string> action_popup(
+        const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const = 0;
+
     virtual std::optional<WebExtensionList> get_extensions() = 0;
     virtual bool is_ready() const = 0;
     virtual void when_ready(std::function<void()> reply) = 0;

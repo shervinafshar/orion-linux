@@ -98,7 +98,10 @@ public:
 
     virtual WebViewRef web_view_for_content_synchronous(WebViewRef related_webview) = 0;
 
-    virtual void web_view_for_extension_popup(orion::ExtensionId extension_id, WebViewReply reply) = 0;
+    // popup_uri replaces the manifest's default popup (action.setPopup).
+    virtual void web_view_for_extension_popup(
+        orion::ExtensionId extension_id, WebViewReply reply,
+        std::optional<std::string> popup_uri = std::nullopt) = 0;
 
     virtual bool show_extension_background_web_inspector(orion::ExtensionId extension_id) = 0;
 

@@ -127,6 +127,11 @@ public:
     {
         return ActionV2Impl::badge_for(extension_id.value, tab_id);
     }
+    std::optional<std::string> action_popup(
+        const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const override
+    {
+        return ActionV2Impl::popup_override_for(extension_id.value, tab_id);
+    }
     std::optional<ActionIcon> action_icon(
         const orion::ExtensionId& extension_id, std::optional<int64_t> tab_id) const override
     {
