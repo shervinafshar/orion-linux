@@ -5,6 +5,9 @@
 #include <common/src/coalesce.h>
 #include <common/src/memory.h>
 
+#include <cctype>
+#include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -36,6 +39,10 @@ message_handler_callback(WebKitUserContentManager* self, JSCValue* value, Script
     data->message_handler(message_json, data->context);
 }
 
+class GtkWebViewHost;
+static gboolean frame_poll_callback(
+    WebKitUserContentManager*, JSCValue* value, WebKitScriptMessageReply* reply, gpointer user_data);
+
 class GtkWebViewHost final : public bridge::WebViewHost {
 public:
     GtkWebViewHost(
@@ -61,6 +68,136 @@ public:
         for(WebKitUserScript* script : m_added_scripts) {
             webkit_user_script_unref(script);
         }
+        frame_polls_clear();
+    }
+
+    // Frame channel (see WebViewHost::web_view_register_frame_channel).
+    // shortcut: queues are capped, not pruned when a frame goes away; a frame
+    // that never polls again keeps at most kFrameQueueMax items until the
+    // handlers are removed.
+    static constexpr size_t kFrameQueueMax = 1000;
+    struct FramePollData {
+        GtkWebViewHost* host;
+        std::string prefix;
+    };
+    std::map<std::string, std::deque<std::string>> m_frame_queues;
+    std::map<std::string, WebKitScriptMessageReply*> m_frame_polls;
+
+    static bool
+    frame_id_valid(const std::string& id)
+    {
+        if(id.empty() || id.size() > 64) return false;
+        for(unsigned char c : id) {
+            if(!std::isalnum(c)) return false;
+        }
+        return true;
+    }
+
+    static void
+    frame_reply(WebKitScriptMessageReply* reply, const std::string& text)
+    {
+        JSCContext* context = jsc_context_new();
+        JSCValue* value = jsc_value_new_string(context, text.c_str());
+        webkit_script_message_reply_return_value(reply, value);
+        g_object_unref(value);
+        g_object_unref(context);
+        webkit_script_message_reply_unref(reply);
+    }
+
+    void
+    frame_enqueue(const std::string& key, const std::string& body, const std::string& argument0_json)
+    {
+        std::string item = "{\"b\":";
+        auto quote = [](const std::string& text) {
+            char* json = nullptr;
+            JSCContext* context = jsc_context_new();
+            JSCValue* value = jsc_value_new_string(context, text.c_str());
+            json = jsc_value_to_json(value, 0);
+            std::string result = json ? json : "\"\"";
+            g_free(json);
+            g_object_unref(value);
+            g_object_unref(context);
+            return result;
+        };
+        item += quote(body) + ",\"a\":" + quote(argument0_json) + "}";
+        auto poll = m_frame_polls.find(key);
+        if(poll != m_frame_polls.end()) {
+            WebKitScriptMessageReply* reply = poll->second;
+            m_frame_polls.erase(poll);
+            frame_reply(reply, item);
+            return;
+        }
+        auto& queue = m_frame_queues[key];
+        if(queue.size() >= kFrameQueueMax) queue.pop_front();
+        queue.push_back(std::move(item));
+    }
+
+    gboolean
+    frame_poll(const std::string& prefix, JSCValue* value, WebKitScriptMessageReply* reply)
+    {
+        char* text = jsc_value_to_string(value);
+        std::string message = text ? text : "";
+        g_free(text);
+        // {"frame":"<alphanumeric id>"}; the id is only a queue key.
+        const std::string marker = "\"frame\":\"";
+        const auto start = message.find(marker);
+        const auto end = start == std::string::npos
+            ? std::string::npos : message.find('"', start + marker.size());
+        const std::string id = end == std::string::npos
+            ? std::string() : message.substr(start + marker.size(), end - start - marker.size());
+        if(!frame_id_valid(id)) {
+            frame_reply(webkit_script_message_reply_ref(reply), "");
+            return TRUE;
+        }
+        const std::string key = prefix + id;
+        auto stale = m_frame_polls.find(key);
+        if(stale != m_frame_polls.end()) {
+            frame_reply(stale->second, "");
+            m_frame_polls.erase(stale);
+        }
+        auto queue = m_frame_queues.find(key);
+        if(queue != m_frame_queues.end() && !queue->second.empty()) {
+            std::string item = std::move(queue->second.front());
+            queue->second.pop_front();
+            frame_reply(webkit_script_message_reply_ref(reply), item);
+            return TRUE;
+        }
+        m_frame_polls[key] = webkit_script_message_reply_ref(reply);
+        return TRUE;
+    }
+
+    void
+    frame_polls_clear()
+    {
+        for(auto& [key, reply] : m_frame_polls) {
+            webkit_script_message_reply_unref(reply);
+        }
+        m_frame_polls.clear();
+        m_frame_queues.clear();
+    }
+
+    bool
+    web_view_register_frame_channel(
+        const std::string& poll_handler_name, const std::string& world_prefix) override
+    {
+        WebKitUserContentManager* user_content_manager =
+            webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(m_web_view));
+        if(!webkit_user_content_manager_register_script_message_handler_with_reply(
+            user_content_manager, poll_handler_name.c_str(), nullptr)) {
+            return false;
+        }
+        auto* data = new FramePollData{this, world_prefix};
+        const gulong signal_handler = g_signal_connect_data(
+            user_content_manager,
+            ("script-message-with-reply-received::" + poll_handler_name).c_str(),
+            G_CALLBACK(frame_poll_callback), data,
+            [](gpointer ptr, GClosure*) { delete static_cast<FramePollData*>(ptr); },
+            static_cast<GConnectFlags>(0));
+        m_signal_handlers.emplace_back(
+            WEBKIT_USER_CONTENT_MANAGER(g_object_ref(user_content_manager)),
+            signal_handler);
+        m_registered_handlers.push_back({ poll_handler_name, std::string() });
+        return true;
     }
 
     void
@@ -70,6 +207,10 @@ public:
     ) override
     {
         OpaqueWebView* webview = m_web_view;
+        if(script_world.compare(0, 12, "orion-frame:") == 0) {
+            frame_enqueue(script_world, body, argument0_json);
+            return;
+        }
         GVariantDict arguments_dict;
         g_variant_dict_init(&arguments_dict, NULL);
         g_variant_dict_insert_value(&arguments_dict, "arg0", g_variant_new_string(argument0_json.c_str()));
@@ -313,8 +454,17 @@ public:
                 handler.world.empty() ? nullptr : handler.world.c_str());
         }
         m_registered_handlers.clear();
+        frame_polls_clear();
     }
 };
+
+static gboolean
+frame_poll_callback(
+    WebKitUserContentManager*, JSCValue* value, WebKitScriptMessageReply* reply, gpointer user_data)
+{
+    auto* data = static_cast<GtkWebViewHost::FramePollData*>(user_data);
+    return data->host->frame_poll(data->prefix, value, reply);
+}
 
 } // namespace
 
