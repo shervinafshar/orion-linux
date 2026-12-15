@@ -13,6 +13,7 @@ namespace {
 
 struct DataCollectionPermissions {
     std::optional<std::vector<std::string>> required;
+    std::optional<std::vector<std::string>> optional;
 };
 
 struct FirefoxSpecificSettings {
@@ -124,7 +125,33 @@ PermissionsImpl::request(
             ask_origins.push_back(origin);
         }
     }
-    if(ask_permissions.empty() && ask_origins.empty()) {
+    // data_collection categories: only the manifest's optional ones can be asked.
+    std::vector<std::string> ask_data;
+    if(permissions.data_collection) {
+        std::vector<std::string> optional_data;
+        const auto manifest_data = extension->resources().data_for_path("manifest.json");
+        if(manifest_data) {
+            const std::string manifest_json(
+                reinterpret_cast<const char*>(manifest_data->data), manifest_data->datalen);
+            auto manifest = rfl::json::read<PermissionManifest>(manifest_json);
+            if(manifest && manifest->browser_specific_settings
+                && manifest->browser_specific_settings->gecko
+                && manifest->browser_specific_settings->gecko->data_collection_permissions) {
+                optional_data = manifest->browser_specific_settings->gecko->data_collection_permissions
+                                    ->optional.value_or(std::vector<std::string>());
+            }
+        }
+        const auto active_data = active.data_collection.value_or(std::vector<std::string>());
+        for(const auto& category : *permissions.data_collection) {
+            if(in(active_data, category)) continue;
+            if(!in(optional_data, category)) {
+                promise.reject("Only data collection permissions specified in the manifest may be requested.");
+                return;
+            }
+            ask_data.push_back(category);
+        }
+    }
+    if(ask_permissions.empty() && ask_origins.empty() && ask_data.empty()) {
         promise.resolve(true);
         return;
     }
@@ -140,18 +167,19 @@ PermissionsImpl::request(
         .extension_name = extension->default_title().value_or(extension_id),
         .permissions = ask_permissions,
         .origins = ask_origins,
+        .data_collection = ask_data,
     };
     std::weak_ptr<bool> alive = m_alive;
-    provider->prompt(prompt, [this, alive, promise, extension_id, ask_permissions, ask_origins](bool allowed) {
+    provider->prompt(prompt, [this, alive, promise, extension_id, ask_permissions, ask_origins, ask_data](bool allowed) {
         auto a = alive.lock();
         if(!a || !*a) return;
         if(!allowed) {
             promise.resolve(false);
             return;
         }
-        GrantedPermissions::instance().add(extension_id, {.permissions = ask_permissions, .origins = ask_origins});
+        GrantedPermissions::instance().add(extension_id, {.permissions = ask_permissions, .origins = ask_origins, .data_collection = ask_data});
         promise.resolve(true);
-        const v2::PermissionSetStorage added{.permissions = ask_permissions, .origins = ask_origins, .data_collection = std::nullopt};
+        const v2::PermissionSetStorage added{.permissions = ask_permissions, .origins = ask_origins, .data_collection = ask_data};
         onAdded.notify_extension(extension_id, v2::from_storage(added));
     });
 }
@@ -169,11 +197,12 @@ PermissionsImpl::remove(
     GrantedPermissions::Grants grants{
         .permissions = permissions.permissions ? *permissions.permissions : std::vector<std::string>(),
         .origins = permissions.origins ? *permissions.origins : std::vector<std::string>(),
+        .data_collection = permissions.data_collection ? std::optional(*permissions.data_collection) : std::nullopt,
     };
     const bool removed = GrantedPermissions::instance().remove(extension_id, grants);
     promise.resolve(removed);
     if(removed) {
-        const v2::PermissionSetStorage set{.permissions = grants.permissions, .origins = grants.origins, .data_collection = std::nullopt};
+        const v2::PermissionSetStorage set{.permissions = grants.permissions, .origins = grants.origins, .data_collection = grants.data_collection};
         onRemoved.notify_extension(extension_id, v2::from_storage(set));
     }
 }
@@ -256,8 +285,12 @@ PermissionsImpl::active_permissions_for(const std::string& extension_id) const
     for(const auto& content_script : extension->content_scripts()) {
         origins.insert(content_script.matches.begin(), content_script.matches.end());
     }
-    for(const auto& origin : GrantedPermissions::instance().get(extension_id).origins) {
+    const auto granted = GrantedPermissions::instance().get(extension_id);
+    for(const auto& origin : granted.origins) {
         origins.insert(origin);
+    }
+    for(const auto& category : granted.data_collection.value_or(std::vector<std::string>())) {
+        data_collection.insert(category);
     }
 
     return {

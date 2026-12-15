@@ -2,6 +2,7 @@
 
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,8 @@ public:
     struct Grants {
         std::vector<std::string> permissions;
         std::vector<std::string> origins;
+        // Firefox data_collection_permissions categories the user allowed.
+        std::optional<std::vector<std::string>> data_collection;
     };
 
     static GrantedPermissions& instance();

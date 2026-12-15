@@ -83,7 +83,8 @@ GrantedPermissions::save(const std::string& extension_id)
     const Grants& grants = m_grants[extension_id];
     const std::filesystem::path path = std::filesystem::path(m_directory) / file_name_for(extension_id);
     std::error_code ec;
-    if(grants.permissions.empty() && grants.origins.empty()) {
+    if(grants.permissions.empty() && grants.origins.empty()
+       && grants.data_collection.value_or(std::vector<std::string>()).empty()) {
         std::filesystem::remove(path, ec);
         return;
     }
@@ -114,6 +115,10 @@ GrantedPermissions::add(const std::string& extension_id, const Grants& grants)
     Grants& current = load(extension_id);
     add_unique(current.permissions, grants.permissions);
     add_unique(current.origins, grants.origins);
+    if(grants.data_collection) {
+        if(!current.data_collection) current.data_collection.emplace();
+        add_unique(*current.data_collection, *grants.data_collection);
+    }
     save(extension_id);
 }
 
@@ -124,8 +129,12 @@ GrantedPermissions::remove(const std::string& extension_id, const Grants& grants
     Grants& current = load(extension_id);
     const bool removed_permissions = remove_values(current.permissions, grants.permissions);
     const bool removed_origins = remove_values(current.origins, grants.origins);
+    bool removed_data = false;
+    if(grants.data_collection && current.data_collection) {
+        removed_data = remove_values(*current.data_collection, *grants.data_collection);
+    }
     save(extension_id);
-    return removed_permissions || removed_origins;
+    return removed_permissions || removed_origins || removed_data;
 }
 
 } // namespace WebExtensions
