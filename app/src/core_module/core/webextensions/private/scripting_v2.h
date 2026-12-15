@@ -24,6 +24,12 @@ public:
         v2::Promise<std::vector<v2::ScriptingInjectionResult>> promise,
         const v2::ScriptingScriptInjection& injection,
         const std::string* func) override;
+    // The MV2 tabs.executeScript / insertCSS / removeCSS: one tab (the
+    // calling window's active tab when tabId is null), main frame only.
+    void tabs_execute_script(
+        v2::Promise<std::vector<rfl::Generic>> promise, const int* tab_id, const v2::TabsInjectDetails& details);
+    void tabs_inject_css(
+        v2::Promise<void> promise, const int* tab_id, const std::string* code, const std::string* file, bool remove);
     void insertCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
     void removeCSS(v2::Promise<void> promise, const v2::ScriptingCSSInjection& injection) override;
     void registerContentScripts(
