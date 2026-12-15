@@ -22,6 +22,9 @@ std::string ui_locale();
 std::map<std::string, std::string> extension_messages_json(const WebExtension& extension);
 
 // Replaces __MSG_name__ in a manifest string with the localized message.
-std::string localize_manifest_string(const WebExtension& extension, const std::string& text);
+// With json_escape the text is JSON source and each message is escaped for
+// use inside a JSON string.
+std::string localize_manifest_string(
+    const WebExtension& extension, const std::string& text, bool json_escape = false);
 
 } // namespace WebExtensions
