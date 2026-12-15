@@ -1,0 +1,24 @@
+[AdditionalProperties=false]
+dictionary Command {
+    optional string name;
+    optional string description;
+    optional string shortcut;
+};
+
+callback CommandsListCallback = void(sequence<Command> commands);
+callback CommandListener = void(string command, optional tabs.Tab tab);
+
+[Tags=Chrome,Firefox,BackgroundScript,ExtensionPage]
+[Global="commands"]
+interface Commands {
+    [Implementation=JavaScript("Commands.getAll")]
+    function Promise<sequence<Command>> getAll();
+
+    [Tags=Chrome]
+    [Implementation=JavaScript("Commands.getAll")]
+    function void getAll(CommandsListCallback callback);
+
+    // Declared so extensions can register listeners. Keyboard shortcuts
+    // do not fire it yet.
+    event onCommand: CommandListener;
+};

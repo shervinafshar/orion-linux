@@ -152,6 +152,7 @@ add_interface_v2(
     PREFIX webkit_bridge_v2
 
     core/webkit_bridge/codegen/alarms.idlv2
+    core/webkit_bridge/codegen/commands.idlv2
     core/webkit_bridge/codegen/contextmenus.idlv2
     core/webkit_bridge/codegen/runtime.idlv2
     core/webkit_bridge/codegen/permissions.idlv2
@@ -219,6 +220,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/webextensions/granted_permissions.cpp
     core/webextensions/registered_content_scripts.cpp
     core/webextensions/private/alarms.cpp
+    core/webextensions/private/commands.cpp
     core/webextensions/private/action_v2.cpp
     core/webextensions/private/extension_api.cpp
     core/webextensions/private/permissions.cpp
