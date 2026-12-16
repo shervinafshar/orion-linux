@@ -20,6 +20,7 @@
 #include <cassert>
 #include <cctype>
 #include <cstring>
+#include <random>
 
 using namespace orion;
 
@@ -31,6 +32,7 @@ struct NativeCallMessage {
     std::string function;
     std::string arguments;
     int promise = 0;
+    std::optional<std::string> frame;
 };
 
 struct NativeEventMessage {
@@ -40,6 +42,7 @@ struct NativeEventMessage {
     std::string command;
     std::optional<std::string> arguments;
     int listener = 0;
+    std::optional<std::string> frame;
 };
 
 namespace {
@@ -48,6 +51,23 @@ std::string
 content_script_world(const orion::ExtensionId& extension_id)
 {
     return "WebExtensionContentScript:" + extension_id.value;
+}
+
+constexpr const char* kFrameWorldPrefix = "orion-frame:";
+
+// For a frame channel context the script world is "orion-frame:<ext>:" and
+// the message names its frame; the world then addresses that frame's queue.
+bool
+frame_script_world(const std::string& base, const std::optional<std::string>& frame, std::string& world)
+{
+    world = base;
+    if(base.compare(0, 12, kFrameWorldPrefix) != 0) return true;
+    if(!frame || frame->empty() || frame->size() > 64) return false;
+    for(unsigned char c : *frame) {
+        if(!std::isalnum(c)) return false;
+    }
+    world += *frame;
+    return true;
 }
 
 std::string
@@ -281,6 +301,56 @@ on_page_script_request(const std::string& message_json, void* user_data)
         [done](bool ok, const std::string&) { done(ok); });
 }
 
+// An extension document inside a web page (for example Vimium's help dialog
+// iframe) is a frame the host cannot address with web_view_call, and the
+// message handlers cannot tell which frame posted. So such a frame (its URL
+// matches the extension's own scheme and id, and its parent is cross-origin)
+// talks to three handlers whose names carry a per-web-view, per-extension
+// secret that only this script knows: calls and events post to two of them,
+// replies and events come back by long-polling the third (a reply handler
+// answers the frame that asked). The page cannot read the frame's script, so
+// it cannot reach the handlers; shortcut: the names are not hidden from
+// the page by a separate world, only unguessable.
+std::string
+frame_channel_shim(const std::string& call, const std::string& event, const std::string& poll)
+{
+    const std::string calls = rfl::json::write(std::vector<std::string>{
+        profile_handler_name("nativeCallBridge", v2::SecurityProfile::ExtensionPage),
+        profile_handler_name("nativeCallBridge", v2::SecurityProfile::BackgroundScript)});
+    const std::string events = rfl::json::write(std::vector<std::string>{
+        profile_handler_name("nativeEventBridge", v2::SecurityProfile::ExtensionPage),
+        profile_handler_name("nativeEventBridge", v2::SecurityProfile::BackgroundScript)});
+    return "(function(){let cross=false;try{void window.parent.location.href;}catch(e){cross=true;}"
+        "if(window===window.top||!cross||!window.webkit||!window.webkit.messageHandlers)return;"
+        "const real=window.webkit.messageHandlers;"
+        "const CALL=" + rfl::json::write(call) + ",EVENT=" + rfl::json::write(event) + ",POLL=" + rfl::json::write(poll) + ";"
+        "if(!real[CALL]||!real[POLL])return;"
+        "const fid=Array.from(crypto.getRandomValues(new Uint8Array(12)),function(b){return b.toString(16).padStart(2,\"0\");}).join(\"\");"
+        "const route=new Map();" + calls + ".forEach(function(n){if(real[n])route.set(real[n],real[CALL]);});"
+        + events + ".forEach(function(n){if(real[n])route.set(real[n],real[EVENT]);});"
+        "const proto=Object.getPrototypeOf(real[CALL]);const post=proto.postMessage;"
+        "proto.postMessage=function(text){const target=route.get(this);if(!target)return post.call(this,text);"
+        "const p=JSON.parse(text);p.frame=fid;return post.call(target,JSON.stringify(p));};"
+        "const poll=function(){post.call(real[POLL],JSON.stringify({frame:fid})).then(function(r){"
+        "if(r){const m=JSON.parse(r);const b=m.b.indexOf(\"__bridge_v2__\")===0?window.__bridge_v2__:window.__bridge__;"
+        "if(b){if(m.b.indexOf(\"handleNotify\")>=0)b.handleNotify(m.a);else b.handlePromise(m.a);}}poll();},"
+        "function(){setTimeout(poll,1000);});};poll();})();";
+}
+
+std::string
+random_hex(size_t bytes)
+{
+    std::random_device device;
+    static const char digits[] = "0123456789abcdef";
+    std::string result;
+    for(size_t i = 0; i < bytes; ++i) {
+        const unsigned value = device() & 0xff;
+        result += digits[value >> 4];
+        result += digits[value & 15];
+    }
+    return result;
+}
+
 } // namespace
 
 class NativeBridgeContext {
@@ -371,13 +441,18 @@ NativeBridgeContext::on_native_call(const std::string& message_json)
         orion::log_debug("WebExtensions: ->%s.%s(%s) -> Promise{%d}", clazz.c_str(), function.c_str(), arguments_json.c_str(), promise);
     }
 #endif
+    std::string script_world;
+    if(!frame_script_world(m_script_world, payload.frame, script_world)) {
+        handle_error("invalid frame");
+        return;
+    }
     const bool is_v2 = payload.version.value_or(1) == 2;
     const auto permissions = permissions_for_extension(*extension_id);
     const auto impls = WebExtensions::make_implementations(runtime);
     const auto impls_v2 = WebExtensions::v2::make_implementations(runtime);
     const bool handled = is_v2
-        ? v2::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, m_script_world, m_security_profile, permissions, impls_v2, error)
-        : WebExtensions::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, m_script_world, impls, error);
+        ? v2::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, script_world, m_security_profile, permissions, impls_v2, error)
+        : WebExtensions::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, script_world, impls, error);
     if(!handled) {
         error = "while calling " + clazz + "." + function + "(" + arguments_json +  "): " + error;
         handle_error(error);
@@ -386,10 +461,10 @@ NativeBridgeContext::on_native_call(const std::string& message_json)
         if(is_v2) {
             v2::Promise<void>{
                 extension_id->value, *web_view_bridge, promise,
-                m_script_world, m_security_profile}.reject(error);
+                script_world, m_security_profile}.reject(error);
         } else {
             WebExtensions::Promise<void>{
-                *web_view_bridge, promise, m_script_world}.reject(error);
+                *web_view_bridge, promise, script_world}.reject(error);
         }
         return;
     }
@@ -429,13 +504,18 @@ NativeBridgeContext::on_native_event(const std::string& message_json)
     //orion::log_debug("WebExtensions: received JSON: %s", message_json.c_str());
     //orion::log_debug("WebExtensions: %s %s::%s -> Event{%d}", command.c_str(), clazz.c_str(), event.c_str(), listener);
 #endif
+    std::string script_world;
+    if(!frame_script_world(m_script_world, payload.frame, script_world)) {
+        handle_error("invalid frame");
+        return;
+    }
     const bool is_v2 = payload.version.value_or(1) == 2;
     const auto permissions = permissions_for_extension(*extension_id);
     const auto impls = WebExtensions::make_implementations(runtime);
     const auto impls_v2 = WebExtensions::v2::make_implementations(runtime);
     const bool handled = is_v2
-        ? v2::native_event_bridge_received(listener, clazz, event, command, registration_arguments_json, *web_view_bridge, extension_id->value, m_script_world, m_security_profile, permissions, impls_v2, error)
-        : WebExtensions::native_event_bridge_received(listener, clazz, event, command, *web_view_bridge, extension_id->value, m_script_world, impls, error);
+        ? v2::native_event_bridge_received(listener, clazz, event, command, registration_arguments_json, *web_view_bridge, extension_id->value, script_world, m_security_profile, permissions, impls_v2, error)
+        : WebExtensions::native_event_bridge_received(listener, clazz, event, command, *web_view_bridge, extension_id->value, script_world, impls, error);
     if(!handled) {
         error = "while calling " + clazz + "." + event + "." + command + "(" + std::to_string(listener) +  "): " + error;
         handle_error(error);
@@ -941,6 +1021,27 @@ WebExtensionsRuntimeImpl::configure_web_view(
         if(!known) m_configured_web_views.push_back(self);
     }
 
+    // Added first so it wraps the bridge before any extension script calls it.
+    struct FrameChannel {
+        orion::ExtensionId extension_id;
+        std::string call, event, poll, world_prefix;
+    };
+    std::vector<FrameChannel> frame_channels;
+    for(const auto& weakref : m_extension_list.value_or(WebExtensionList())) {
+        auto extension = weakref.lock();
+        if(!extension) continue;
+        const auto& id = extension->extension_id();
+        const std::string suffix = content_script_handler_name("", id) + "_" + random_hex(16);
+        FrameChannel channel{id, "orionFrameCall" + suffix, "orionFrameEvent" + suffix,
+            "orionFramePoll" + suffix, std::string(kFrameWorldPrefix) + id.value + ":"};
+        web_view_bridge.web_view_add_script(
+            {extension->resources().scheme() + "://" + id.value + "/*"}, {},
+            frame_channel_shim(channel.call, channel.event, channel.poll), {},
+            WebViewScriptInjectionTime::document_start,
+            WebViewScriptFrames::all_frames);
+        frame_channels.push_back(std::move(channel));
+    }
+
     // Websites with Compatibility Mode on: no content script runs there.
     std::vector<std::string> compat_block_list;
     for(const auto& site : m_compat_sites) {
@@ -1230,6 +1331,20 @@ WebExtensionsRuntimeImpl::configure_web_view(
     };
     register_profile_bridge(v2::SecurityProfile::ExtensionPage);
     register_profile_bridge(v2::SecurityProfile::BackgroundScript);
+
+    // Frame channel for extension documents embedded in web pages.
+    for(const auto& channel : frame_channels) {
+        if(!web_view_bridge.web_view_register_frame_channel(channel.poll, channel.world_prefix)) continue;
+        auto context = std::make_shared<NativeBridgeContext>(
+            web_view_bridge, extensions, profile_world,
+            channel.world_prefix, channel.extension_id, v2::SecurityProfile::ExtensionPage);
+        web_view_bridge.web_view_register_script_message_handler(
+            channel.call, on_native_call,
+            new std::shared_ptr<NativeBridgeContext>(context), destroy_data);
+        web_view_bridge.web_view_register_script_message_handler(
+            channel.event, on_native_event,
+            new std::shared_ptr<NativeBridgeContext>(context), destroy_data);
+    }
 
     for(const auto& bridge : content_script_bridges) {
         auto content_context = std::make_shared<NativeBridgeContext>(
