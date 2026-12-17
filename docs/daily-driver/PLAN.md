@@ -113,17 +113,34 @@ First pass (source check, 2026-12-14): see [PARITY.md](PARITY.md). Order of work
 
 Asked for on 2026-12-14 ("Do all"). Small ones first, then medium, then the extension sweep.
 
-| # | Item | Today | Branch |
+| # | Item | Status | Branch |
 |---|---|---|---|
-| 1 | Open external links in the last active / default profile | setting does nothing | `fix/external-links-profile` |
-| 2 | Copy Link with Highlight (text fragment) | missing | `feat/copy-link-highlight` |
-| 3 | Console errors indicator | missing | `feat/console-errors-indicator` |
-| 4 | Privacy Report badge (blocked count on the shield) | missing | `feat/privacy-badge` |
-| 5 | Dynamic window color (toolbar takes the page color) | setting does nothing | `feat/dynamic-window-color` |
-| 6 | Tab Groups (named windows) | partial | `feat/tab-groups` |
-| 7 | External link previews | setting does nothing | `feat/external-link-previews` |
-| 8 | YouTube ad-block userscript | missing | `feat/youtube-adblock` |
-| 9 | Extension Compatibility Mode | missing | `feat/ext-compat-mode` |
-| 10 | Top 20 real extensions on the daily build; fix what breaks | not done | one branch per fix |
+| 1 | Open external links in the last active / default profile | done | `fix/external-links-profile` |
+| 2 | Copy Link with Highlight (text fragment) | done | `feat/copy-link-highlight` |
+| 3 | Console errors indicator | done | `feat/console-errors-indicator` |
+| 4 | Privacy Report badge (blocked count on the shield) | done | `feat/privacy-badge` |
+| 5 | Dynamic window color (toolbar takes the page color) | done | `feat/dynamic-window-color` |
+| 6 | Tab Groups (named windows) | done | `feat/tab-groups` |
+| 7 | External link previews | done | `feat/external-link-previews` |
+| 8 | YouTube ad-block userscript | done | `feat/youtube-adblock` |
+| 9 | Extension Compatibility Mode | done | `feat/ext-compat-mode` |
+| 10 | Top 20 real extensions on the daily build; fix what breaks | done | one branch per fix |
+
+Status (2026-12-17): items 1 to 10 are done and merged into `daily`.
+
+Extensions that work on the daily build: uBlock Origin (request blocking works), ClearURLs, Dark Reader, Privacy Badger, Tampermonkey, Violentmonkey, Stylus, Vimium (hints and help), SponsorBlock, Return YouTube Dislike, LocalCDN, Consent-O-Matic, Imagus, Enhancer for YouTube. 1Password has no Orion bug left. Compatibility Mode turns extensions off per site, like Mac.
+
+Open extension gaps (details in [FIXES.md](FIXES.md)):
+
+- Early-request blocking: being fixed on `fix/ext-webrequest-early-requests`.
+- Content-script registration drops message handlers in tabs that are already open.
+- uBlock Origin logs one native-call-failed error at startup.
+- ClearURLs stripping right after a restart is unproven.
+
+Upstream: PRs #8 and #9 merged, #12 (printing) open, Discussion #13 posted.
+
+Blocked on Shervin's machine: Wayland GPU check, camera and microphone, Bitwarden login, 1Password signed-in test, dogfooding.
+
+Deferred: sync.
 
 Not possible here: Picture-in-Picture and Float on Top (WebKitGTK / Wayland), Summarize Page (needs a Kagi login), Orion+ (paid).
