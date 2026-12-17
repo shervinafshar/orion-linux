@@ -35,7 +35,11 @@
 #define ORION_CONSOLE_ERROR_MESSAGE "orion-console-error"
 #define ORION_WEBREQUEST_CHANNEL_MESSAGE "orion-webrequest-channel"
 #define DECIDE_TIMEOUT_MS 1000
-#define FIRST_DECIDE_TIMEOUT_MS 3000 // an extension may still be starting
+// In the first STARTUP_WINDOW_MS of the process the browser may hold a
+// request until an extension's blocking listener exists (it holds for at
+// most 6 s after launch), so wait longer than that.
+#define STARTUP_WINDOW_MS 9000
+#define STARTUP_DECIDE_TIMEOUT_MS 8000
 #define REFRESH_EMPTY_US 500000     // no listener yet: ask again soon
 #define REFRESH_US 5000000          // listeners may have changed
 
@@ -193,7 +197,7 @@ filters_want(const PageState& state, const std::string& url, const std::string& 
     return false;
 }
 
-bool first_decide = true; // the first decide request of this process
+const gint64 process_start_us = g_get_monotonic_time(); // when this library was loaded
 
 // The page's filters are unknown, or old enough that a listener may have
 // been added or removed since (extensions register listeners after startup).
@@ -304,8 +308,8 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
 {
     g_variant_ref_sink(params);
     const gint64 start = g_get_monotonic_time();
-    const gint64 deadline = start + (first_decide ? FIRST_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
-    first_decide = false; // the longer wait is for the first request only
+    const bool starting = start < process_start_us + STARTUP_WINDOW_MS * 1000;
+    const gint64 deadline = start + (starting ? STARTUP_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
     // Only in the first moments of a new process: the channel reply comes
     // through the main loop. Nothing is parsed yet, so the nested loop is safe.
     while (!channel_ready && g_get_monotonic_time() < deadline) g_main_context_iteration(NULL, FALSE);
@@ -346,6 +350,7 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
                     std::vector<Filter> filters;
                     parse_reply(answer, out, &filters);
                     state->filters = std::move(filters);
+                    if (debug_enabled()) g_printerr("orion-wr: %zu filters in reply\n", state->filters.size());
                     ok = true;
                 }
                 g_variant_unref(answer);

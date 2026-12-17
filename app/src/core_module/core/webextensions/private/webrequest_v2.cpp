@@ -165,6 +165,29 @@ merge_response(WebRequestDecision& decision, const std::string& response_json)
     }
 }
 
+// True when the registration's filter has a url pattern for web traffic
+// (http, https, ws, wss, <all_urls>). Extensions often register an early
+// listener for their own moz-extension:// resources; that one says nothing
+// about the listener that filters pages.
+bool
+registration_sees_web(const std::string& arguments_json)
+{
+    auto arguments = rfl::json::read<rfl::Generic>(arguments_json);
+    if(!arguments) return false;
+    auto object = arguments->to_object();
+    if(!object) return false;
+    auto filter = object->get("filter");
+    if(!filter) return false;
+    auto filter_object = filter->to_object();
+    if(!filter_object) return false;
+    auto urls = string_list(*filter_object, "urls");
+    if(!urls) return false;
+    return std::any_of(urls->begin(), urls->end(), [](const std::string& p) {
+        return p == "<all_urls>" || p.rfind("*://", 0) == 0 || p.rfind("http://", 0) == 0 || p.rfind("https://", 0) == 0
+            || p.rfind("ws://", 0) == 0 || p.rfind("wss://", 0) == 0;
+    });
+}
+
 } // namespace
 
 const std::vector<std::string>&
@@ -414,6 +437,34 @@ WebRequestV2Impl::blocking_filters()
             });
     }
     return filters;
+}
+
+bool
+WebRequestV2Impl::blocking_pending(const std::string& url)
+{
+    auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
+    const auto extensions = runtime->get_extensions();
+    if(!extensions) return true;
+    const UrlParts parts = split_url(url);
+    for(const auto& weak_extension : *extensions) {
+        auto extension = weak_extension.lock();
+        if(!extension) continue;
+        const auto permissions = extension->permissions();
+        if(std::find(permissions.begin(), permissions.end(), "webRequestBlocking") == permissions.end()) continue;
+        if(!extension->background_page_uri() && !extension->background_service_worker_uri()
+            && extension->background_script_uris().empty()) continue;
+        const auto& patterns = host_patterns(extension);
+        if(!std::any_of(patterns.begin(), patterns.end(), [&](const std::string& p){ return pattern_matches(p, parts); })) continue;
+        bool registered = false;
+        onBeforeRequest.for_each_extension_registration(extension->extension_id().value,
+            [&](orion::bridge::WebViewBridge&, int, const auto& registration) {
+                if(registration_blocking(registration.arguments_json) && registration_sees_web(registration.arguments_json)) {
+                    registered = true;
+                }
+            });
+        if(!registered) return true;
+    }
+    return false;
 }
 
 void

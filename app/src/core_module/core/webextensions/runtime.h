@@ -90,6 +90,10 @@ public:
     virtual void web_view_request_blocking(
         int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done) = 0;
     virtual std::vector<WebRequestBlockingFilter> web_request_blocking_filters() = 0;
+    // True while an extension that asked for webRequestBlocking and can see
+    // url has not yet registered a blocking onBeforeRequest listener (or the
+    // extension list is not loaded). The host holds early requests while so.
+    virtual bool web_request_blocking_pending(const std::string& url) = 0;
 
 protected:
     static std::shared_ptr<WebExtension> make_extension(

@@ -169,6 +169,13 @@ public:
     {
         return WebRequestV2Impl::blocking_filters();
     }
+    bool web_request_blocking_pending(const std::string& url) override
+    {
+        // The installed extensions are not all added yet: the list exists
+        // (empty) before the first one is.
+        if(!m_installed_extensions_loaded) return true;
+        return WebRequestV2Impl::blocking_pending(url);
+    }
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
     async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);
@@ -187,6 +194,8 @@ private:
     std::map<orion::ExtensionId, std::shared_ptr<WebExtension>> m_extensions;
     std::optional<WebExtensionList> m_extension_list;
     std::vector<std::function<void()>> m_pending_ready_replies;
+    // True once the installed extensions of the profile are all added.
+    bool m_installed_extensions_loaded = false;
     // Web views configured so far. When the extension set changes they are
     // configured again, so a newly installed or enabled extension's content
     // scripts apply without restarting the browser.

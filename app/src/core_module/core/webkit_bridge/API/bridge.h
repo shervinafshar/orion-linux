@@ -940,6 +940,9 @@ public:
         const WebExtensions::WebRequestEvent& event,
         std::function<void(WebExtensions::WebRequestDecision)> done) const;
     std::vector<WebExtensions::WebRequestBlockingFilter> web_request_blocking_filters() const;
+    // True when a tab's request to url should wait for an extension's
+    // blocking listener that is still starting. False for non-tab views.
+    bool web_request_blocking_pending(const std::string& url) const;
 
 private:
     explicit WebViewBridge(ProfileWorld& parent);

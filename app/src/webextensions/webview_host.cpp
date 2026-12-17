@@ -33,6 +33,13 @@ namespace orion {
 
 namespace {
 
+// Blocking webRequest: requests in the first HOLD_WINDOW after launch wait
+// for an extension's blocking listener that is still starting. The web
+// process waits longer than this (orion_web_process_extension.cpp).
+const gint64 g_process_start_us = g_get_monotonic_time();
+constexpr gint64 HOLD_WINDOW_US = 6 * G_USEC_PER_SEC;
+constexpr guint HOLD_POLL_MS = 20;
+
 struct ScriptMessageHandlerData {
     bridge::WebViewHost::WebViewMessageHandler message_handler;
     void* context;
@@ -663,6 +670,50 @@ public:
         event = with_document(std::move(event));
         WebKitWebView* view = WEBKIT_WEB_VIEW(m_web_view);
         g_object_ref(view);
+        // In the first seconds after launch an extension's blocking listener
+        // may not exist yet. Hold the request until it does (or the window
+        // ends) so early requests are filtered too, as in Firefox.
+        if(g_get_monotonic_time() < process_start() + HOLD_WINDOW_US && bridge->web_request_blocking_pending(event.url)) {
+            struct Held {
+                std::weak_ptr<bridge::WebViewBridge> bridge;
+                WebKitWebView* view;
+                WebExtensions::WebRequestEvent event;
+                std::function<void(GVariant*)> reply;
+            };
+            auto* held = new Held{bridge, view, std::move(event), std::move(reply)};
+            g_timeout_add(HOLD_POLL_MS, [](gpointer data) -> gboolean {
+                auto* h = static_cast<Held*>(data);
+                auto bridge = h->bridge.lock();
+                if(bridge && g_get_monotonic_time() < process_start() + HOLD_WINDOW_US
+                    && bridge->web_request_blocking_pending(h->event.url)) {
+                    return G_SOURCE_CONTINUE;
+                }
+                if(bridge) {
+                    decide_now(bridge, h->view, std::move(h->event), std::move(h->reply));
+                } else {
+                    h->reply(g_variant_new("(bsa(asas))", FALSE, "", NULL));
+                    g_object_unref(h->view);
+                }
+                delete h;
+                return G_SOURCE_REMOVE;
+            }, held);
+            return;
+        }
+        decide_now(bridge, view, std::move(event), std::move(reply));
+    }
+
+    // When this library was loaded, at launch (monotonic microseconds).
+    static gint64
+    process_start()
+    {
+        return g_process_start_us;
+    }
+
+    // Takes over the reference on view.
+    static void
+    decide_now(std::shared_ptr<bridge::WebViewBridge> bridge, WebKitWebView* view,
+        WebExtensions::WebRequestEvent event, std::function<void(GVariant*)> reply)
+    {
         const bool is_main_frame = event.main_frame;
         const std::string request_url = event.url;
         std::weak_ptr<bridge::WebViewBridge> weak_bridge = bridge;

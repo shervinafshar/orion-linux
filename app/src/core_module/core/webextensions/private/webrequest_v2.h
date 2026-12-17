@@ -36,6 +36,10 @@ public:
     // `done` once with their decision (immediately if there are none).
     void on_request(int64_t tab_id, const WebRequestEvent& event, std::function<void(WebRequestDecision)> done = {});
     std::vector<WebRequestBlockingFilter> blocking_filters();
+    // An extension with the webRequestBlocking permission and a background
+    // that can see url has no blocking onBeforeRequest listener yet, or the
+    // extension list is not loaded: its listener may still be coming.
+    bool blocking_pending(const std::string& url);
 
     void handlerBehaviorChanged(v2::Promise<void> promise) override;
     void __blockingResponse(v2::Promise<void> promise, const std::string& token, const std::string& response) override;

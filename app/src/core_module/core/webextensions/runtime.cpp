@@ -834,6 +834,7 @@ WebExtensionsRuntimeImpl::reload_extensions()
         ? static_cast<WebExtensionsRuntimeImpl*>(world->runtime())
         : nullptr;
     if(!runtime) co_return;
+    runtime->m_installed_extensions_loaded = true;
     runtime->notify_update();
     co_return;
 }
