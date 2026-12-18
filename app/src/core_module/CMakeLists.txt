@@ -447,3 +447,25 @@ install(FILES
 )
 install(EXPORT orion_coreConfig NAMESPACE orion_core:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/orion_core)
 install(TARGETS orion_core)
+
+# Unit tests for core/db and core/profiles_db (run with ctest)
+option(ORION_BUILD_CORE_TESTS "Build orion_core unit tests" ON)
+if(ORION_BUILD_CORE_TESTS)
+    # Db layer only: compiled directly so the test does not need the whole orion_core library.
+    add_executable(orion_core_db_tests
+        core/tests/db_tests.cpp
+        core/db/db.cpp
+        core/db/db_stmt.cpp
+        core/db/db_tx.cpp
+        core/db/db_variant.cpp
+        core/db/db_migration.cpp
+    )
+    set_property(TARGET orion_core_db_tests PROPERTY CXX_STANDARD 20)
+    target_link_libraries(orion_core_db_tests PRIVATE orion_core_interface)
+    add_test(NAME orion_core_db_tests COMMAND orion_core_db_tests)
+
+    add_executable(orion_core_profiles_db_tests core/tests/profiles_db_tests.cpp)
+    set_property(TARGET orion_core_profiles_db_tests PROPERTY CXX_STANDARD 20)
+    target_link_libraries(orion_core_profiles_db_tests PRIVATE orion_core)
+    add_test(NAME orion_core_profiles_db_tests COMMAND orion_core_profiles_db_tests)
+endif()
