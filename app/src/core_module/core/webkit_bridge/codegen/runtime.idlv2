@@ -121,6 +121,7 @@ dictionary SendMessageOptions {
 dictionary MessageSender {
     optional tabs.Tab tab;
     optional integer frameId;
+    optional integer parentFrameId;
     optional string id;
     optional string url;
 
@@ -155,6 +156,7 @@ dictionary RuntimeInternalMessageSender {
     // page in a tab.
     optional any tab;
     optional integer frameId;
+    optional integer parentFrameId;
 };
 
 [AdditionalProperties=false]

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <optional>
 #include <memory>
 
 #include <common/src/coroutine.h>
@@ -13,6 +14,17 @@
 namespace WebExtensions {
 
 class WebExtensionsRuntimeImpl;
+
+// Frame a content script message came from, set by the native call bridge
+// for the duration of one synchronous dispatch. Web views are not frames, so
+// the content script reports its own frame (see frame_sender_shim).
+struct SenderFrame {
+    int frame_id = 0;
+    std::optional<int> parent_frame_id;
+    std::string url;
+};
+const std::optional<SenderFrame>& current_sender_frame();
+void set_current_sender_frame(std::optional<SenderFrame> frame);
 
 class RuntimeImpl : public v2::Runtime {
 public:

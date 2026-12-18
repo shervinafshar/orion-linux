@@ -149,6 +149,7 @@ RuntimeImpl::script_source_for_extension(WebExtension* extension)
         const result = {id: sender.id, url: sender.url, origin: sender.origin};
         if(sender.tab !== undefined && sender.tab !== null) result.tab = sender.tab;
         if(sender.frameId !== undefined && sender.frameId !== null) result.frameId = sender.frameId;
+        if(sender.parentFrameId !== undefined && sender.parentFrameId !== null) result.parentFrameId = sender.parentFrameId;
         return result;
     }
 
@@ -993,6 +994,20 @@ RuntimeImpl::has_extension(const std::string& extension_id) const
     return false;
 }
 
+static thread_local std::optional<SenderFrame> t_sender_frame;
+
+const std::optional<SenderFrame>&
+current_sender_frame()
+{
+    return t_sender_frame;
+}
+
+void
+set_current_sender_frame(std::optional<SenderFrame> frame)
+{
+    t_sender_frame = std::move(frame);
+}
+
 v2::RuntimeInternalMessageSenderStorage
 RuntimeImpl::sender_for(
     const std::string& extension_id,
@@ -1001,7 +1016,9 @@ RuntimeImpl::sender_for(
     v2::RuntimeInternalMessageSenderStorage sender;
     sender.id = extension_id;
     if(!m_profile_world.expired()) {
-        sender.url = webview_bridge.web_view_uri();
+        const std::string tab_url = webview_bridge.web_view_uri();
+        const auto& frame = current_sender_frame();
+        sender.url = frame && !frame->url.empty() ? frame->url : tab_url;
         const orion::Uri uri = orion::Uri::parse_strict(sender.url->c_str());
         if(!uri.scheme().empty() && !uri.authority().empty()) {
             sender.origin = uri.scheme() + "://" + uri.authority();
@@ -1015,15 +1032,16 @@ RuntimeImpl::sender_for(
             if(const auto window_id = webview_bridge.web_view_window_id()) {
                 tab.insert(std::make_pair(std::string("windowId"), rfl::Generic(*window_id)));
             }
-            tab.insert(std::make_pair(std::string("url"), rfl::Generic(*sender.url)));
+            tab.insert(std::make_pair(std::string("url"), rfl::Generic(tab_url)));
             const auto active_tab_id = webview_bridge.web_view_active_tab_id();
             const bool active = active_tab_id && *active_tab_id == *tab_id;
             tab.insert(std::make_pair(std::string("active"), rfl::Generic(active)));
             tab.insert(std::make_pair(std::string("incognito"), rfl::Generic(false)));
             sender.tab = rfl::Generic(std::move(tab));
-            // Content scripts default to the top frame; subframe ids are not
-            // tracked yet.
-            sender.frameId = 0;
+            // Content scripts in iframes report their own frame; anything
+            // else is the top frame.
+            sender.frameId = frame ? frame->frame_id : 0;
+            if(frame) sender.parentFrameId = frame->parent_frame_id;
         }
     }
     return sender;

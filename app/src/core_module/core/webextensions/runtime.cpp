@@ -12,6 +12,7 @@
 #include <core/webextensions/repository.h>
 #include <core/webextensions/registered_content_scripts.h>
 #include <core/webextensions/runtime_impl.h>
+#include <core/webextensions/private/runtime.h>
 #include <core/webextensions/web_view.h>
 #include <core/webkit_bridge/API/bridge.h>
 #include <rfl/json.hpp>
@@ -33,6 +34,10 @@ struct NativeCallMessage {
     std::string arguments;
     int promise = 0;
     std::optional<std::string> frame;
+    // Reported by content scripts (frame_sender_shim).
+    std::optional<int> frame_id;
+    std::optional<int> parent_frame_id;
+    std::optional<std::string> frame_url;
 };
 
 struct NativeEventMessage {
@@ -337,6 +342,28 @@ frame_channel_shim(const std::string& call, const std::string& event, const std:
         "function(){setTimeout(poll,1000);});};poll();})();";
 }
 
+// Content scripts in iframes: the UI process only knows the web view, so each
+// content script frame adds its own id and URL to its calls. The id is 0 in
+// the top frame and otherwise a random positive 31-bit number kept for the
+// life of the document; parentFrameId is 0 when the parent is the top frame
+// and left out when the parent is deeper (its id is not visible from here).
+// The shim runs in the extension's isolated world, which the page cannot
+// reach, so the page cannot forge these fields.
+std::string
+frame_sender_shim(const std::string& call_handler)
+{
+    return "(function(){const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers["
+        + rfl::json::write(call_handler) + "];if(!h||window.__orionFrameShim)return;window.__orionFrameShim=true;"
+        "const top=window===window.top;"
+        "const fid=top?0:(crypto.getRandomValues(new Uint32Array(1))[0]%2147483646)+1;"
+        "const pid=top?-1:(window.parent===window.top?0:undefined);"
+        "const proto=Object.getPrototypeOf(h);const post=proto.postMessage;"
+        "proto.postMessage=function(text){if(this!==h)return post.call(this,text);"
+        "try{const p=JSON.parse(text);p.frame_id=fid;if(pid!==undefined)p.parent_frame_id=pid;"
+        "p.frame_url=window.location.href;return post.call(this,JSON.stringify(p));}catch(e){}"
+        "return post.call(this,text);};})();";
+}
+
 std::string
 random_hex(size_t bytes)
 {
@@ -450,6 +477,16 @@ NativeBridgeContext::on_native_call(const std::string& message_json)
     const auto permissions = permissions_for_extension(*extension_id);
     const auto impls = WebExtensions::make_implementations(runtime);
     const auto impls_v2 = WebExtensions::v2::make_implementations(runtime);
+    struct SenderFrameScope {
+        explicit SenderFrameScope(std::optional<SenderFrame> frame) { set_current_sender_frame(std::move(frame)); }
+        ~SenderFrameScope() { set_current_sender_frame(std::nullopt); }
+    };
+    std::optional<SenderFrame> sender_frame;
+    if(m_security_profile == v2::SecurityProfile::ContentScript && payload.frame_id
+        && *payload.frame_id >= 0 && payload.frame_url && payload.frame_url->size() <= 8192) {
+        sender_frame = SenderFrame{*payload.frame_id, payload.parent_frame_id, *payload.frame_url};
+    }
+    SenderFrameScope sender_frame_scope(std::move(sender_frame));
     const bool handled = is_v2
         ? v2::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, script_world, m_security_profile, permissions, impls_v2, error)
         : WebExtensions::native_call_bridge_received(promise, clazz, function, arguments_json, *web_view_bridge, extension_id->value, script_world, impls, error);
@@ -1183,6 +1220,12 @@ WebExtensionsRuntimeImpl::configure_web_view(
                     extension.get(), v2::SecurityProfile::ContentScript)) {
                     web_view_bridge.web_view_add_script(
                         isolated_api_matches, compat_block_list, script, isolated_world,
+                        WebViewScriptInjectionTime::document_start, bridge_frames);
+                }
+                if(isolated_api_all_frames) {
+                    web_view_bridge.web_view_add_script(
+                        isolated_api_matches, compat_block_list,
+                        frame_sender_shim(native_call_handler), isolated_world,
                         WebViewScriptInjectionTime::document_start, bridge_frames);
                 }
                 web_view_bridge.web_view_add_script(
