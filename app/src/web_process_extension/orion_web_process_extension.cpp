@@ -35,6 +35,9 @@
 #define ORION_CONSOLE_ERROR_MESSAGE "orion-console-error"
 #define ORION_WEBREQUEST_CHANNEL_MESSAGE "orion-webrequest-channel"
 #define DECIDE_TIMEOUT_MS 1000
+// An extension that answers "still working" (a pending Promise, as uBlock
+// Origin does while it loads its filters) gets this hard cap per request.
+#define PENDING_DECIDE_TIMEOUT_MS 10000
 // In the first STARTUP_WINDOW_MS of the process the browser may hold a
 // request until an extension's blocking listener exists (it holds for at
 // most 6 s after launch), so wait longer than that.
@@ -309,7 +312,7 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
     g_variant_ref_sink(params);
     const gint64 start = g_get_monotonic_time();
     const bool starting = start < process_start_us + STARTUP_WINDOW_MS * 1000;
-    const gint64 deadline = start + (starting ? STARTUP_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
+    gint64 deadline = start + (starting ? STARTUP_DECIDE_TIMEOUT_MS : DECIDE_TIMEOUT_MS) * 1000;
     // Only in the first moments of a new process: the channel reply comes
     // through the main loop. Nothing is parsed yet, so the nested loop is safe.
     while (!channel_ready && g_get_monotonic_time() < deadline) g_main_context_iteration(NULL, FALSE);
@@ -332,6 +335,13 @@ ask_browser(WebKitWebPage* page, GVariant* params, PageState* state, Decision* o
                 guint32 reply_size = 0;
                 guint64 reply_id = 0;
                 if (!read_exact(channel_fd, reinterpret_cast<char*>(&reply_size), 4, deadline) || reply_size < 8) break;
+                if (reply_size == 8) {
+                    // "Still working": the listener returned a pending Promise.
+                    guint64 notice_id = 0;
+                    if (!read_exact(channel_fd, reinterpret_cast<char*>(&notice_id), 8, deadline + G_USEC_PER_SEC)) break;
+                    if (notice_id == id) deadline = std::max(deadline, start + PENDING_DECIDE_TIMEOUT_MS * 1000);
+                    continue;
+                }
                 std::string reply(reply_size, '\0');
                 if (!read_exact(channel_fd, &reply[0], reply_size, deadline + G_USEC_PER_SEC)) {
                     // Out of step with the frames: stop using the channel (fail open).

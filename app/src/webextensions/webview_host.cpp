@@ -853,7 +853,10 @@ public:
 // Frames, host byte order (both ends are on this machine):
 //   request: u32 size, u64 id, u64 page id, serialized "(sssba{ss})"
 //   reply:   u32 size, u64 id, serialized "(bsa(asas))"
+//   or, with no body, "still working": the web process then waits longer
 // size counts the bytes after it.
+
+#define PENDING_NOTICE_MS 150
 
 struct DecideChannel {
     int fd;
@@ -900,7 +903,30 @@ channel_handle(int fd, const char* data, size_t size)
     } else {
         // shortcut: the fd may be closed and reused before a late answer; the
         // id check on the web process side drops a stray reply.
-        host->decide(GtkWebViewHost::request_event(params), [fd, id](GVariant* reply) { channel_write(fd, id, reply); });
+        // A reply that is not immediate means the extension returned a pending
+        // Promise (Firefox-style suspension). Tell the web process after
+        // PENDING_NOTICE_MS so it waits longer than its short default.
+        auto answered = std::make_shared<bool>(false);
+        host->decide(GtkWebViewHost::request_event(params), [fd, id, answered](GVariant* reply) {
+            *answered = true;
+            channel_write(fd, id, reply);
+        });
+        if(!*answered) {
+            struct Notice { int fd; guint64 id; std::shared_ptr<bool> answered; };
+            g_timeout_add(PENDING_NOTICE_MS, [](gpointer data) -> gboolean {
+                auto* n = static_cast<Notice*>(data);
+                if(!*n->answered) {
+                    // Frame with no body: "still working".
+                    char frame[12];
+                    const guint32 size = 8;
+                    memcpy(frame, &size, 4);
+                    memcpy(frame + 4, &n->id, 8);
+                    send(n->fd, frame, sizeof(frame), MSG_NOSIGNAL | MSG_DONTWAIT);
+                }
+                delete n;
+                return G_SOURCE_REMOVE;
+            }, new Notice{fd, id, answered});
+        }
     }
     g_variant_unref(params);
 }
