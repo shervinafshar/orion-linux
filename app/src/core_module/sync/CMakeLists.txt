@@ -108,3 +108,14 @@ install(DIRECTORY sync/
 install(EXPORT orion_syncConfig NAMESPACE orion_sync:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/orion_sync)
 
 install(TARGETS orion_sync)
+
+# Unit tests for the pure payload (de)serialization logic, built from sync_payload.cpp directly so
+# they do not need orion_net or the sync threads (run with ctest).
+if(ORION_BUILD_TESTS)
+    add_executable(orion_sync_payload_tests test/payload_tests.cpp src/sync_payload.cpp)
+    set_property(TARGET orion_sync_payload_tests PROPERTY CXX_STANDARD 20)
+    target_include_directories(orion_sync_payload_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(orion_sync_payload_tests PRIVATE -fexceptions)
+    target_link_libraries(orion_sync_payload_tests PRIVATE orion_common)
+    add_test(NAME orion_sync_payload_tests COMMAND orion_sync_payload_tests)
+endif()
