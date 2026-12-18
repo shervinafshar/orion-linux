@@ -448,10 +448,12 @@ install(FILES
 install(EXPORT orion_coreConfig NAMESPACE orion_core:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/orion_core)
 install(TARGETS orion_core)
 
-# Unit tests for core/db and core/profiles_db (run with ctest)
+# Unit tests for the pure-logic parts of core (run with ctest). They compile the
+# needed sources directly instead of linking orion_core where possible, so no code
+# generation, WebKit or network is involved.
 option(ORION_BUILD_CORE_TESTS "Build orion_core unit tests" ON)
 if(ORION_BUILD_CORE_TESTS)
-    # Db layer only: compiled directly so the test does not need the whole orion_core library.
+    # core/db and core/profiles_db
     add_executable(orion_core_db_tests
         core/tests/db_tests.cpp
         core/db/db.cpp
@@ -468,4 +470,34 @@ if(ORION_BUILD_CORE_TESTS)
     set_property(TARGET orion_core_profiles_db_tests PROPERTY CXX_STANDARD 20)
     target_link_libraries(orion_core_profiles_db_tests PRIVATE orion_core)
     add_test(NAME orion_core_profiles_db_tests COMMAND orion_core_profiles_db_tests)
+
+    # bookmark HTML import/export, browser import, filter list metadata, form
+    # analyzer, toolbar item names, settings parsing
+    add_executable(orion_core_import_tests
+        core/tests/import_tests_main.cpp
+        core/tests/bookmark_html_tests.cpp
+        core/tests/browser_import_tests.cpp
+        core/tests/small_logic_tests.cpp
+        core/bookmark_html_exporter.cpp
+        core/bookmark_html_importer.cpp
+        core/browser_import.cpp
+        core/filter_list_metadata.cpp
+        core/toolbar_item_util.cpp
+        core/form_analyzer/form.cpp
+        core/form_analyzer/form_field.cpp
+        core/settings_impl.cpp
+        core/db/db.cpp
+        core/db/db_stmt.cpp
+        core/db/db_tx.cpp
+        core/db/db_variant.cpp
+        core/db/db_migration.cpp
+    )
+    set_property(TARGET orion_core_import_tests PROPERTY CXX_STANDARD 20)
+    target_include_directories(orion_core_import_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/core/tests
+    )
+    target_compile_definitions(orion_core_import_tests PRIVATE _HAS_EXCEPTIONS=0 NOMINMAX=1)
+    target_link_libraries(orion_core_import_tests PRIVATE orion_common sqlite3::sqlite3)
+    add_test(NAME orion_core_import_tests COMMAND orion_core_import_tests)
 endif()
