@@ -439,12 +439,19 @@ WebRequestV2Impl::blocking_filters()
     return filters;
 }
 
+void
+WebRequestV2Impl::note_fresh_install(const std::string& extension_id)
+{
+    m_fresh_installed_at[extension_id] = std::chrono::steady_clock::now();
+}
+
 bool
-WebRequestV2Impl::blocking_pending(const std::string& url)
+WebRequestV2Impl::blocking_pending(const std::string& url, bool launch_window)
 {
     auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
     const auto extensions = runtime->get_extensions();
-    if(!extensions) return true;
+    if(!extensions) return launch_window;
+    const auto now = std::chrono::steady_clock::now();
     const UrlParts parts = split_url(url);
     for(const auto& weak_extension : *extensions) {
         auto extension = weak_extension.lock();
@@ -455,6 +462,15 @@ WebRequestV2Impl::blocking_pending(const std::string& url)
             && extension->background_script_uris().empty()) continue;
         const auto& patterns = host_patterns(extension);
         if(!std::any_of(patterns.begin(), patterns.end(), [&](const std::string& p){ return pattern_matches(p, parts); })) continue;
+        // Installed just now: hold, whether or not it has a listener yet. A
+        // first run of uBlock Origin answers "pass" for 3-4 s while it loads
+        // its filters and gives no signal. Ends 5 s after the install.
+        const auto installed = m_fresh_installed_at.find(extension->extension_id().value);
+        if(installed != m_fresh_installed_at.end()) {
+            if(now < installed->second + FRESH_INSTALL_HOLD) return true;
+            m_fresh_installed_at.erase(installed);
+        }
+        if(!launch_window) continue;
         bool registered = false;
         onBeforeRequest.for_each_extension_registration(extension->extension_id().value,
             [&](orion::bridge::WebViewBridge&, int, const auto& registration) {

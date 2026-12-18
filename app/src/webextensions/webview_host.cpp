@@ -672,8 +672,11 @@ public:
         g_object_ref(view);
         // In the first seconds after launch an extension's blocking listener
         // may not exist yet. Hold the request until it does (or the window
-        // ends) so early requests are filtered too, as in Firefox.
-        if(g_get_monotonic_time() < process_start() + HOLD_WINDOW_US && bridge->web_request_blocking_pending(event.url)) {
+        // ends) so early requests are filtered too, as in Firefox. Also hold
+        // for up to 5 s after an extension with webRequestBlocking was
+        // installed (the core ends that hold itself). The web process waits
+        // for held requests: it is told "still working" after 150 ms.
+        if(bridge->web_request_blocking_pending(event.url, in_launch_window())) {
             struct Held {
                 std::weak_ptr<bridge::WebViewBridge> bridge;
                 WebKitWebView* view;
@@ -684,8 +687,7 @@ public:
             g_timeout_add(HOLD_POLL_MS, [](gpointer data) -> gboolean {
                 auto* h = static_cast<Held*>(data);
                 auto bridge = h->bridge.lock();
-                if(bridge && g_get_monotonic_time() < process_start() + HOLD_WINDOW_US
-                    && bridge->web_request_blocking_pending(h->event.url)) {
+                if(bridge && bridge->web_request_blocking_pending(h->event.url, in_launch_window())) {
                     return G_SOURCE_CONTINUE;
                 }
                 if(bridge) {
@@ -700,6 +702,12 @@ public:
             return;
         }
         decide_now(bridge, view, std::move(event), std::move(reply));
+    }
+
+    static bool
+    in_launch_window()
+    {
+        return g_get_monotonic_time() < process_start() + HOLD_WINDOW_US;
     }
 
     // When this library was loaded, at launch (monotonic microseconds).

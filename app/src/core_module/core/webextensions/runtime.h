@@ -92,8 +92,11 @@ public:
     virtual std::vector<WebRequestBlockingFilter> web_request_blocking_filters() = 0;
     // True while an extension that asked for webRequestBlocking and can see
     // url has not yet registered a blocking onBeforeRequest listener (or the
-    // extension list is not loaded). The host holds early requests while so.
-    virtual bool web_request_blocking_pending(const std::string& url) = 0;
+    // extension list is not loaded), or an extension was installed less than
+    // 5 s ago (its filters may still be loading). The first two apply only
+    // while launch_window is true (the first seconds after launch); the
+    // fresh-install hold ends 5 s after the install whatever happens.
+    virtual bool web_request_blocking_pending(const std::string& url, bool launch_window) = 0;
 
 protected:
     static std::shared_ptr<WebExtension> make_extension(

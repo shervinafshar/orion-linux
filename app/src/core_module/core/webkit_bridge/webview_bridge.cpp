@@ -189,14 +189,14 @@ WebViewBridge::web_request_blocking_filters() const
 }
 
 bool
-WebViewBridge::web_request_blocking_pending(const std::string& url) const
+WebViewBridge::web_request_blocking_pending(const std::string& url, bool launch_window) const
 {
     // Only tabs are held: an extension's own pages must not wait for the
     // extension (its start-up may need them).
     if(!web_view_tab_id()) return false;
     auto parent = m_parent.lock();
     auto* runtime = parent ? parent->runtime() : nullptr;
-    return runtime && runtime->web_request_blocking_pending(url);
+    return runtime && runtime->web_request_blocking_pending(url, launch_window);
 }
 
 } // namespace orion::bridge

@@ -21,6 +21,8 @@
 #include <cassert>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <random>
 
 using namespace orion;
@@ -739,7 +741,7 @@ WebExtensionsRuntimeImpl::on_extensions_change(ExtensionsChange extension_change
             : nullptr;
         if(!runtime) co_return;
         std::shared_ptr<WebExtension> extension =
-            co_await runtime->add_extension(extension_info);
+            co_await runtime->add_extension(extension_info, true);
         extension = nullptr;
         changed = true;
     }
@@ -790,7 +792,7 @@ WebExtensionsRuntimeImpl::on_extensions_change(ExtensionsChange extension_change
 }
 
 async_task<std::shared_ptr<WebExtension>>
-WebExtensionsRuntimeImpl::add_extension(const ExtensionDto& extension)
+WebExtensionsRuntimeImpl::add_extension(const ExtensionDto& extension, bool hold_if_first_run)
 {
     log_debug("WebExtensionsRuntime> Adding extension {%s} %s", extension.id.value.c_str(), extension.name.c_str());
     auto profile_world = m_profile_world;
@@ -806,6 +808,19 @@ WebExtensionsRuntimeImpl::add_extension(const ExtensionDto& extension)
         : nullptr;
     if(!runtime) co_return nullptr;
     auto ext = make_extension(extension.id, resources, api->debug_mode());
+    // First run of an extension: a freshly installed one (also when its
+    // record was added while Orion was not running) has no ".seen" marker
+    // next to its file. Its first requests are held for up to 5 s, see
+    // WebRequestV2Impl::note_fresh_install. A restart finds the marker.
+    // shortcut: profiles from before this change get one hold, once.
+    if(!extension.file_path.empty()) {
+        const std::filesystem::path marker = extension.file_path + ".seen";
+        std::error_code ec;
+        if(!std::filesystem::exists(marker, ec) && !ec) {
+            if(hold_if_first_run) static_cast<WebRequestV2Impl*>(runtime)->note_fresh_install(extension.id.value);
+            std::ofstream(marker).put('1');
+        }
+    }
     runtime->m_extensions[extension.id] = ext;
     co_return ext;
 }

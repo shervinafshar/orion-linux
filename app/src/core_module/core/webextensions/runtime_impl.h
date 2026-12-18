@@ -169,16 +169,16 @@ public:
     {
         return WebRequestV2Impl::blocking_filters();
     }
-    bool web_request_blocking_pending(const std::string& url) override
+    bool web_request_blocking_pending(const std::string& url, bool launch_window) override
     {
         // The installed extensions are not all added yet: the list exists
         // (empty) before the first one is.
-        if(!m_installed_extensions_loaded) return true;
-        return WebRequestV2Impl::blocking_pending(url);
+        if(launch_window && !m_installed_extensions_loaded) return true;
+        return WebRequestV2Impl::blocking_pending(url, launch_window);
     }
 protected:
     async_task<void> on_extensions_change(orion::ExtensionsChange extension_change);
-    async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension);
+    async_task<std::shared_ptr<WebExtension>> add_extension(const orion::ExtensionDto& extension, bool hold_if_first_run = false);
     bool remove_extension(const orion::ExtensionId& extension_id);
     void notify_update();
 private:

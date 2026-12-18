@@ -3,6 +3,7 @@
 #include <core/core_api.h>
 #include <core/webextensions/request_event.h>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,7 +40,13 @@ public:
     // An extension with the webRequestBlocking permission and a background
     // that can see url has no blocking onBeforeRequest listener yet, or the
     // extension list is not loaded: its listener may still be coming.
-    bool blocking_pending(const std::string& url);
+    // launch_window: the first seconds after launch, when a missing listener
+    // counts as "still coming". Outside it only the fresh-install hold applies.
+    bool blocking_pending(const std::string& url, bool launch_window);
+    // An extension with webRequestBlocking was installed (or first run) just
+    // now: tab requests it can see wait up to FRESH_INSTALL_HOLD for it.
+    void note_fresh_install(const std::string& extension_id);
+    static constexpr std::chrono::milliseconds FRESH_INSTALL_HOLD{5000};
 
     void handlerBehaviorChanged(v2::Promise<void> promise) override;
     void __blockingResponse(v2::Promise<void> promise, const std::string& token, const std::string& response) override;
@@ -49,6 +56,7 @@ private:
     const std::vector<std::string>& host_patterns(const std::shared_ptr<WebExtension>& extension);
 
     std::map<std::string, std::vector<std::string>> m_host_patterns; // by extension id
+    std::map<std::string, std::chrono::steady_clock::time_point> m_fresh_installed_at; // by extension id
     std::map<int64_t, std::string> m_main_request_ids;              // tab -> requestId of its document
     uint64_t m_next_request_id = 1;
 
