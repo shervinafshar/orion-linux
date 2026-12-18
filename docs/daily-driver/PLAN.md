@@ -130,12 +130,13 @@ Status (2026-12-17): items 1 to 10 are done and merged into `daily`.
 
 Extensions that work on the daily build: uBlock Origin (request blocking works), ClearURLs, Dark Reader, Privacy Badger, Tampermonkey, Violentmonkey, Stylus, Vimium (hints and help), SponsorBlock, Return YouTube Dislike, LocalCDN, Consent-O-Matic, Imagus, Enhancer for YouTube. 1Password has no Orion bug left. Compatibility Mode turns extensions off per site, like Mac.
 
-Open extension gaps (details in [FIXES.md](FIXES.md)):
+Extension gaps (details in [FIXES.md](FIXES.md)):
 
-- Early-request blocking: being fixed on `fix/ext-webrequest-early-requests`.
-- Content-script registration drops message handlers in tabs that are already open.
-- uBlock Origin logs one native-call-failed error at startup.
-- ClearURLs stripping right after a restart is unproven.
+- Early-request blocking: fixed (`fix/ext-webrequest-early-requests`, in `daily`).
+- uBlock Origin startup error: fixed (`fix/ext-startup-checks`, in `daily`).
+- Content-script registration in open tabs: not reproduced; already fixed by `59f0417`.
+- ClearURLs after an early restart: not reproduced.
+- Unit tests: 12 cases added (`test/more-unit-tests`, in `daily`).
 
 Upstream: PRs #8 and #9 merged, #12 (printing) open, Discussion #13 posted.
 

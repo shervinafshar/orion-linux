@@ -479,7 +479,7 @@ Status: every branch below is merged into `daily`. Details (what, cause, test) f
 ### `feat/ext-webrequest-blocking`
 
 - Fix: Blocking `webRequest.onBeforeRequest` (cancel, redirectUrl) did not exist, so uBlock Origin blocked nothing and ClearURLs could not strip tracking parameters. The web process extension asks the UI process for a decision over a socket pair (no nested main loop, which stalled the parser on theguardian.com); details carry tabId, originUrl, documentUrl, initiator, thirdParty. uBO also needed two companion branches: `feat/ext-contentscripts-register` (Firefox `contentScripts.register`, plus content-script reconfiguration no longer drops in-flight calls of the background page, which hung uBO's start-up) and `fix/ext-request-idle-callback` (WebKit has no requestIdleCallback; uBO's tab binding threw).
-- Tested: Xvfb, fresh profile and after restart: test extension cancels beta.html and strips utm_source; ClearURLs redirects example.com/?utm_source=x&a=1 to ?a=1; uBO (Orion filter lists off) redirects gpt.js and analytics.js to its stubs and cancels the googlesyndication image on ads.html; theguardian.com/uk loads and the uBO popup shows blocked 13 (10%). Requests made in the first 1 to 3 s after launch, before uBO is ready, are not filtered.
+- Tested: Xvfb, fresh profile and after restart: test extension cancels beta.html and strips utm_source; ClearURLs redirects example.com/?utm_source=x&a=1 to ?a=1; uBO (Orion filter lists off) redirects gpt.js and analytics.js to its stubs and cancels the googlesyndication image on ads.html; theguardian.com/uk loads and the uBO popup shows blocked 13 (10%). Requests made in the first 1 to 3 s after launch were not filtered; fixed later by `fix/ext-webrequest-early-requests`.
 - Label: upstreamable (after feat/ext-webrequest, feat/ext-register-content-scripts)
 
 ### `feat/ext-compat-mode`
@@ -488,12 +488,20 @@ Status: every branch below is merged into `daily`. Details (what, cause, test) f
 - Tested: Xvfb, empty profile + Dark Reader: 127.0.0.1/alpha.html dark; Compatibility Mode on + reload: light; example.com still dark; off + reload: dark again.
 - Label: upstreamable (stacked on feat/ext-register-content-scripts)
 
-## Open extension gaps (2026-12-17)
+## Extension gaps (2026-12-17)
 
-- Early-request blocking: requests made in the first 1 to 3 s after launch, before uBlock Origin is ready, are not filtered. Being fixed on `fix/ext-webrequest-early-requests` (not on `daily` yet).
-- Content-script registration drops message handlers in tabs that are already open.
-- uBlock Origin logs one native-call-failed error at startup. Blocking still works.
-- ClearURLs: stripping right after a restart is unproven.
+Fixed, in `daily`:
+
+- Early-request blocking: `fix/ext-webrequest-early-requests`. A page opened at launch had 0 of 3 ad requests blocked; now 3 of 3. Tab requests wait up to 6 s for an extension with a blocking listener.
+- uBlock Origin native-call-failed at startup: `fix/ext-startup-checks`. uBO's content script called `requestIdleCallback`, which WebKit lacks. The polyfill now covers content scripts. Rejections went from 1 to 0.
+- Unit tests: `test/more-unit-tests`. 12 new cases in `util_tests.cpp`.
+
+Not reproduced, no change made:
+
+- Content-script registration dropping message handlers in open tabs. Tested on `daily` `3164f50`: MV2 `contentScripts.register`, MV3 `scripting.registerContentScripts`, two extensions with two open tabs, and a reload. Message handlers kept working in every case. Commit `59f0417` (in `daily`) already limits rebuilds to tab views. Not tested: iframes (`all_frames`), MAIN-world scripts, uBO itself. A tab opened before the call does not get the new script until it reloads; Chrome and Firefox do the same.
+- ClearURLs rules lost after a very early restart. After a first run of 60 s, 6 s and 3 s, the next start redirected `?utm_source=x&a=1` to `?a=1` every time. After a 1 s first run, a page requested at launch was not redirected, but a later run was. That is the early-request timing above, not lost rules. Not tested: the 30 s save theory.
+
+Reports: `runs/cs2`, `runs/sc1`, `runs/eb1`, `runs/ut1`.
 
 ## Findings without a fix yet
 
