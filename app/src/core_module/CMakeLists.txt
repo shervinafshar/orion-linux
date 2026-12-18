@@ -392,6 +392,33 @@ target_link_libraries(orion_core
     PUBLIC orion_core_interface
 )
 
+# Unit tests for the page-independent parts of core/webextensions (manifest
+# parsing, permissions, locale, registered content scripts, resources).
+# Only the sources under test are compiled in, so no WebKit or window code is
+# needed. Run with ctest.
+option(ORION_BUILD_CORE_TESTS "Build orion_core unit tests" ON)
+if(ORION_BUILD_CORE_TESTS)
+    add_executable(orion_core_webext_tests
+        core/tests/webext_tests.cpp
+        core/webextensions/extension.cpp
+        core/webextensions/locale.cpp
+        core/webextensions/granted_permissions.cpp
+        core/webextensions/registered_content_scripts.cpp
+    )
+    add_dependencies(orion_core_webext_tests orion_core_codegen)
+    set_property(TARGET orion_core_webext_tests PROPERTY CXX_STANDARD 20)
+    # The test constructs WebExtension through its private factory.
+    set_source_files_properties(core/tests/webext_tests.cpp
+        PROPERTIES COMPILE_OPTIONS "-fno-access-control")
+    target_include_directories(orion_core_webext_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    target_compile_definitions(orion_core_webext_tests PRIVATE $<$<CONFIG:Debug>:DEBUG_LOG>)
+    target_link_libraries(orion_core_webext_tests PRIVATE orion_common)
+    add_test(NAME orion_core_webext_tests COMMAND orion_core_webext_tests)
+endif()
+
 if(DEVELOPER_ID)
     list(APPEND MANIFEST_COMPILE_DEFINITIONS DEVELOPER_ID="${DEVELOPER_ID}")
 endif()
