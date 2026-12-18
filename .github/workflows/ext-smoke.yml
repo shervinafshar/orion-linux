@@ -1,0 +1,69 @@
+---
+# Extension smoke test: builds Orion, starts it on a virtual display with an empty
+# profile and two small test extensions, and checks request blocking, content scripts
+# in iframes (distinct sender.frameId) and that nothing crashes.
+# Local to our fork: not for upstream. See test/ext-smoke/run.sh.
+name: Extension smoke test
+
+on:
+  push:
+    branches: [daily]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ext-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ext-smoke:
+    # Ubuntu 26.04 ships GTK >= 4.18, libadwaita >= 1.7 and WebKitGTK 6.0.
+    runs-on: nscloud-ubuntu-26.04-amd64-8x16
+    timeout-minutes: 40
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # Without a UTF-8 locale CMake fails to extract the Go toolchain archive
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+
+    steps:
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y git ca-certificates g++ make cmake ninja-build pkg-config \
+          python3 python3-gi golang zip gettext util-linux \
+          libgtk-4-dev libadwaita-1-dev libsecret-1-dev libsoup-3.0-dev libfontconfig-dev \
+          libbz2-dev libwebp-dev libglib2.0-dev libcurl4-openssl-dev libssl-dev libwebkitgtk-6.0-dev
+        # Runtime pieces for running the browser on a virtual display
+        sudo apt-get install -y xvfb dbus dbus-x11 libgl1-mesa-dri fonts-dejavu-core \
+          adwaita-icon-theme gsettings-desktop-schemas
+
+    - name: Skip WebKit submodule
+      run: git config --global submodule.third_party/WebKit.update none
+
+    - uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    - name: Configure
+      run: cmake --preset linux-system-webkit-release
+
+    - name: Build
+      run: cmake --build --preset linux-system-webkit-release
+
+    - name: Extension smoke test
+      env:
+        OUT: ${{ runner.temp }}/ext-smoke-out
+        # No GPU on the runner
+        LIBGL_ALWAYS_SOFTWARE: "1"
+        GSK_RENDERER: cairo
+        WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+      run: test/ext-smoke/run.sh
+
+    - name: Upload logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ext-smoke-logs
+        path: ${{ runner.temp }}/ext-smoke-out
+        retention-days: 14

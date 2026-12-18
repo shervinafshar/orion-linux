@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><title>ads page</title>
+<script src="/ads/gpt.js"></script>
+<script src="/ads/analytics.js"></script>
+</head><body><h1>ads</h1>
+<img id="ad" src="/ads/ad.png">
+<script>
+// Reports what the page saw once everything has settled.
+window.addEventListener("load", function () {
+  var png = document.getElementById("ad");
+  var r = {
+    gpt: typeof window.__gpt === "undefined" ? "blocked" : "loaded",
+    analytics: window.__stub === 1 ? "redirected" : (window.__analytics === 1 ? "loaded" : "blocked"),
+    png: png.naturalWidth === 0 ? "blocked" : "loaded"
+  };
+  fetch("/log?" + encodeURIComponent("ADS " + JSON.stringify(r)));
+});
+</script>
+</body></html>

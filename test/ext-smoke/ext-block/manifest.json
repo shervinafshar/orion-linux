@@ -1,0 +1,7 @@
+{
+  "manifest_version": 2,
+  "name": "Smoke Blocker",
+  "version": "1.0",
+  "permissions": ["webRequest", "webRequestBlocking", "http://127.0.0.1/*"],
+  "background": { "scripts": ["bg.js"] }
+}
