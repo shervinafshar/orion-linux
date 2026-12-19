@@ -55,7 +55,7 @@ jobs:
           -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
 
     - name: Build
-      run: cmake --build build/coverage
+      run: cmake --build build/coverage --parallel 6
 
     - name: Test
       run: ctest --test-dir build/coverage --output-on-failure

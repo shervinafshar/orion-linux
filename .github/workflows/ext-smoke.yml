@@ -48,8 +48,10 @@ jobs:
     - name: Configure
       run: cmake --preset linux-system-webkit-release
 
+    # 6 jobs, not the default 10: the generated webkit_bridge_v2_impl.cpp
+    # needs several GB at -O3 and the 16 GB runner ran out of memory.
     - name: Build
-      run: cmake --build --preset linux-system-webkit-release
+      run: cmake --build --preset linux-system-webkit-release --parallel 6
 
     - name: Extension smoke test
       env:
