@@ -2,6 +2,7 @@
 
 #include <common/src/log.h>
 #include <core/db/db.h>
+#include <core/html_entities.h>
 
 #include <rfl/json.hpp>
 
@@ -178,28 +179,17 @@ struct BookmarkNode {
 std::string
 html_text(std::string text)
 {
-    // One line per item, and the importer only unescapes &lt; and &gt;.
+    // One line per item; the importer decodes the entities written by html_escape().
     std::replace(text.begin(), text.end(), '\n', ' ');
     std::replace(text.begin(), text.end(), '\r', ' ');
-    std::string out;
-    for(const char c : text) {
-        if(c == '<') out += "&lt;";
-        else if(c == '>') out += "&gt;";
-        else out += c;
-    }
-    return out;
+    return html_escape(text);
 }
 
 std::string
 html_url(std::string url)
 {
-    std::string out;
-    for(const char c : url) {
-        if(c == '"') out += "%22";
-        else if(c == '\n' || c == '\r') continue;
-        else out += c;
-    }
-    return out;
+    url.erase(std::remove_if(url.begin(), url.end(), [](char c) { return c == '\n' || c == '\r'; }), url.end());
+    return html_escape(url);
 }
 
 bool

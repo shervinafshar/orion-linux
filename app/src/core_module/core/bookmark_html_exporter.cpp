@@ -4,6 +4,7 @@
 #include <format>
 
 #include <common/src/string_util.h>
+#include <core/html_entities.h>
 
 namespace orion {
 
@@ -29,16 +30,11 @@ BookmarkHtmlExporter::create()
     auto exporter = std::make_shared<BookmarkHtmlExporterImpl>();
 
     exporter->set_escape_html_text_fn([](const std::string& text) {
-        std::string r = text;
-        orion::str::replace_all(&r, "<", "&lt;");
-        orion::str::replace_all(&r, ">", "&gt;");
-        return r;
+        return html_escape(text);
     });
 
     exporter->set_escape_uri_fn([](const std::string& uri) {
-        std::string r = uri;
-        orion::str::replace_all(&r, "\"", "%22");
-        return r;
+        return html_escape(uri);
     });
 
     return exporter;

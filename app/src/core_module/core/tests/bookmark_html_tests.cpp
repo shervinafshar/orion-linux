@@ -128,10 +128,10 @@ TEST(export_exact_layout_nested)
                     "</HTML>\n"));
 }
 
-TEST(export_escapes_angle_brackets_in_names_and_quotes_in_urls)
+TEST(export_escapes_entities_in_names_and_urls)
 {
     auto html = export_html(root({bm("<script>x</script>", "https://e.example/?q=\"a\""), folder("<b>")}));
-    CHECK(html.find("<A HREF=\"https://e.example/?q=%22a%22\">&lt;script&gt;x&lt;/script&gt;</A>") != std::string::npos);
+    CHECK(html.find("<A HREF=\"https://e.example/?q=&quot;a&quot;\">&lt;script&gt;x&lt;/script&gt;</A>") != std::string::npos);
     CHECK(html.find("<H3 FOLDED>&lt;b&gt;</H3>") != std::string::npos);
 }
 
@@ -316,11 +316,18 @@ TEST(import_empty_folders)
     CHECK_EQ(dump(r), std::string("F[]\n  F[]\n  F[Empty]\n"));
 }
 
-TEST(import_unescapes_lt_gt_and_percent22)
+TEST(import_unescapes_lt_gt_and_quot)
 {
     auto r = import_html(kHeader
-        + "<DT><A HREF=\"https://a.example/?q=%22x%22\">&lt;b&gt; bold</A>\n<DT><H3>&lt;dir&gt;</H3>\n<DL><p>\n</DL><p>\n");
+        + "<DT><A HREF=\"https://a.example/?q=&quot;x&quot;\">&lt;b&gt; bold</A>\n<DT><H3>&lt;dir&gt;</H3>\n<DL><p>\n</DL><p>\n");
     CHECK_EQ(dump(r), std::string("F[]\n  B[<b> bold|https://a.example/?q=\"x\"]\n  F[<dir>]\n"));
+}
+
+TEST(import_keeps_percent22_and_bare_ampersand)
+{
+    auto r = import_html(kHeader
+        + "<DT><A HREF=\"https://a.example/?q=%22x%22&y=1&amp;z=2\">R&D &unknown; &amp;lt;</A>\n");
+    CHECK_EQ(dump(r), std::string("F[]\n  B[R&D &unknown; &lt;|https://a.example/?q=%22x%22&y=1&z=2]\n"));
 }
 
 TEST(import_into_a_used_root_appends_children)
@@ -433,14 +440,14 @@ TEST(roundtrip_imported_folders_have_id_zero_and_are_flattened_on_reexport)
 
 // The exporter only escapes < and >, the importer only unescapes &lt; and &gt;. A title that
 // already contains the text "&lt;" therefore changes on a round trip.
-TEST(DISABLED_roundtrip_name_containing_literal_entity)
+TEST(roundtrip_name_containing_literal_entity)
 {
     auto tree = root({bm("a &lt; b", "https://a.example/")});
     CHECK_EQ(roundtrip_dump(tree), dump(tree));
 }
 
 // Same for a URL that already contains the text "%22".
-TEST(DISABLED_roundtrip_url_containing_percent22)
+TEST(roundtrip_url_containing_percent22)
 {
     auto tree = root({bm("a", "https://a.example/?q=%22")});
     CHECK_EQ(roundtrip_dump(tree), dump(tree));
@@ -454,7 +461,7 @@ TEST(DISABLED_roundtrip_name_containing_newline)
 }
 
 // Firefox and Chrome write & as &amp; (and " as &quot;). The importer leaves those entities in the title.
-TEST(DISABLED_import_firefox_ampersand_entity)
+TEST(import_firefox_ampersand_entity)
 {
     auto r = import_html(kHeader + "<DT><A HREF=\"https://a.example/\">Tom &amp; Jerry &quot;x&quot;</A>\n");
     CHECK_EQ(dump(r), std::string("F[]\n  B[Tom & Jerry \"x\"|https://a.example/]\n"));

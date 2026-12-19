@@ -6,6 +6,7 @@
 #include <regex>
 
 #include <common/src/string_util.h>
+#include <core/html_entities.h>
 
 namespace orion {
 
@@ -27,16 +28,12 @@ BookmarkHtmlImporter::create()
     auto importer = std::make_shared<BookmarkHtmlImporterImpl>();
 
     importer->m_unescape_html_text_fn = [](const std::string& text) {
-        std::string r = text;
-        orion::str::replace_all(&r, "&lt;", "<");
-        orion::str::replace_all(&r, "&gt;", ">");
-        return r;
+        return html_unescape(text);
     };
 
     importer->m_unescape_uri_fn = [](const std::string& uri) {
-        std::string r = uri;
-        orion::str::replace_all(&r, "%22", "\"");
-        return r;
+        // "%22" is a valid part of a URL and is kept as is; a quote is written as &quot;
+        return html_unescape(uri);
     };
 
     return importer;

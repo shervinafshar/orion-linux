@@ -810,7 +810,7 @@ TEST(history_cleans_up_the_copy_even_when_reading_fails)
 
 // Chromium: a title or URL containing "&" is written as is and read back as is, but an "&lt;" typed
 // in a page title is turned into "<" on import. Same entity gap as the bookmark HTML importer.
-TEST(DISABLED_chromium_title_with_literal_entity_survives_import)
+TEST(chromium_title_with_literal_entity_survives_import)
 {
     TempDir dir;
     write_file(dir.path() / "Bookmarks",
