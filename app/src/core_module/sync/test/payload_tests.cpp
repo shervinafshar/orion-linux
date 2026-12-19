@@ -324,11 +324,10 @@ disabled_json_payload_output_is_valid_json()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_instance_with_malformed_json_returns_null()
+std::string
+test_instance_with_malformed_json_returns_null()
 {
-    // Payload::instance(serialized) calls .value() on the JSON parse result, so corrupted input
-    // throws instead of returning nullptr like the other invalid inputs do.
+    // Corrupted input after the type line returns nullptr like the other invalid inputs, it must not throw.
     try {
         auto p = Payload::instance("BookmarkPayload\nnot json");
         CHECK_TRUE(p == nullptr);
@@ -360,12 +359,12 @@ main()
         {"payload_instance_by_type_name", test_payload_instance_by_type_name},
         {"payload_serialize_and_instance", test_payload_serialize_and_instance},
         {"json_payload_is_not_deserializable", test_json_payload_is_not_deserializable},
+        {"instance_with_malformed_json_returns_null", test_instance_with_malformed_json_returns_null},
     };
 #ifdef ORION_RUN_DISABLED_TESTS
     // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
     tests.push_back({"DISABLED_csv_row_with_wrong_field_count_is_reported", disabled_csv_row_with_wrong_field_count_is_reported});
     tests.push_back({"DISABLED_json_payload_output_is_valid_json", disabled_json_payload_output_is_valid_json});
-    tests.push_back({"DISABLED_instance_with_malformed_json_returns_null", disabled_instance_with_malformed_json_returns_null});
 #endif
 
     int failed = 0;

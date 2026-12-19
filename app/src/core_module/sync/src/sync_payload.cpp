@@ -277,8 +277,11 @@ Payload::instance(const std::string& serialized)
     }
     std::string type_name = serialized.substr(0, pos);
     std::string payload_bsdo = serialized.substr(pos + 1);
-    SyncPayloadBSDO bsdo = rfl::json::read<SyncPayloadBSDO>(payload_bsdo).value();
-    return instance(type_name, bsdo);
+    auto bsdo = rfl::json::read<SyncPayloadBSDO>(payload_bsdo);
+    if (!bsdo) {
+        return nullptr; // invalid data
+    }
+    return instance(type_name, bsdo.value());
 }
 
 std::shared_ptr<Payload>
