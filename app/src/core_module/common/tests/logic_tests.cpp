@@ -25,6 +25,7 @@
 #include <src/json_util.h>
 #include <src/observable.h>
 #include <src/run_loop.h>
+#include <src/single_thread_map.h>
 #include <src/strong_types.h>
 #include <src/string_util.h>
 #include <src/time_util.h>
@@ -335,6 +336,7 @@ test_split_csv_to_rows()
 
     // the callback variant with row number can stop the iteration with an error
     size_t seen = 0;
+    int seen_key = 0;
     e = orion::split_csv_to_rows("a\nb\nc\n", [&](const std::string&, size_t) -> orion::Error {
         ++seen;
         return seen == 2 ? MAKE_ERROR(orion::ErrorCode::cancelled, "stop") : OK;
@@ -928,6 +930,47 @@ test_uuid_v4_version_and_variant_bits()
     return {};
 }
 
+// ---- SingleThreadMap -------------------------------------------------------------------------
+
+std::string
+test_single_thread_map()
+{
+    int freed = 0;
+    orion::SingleThreadMap<int, int*> m([]() { return static_cast<int*>(nullptr); }, [&freed](int*) { ++freed; });
+    int a = 1, b = 2, c = 3;
+    CHECK_TRUE(m.empty());
+    m.insert(1, &a);
+    m.insert(2, &b);
+    m.insert(3, &c);
+    CHECK_EQ(m.size(), size_t(3));
+    CHECK_TRUE(m.find(2) == &b);
+    CHECK_TRUE(m.find(9) == nullptr); // dummy value for a missing key
+
+    // remove() releases the value and drops the entry; a missing key is a no-op
+    m.remove(1);
+    CHECK_EQ(freed, 1);
+    CHECK_EQ(m.size(), size_t(2));
+    CHECK_TRUE(m.find(1) == nullptr);
+    m.remove(1);
+    CHECK_EQ(freed, 1);
+
+    // find_and_erase_entry() hands the value back without releasing it
+    CHECK_TRUE(m.find_and_erase_entry(2) == &b);
+    CHECK_EQ(freed, 1);
+    CHECK_TRUE(m.find_and_erase_entry(2) == nullptr);
+
+    size_t seen = 0;
+    int seen_key = 0;
+    m.for_each([&](const int& k, int* const&) { seen_key = k; ++seen; });
+    CHECK_EQ(seen_key, 3);
+    CHECK_EQ(seen, size_t(1));
+
+    m.clear();
+    CHECK_EQ(freed, 2);
+    CHECK_TRUE(m.empty());
+    return {};
+}
+
 } // namespace
 
 int
@@ -978,6 +1021,7 @@ main()
         {"json_array_to_csv_space_before_comma_after_unquoted_value", test_json_array_to_csv_space_before_comma_after_unquoted_value},
         {"cross_thread_queue_wait_for_and_pop_applies_callback", test_cross_thread_queue_wait_for_and_pop_applies_callback},
         {"uuid_v4_version_and_variant_bits", test_uuid_v4_version_and_variant_bits},
+        {"single_thread_map", test_single_thread_map},
     };
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).
