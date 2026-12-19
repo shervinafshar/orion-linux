@@ -689,9 +689,8 @@ test_stmt_empty_sql_gives_empty_statement()
     return {};
 }
 
-// DbStmt's defaulted move constructor/assignment copy the raw sqlite3_stmt* and leave the
-// source pointing at it, so both objects finalize the same statement (double free, crashes
-// the process). Suspected bug, see REPORT.md. Run alone with: orion_core_db_tests --disabled stmt_move_semantics
+// Moving a DbStmt transfers the sqlite statement: the source is left empty and the statement is
+// finalized once. (A defaulted move copied the raw pointer and both objects finalized it.)
 std::string
 test_stmt_move_semantics()
 {
@@ -699,11 +698,21 @@ test_stmt_move_semantics()
     DbStmt a;
     CHECK_OK(db->query("SELECT 5;", &a));
     DbStmt b(std::move(a));
+    CHECK(!a); // moved-from object no longer owns the statement
     CHECK(b.next());
     CHECK(b.integer(0) == 5);
     DbStmt c;
     c = std::move(b);
+    CHECK(!b);
     CHECK(c);
+    CHECK(c.sql() == "SELECT 5;");
+
+    // move-assigning over a live statement finalizes the old one and keeps the new one usable
+    DbStmt d;
+    CHECK_OK(db->query("SELECT 7;", &d));
+    c = std::move(d);
+    CHECK(c.next());
+    CHECK(c.integer(0) == 7);
     return {};
 }
 
@@ -1075,6 +1084,7 @@ main(int argc, char** argv)
         {"stmt_iterates_rows_and_finalize", test_stmt_iterates_rows_and_finalize},
         {"stmt_step_error_is_reported_via_error", test_stmt_step_error_is_reported_via_error},
         {"stmt_empty_sql_gives_empty_statement", test_stmt_empty_sql_gives_empty_statement},
+        {"stmt_move_semantics", test_stmt_move_semantics},
         {"tx_commit_and_rollback", test_tx_commit_and_rollback},
         {"tx_destructor_rolls_back_uncommitted", test_tx_destructor_rolls_back_uncommitted},
         {"tx_misuse_errors", test_tx_misuse_errors},
@@ -1093,7 +1103,6 @@ main(int argc, char** argv)
 
     // Known or suspected product bugs: run only with --disabled, so CI stays green.
     const std::vector<TestCase> disabled = {
-        {"stmt_move_semantics", test_stmt_move_semantics},
     };
 
     bool run_disabled = argc > 1 && std::string(argv[1]) == "--disabled";
