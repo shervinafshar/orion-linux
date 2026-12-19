@@ -25,6 +25,7 @@
 #include <src/json_util.h>
 #include <src/observable.h>
 #include <src/run_loop.h>
+#include <src/single_thread_map.h>
 #include <src/strong_types.h>
 #include <src/string_util.h>
 #include <src/time_util.h>
@@ -335,6 +336,7 @@ test_split_csv_to_rows()
 
     // the callback variant with row number can stop the iteration with an error
     size_t seen = 0;
+    int seen_key = 0;
     e = orion::split_csv_to_rows("a\nb\nc\n", [&](const std::string&, size_t) -> orion::Error {
         ++seen;
         return seen == 2 ? MAKE_ERROR(orion::ErrorCode::cancelled, "stop") : OK;
@@ -835,48 +837,51 @@ test_observable_notify_without_observers_and_void_args()
     return {};
 }
 
-// ---- Known defects (disabled: they fail today, see report) -----------------------------------
-// They are compiled but only run when built with -DORION_RUN_DISABLED_TESTS.
-
-[[maybe_unused]] std::string
-disabled_cross_thread_queue_wait_for_and_pop_applies_callback()
+std::string
+test_cross_thread_queue_wait_for_and_pop_applies_callback()
 {
-    // pop(cb) applies the callback, and so does wait_for_and_pop(timeout, cb) when it had to wait,
-    // but when an element is already queued wait_for_and_pop returns it without calling cb.
+    // pop(cb) and wait_for_and_pop(timeout, cb) apply the callback whether or not they had to wait.
     orion::CrossThreadQueue<int> q;
     q.push(5);
-    CHECK_EQ(q.wait_for_and_pop(std::chrono::milliseconds(0), [](int x) { return x + 1; }), 6); // actual: 5
+    CHECK_EQ(q.wait_for_and_pop(std::chrono::milliseconds(0), [](int x) { return x + 1; }), 6);
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_array_to_csv_space_before_comma_after_unquoted_value()
+std::string
+test_json_array_to_csv_space_before_comma_after_unquoted_value()
 {
-    // `[1 , 2]` is valid JSON but a space after an unquoted value is rejected.
+    // `[1 , 2]` is valid JSON: a space after an unquoted value is allowed.
     std::vector<std::string> rows;
     orion::Error err;
     run_json_to_csv("[[\"a\",\"b\"],[1 , 2]]", ',', &rows, &err);
-    CHECK_TRUE(!err); // actual: "Unexpected whitespace in unquoted value"
+    CHECK_TRUE(!err);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[1], std::string("1,2"));
+    // still rejected: a second value without a separator
+    run_json_to_csv("[[\"a\"],[1 2]]", ',', &rows, &err);
+    CHECK_TRUE(err && err.code() == orion::ErrorCode::invalid_format);
+    // whitespace before the closing bracket
+    run_json_to_csv("[[\"a\"],[1 ]]", ',', &rows, &err);
+    CHECK_TRUE(!err);
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_unescape_char_resets_state_after_escape()
+std::string
+test_json_unescape_char_resets_state_after_escape()
 {
     // After a complete escape such as \n the state machine must return to Normal.
     orion::UnescapeState st = orion::Normal;
     std::string hex;
     orion::unescape_json_char('\\', st, hex);
     CHECK_EQ(orion::unescape_json_char('n', st, hex), '\n');
-    CHECK_TRUE(st == orion::Normal); // actual: still InEscape
+    CHECK_TRUE(st == orion::Normal);
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_array_to_csv_escaped_newline_then_b()
+std::string
+test_json_array_to_csv_escaped_newline_then_b()
 {
-    // "a\nb" must decode to a, newline, b. Because the state stays InEscape after \n, the following
-    // 'b' is decoded as an escape and the call fails (observed: error returned).
+    // "a\nb" must decode to a, newline, b (the state returns to Normal after \n).
     std::vector<std::string> rows;
     orion::Error err;
     run_json_to_csv("[[\"h\"],[\"a\\nb\"]]", ',', &rows, &err);
@@ -886,11 +891,10 @@ disabled_json_array_to_csv_escaped_newline_then_b()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_unescape_char_unicode_escape()
+std::string
+test_json_unescape_char_unicode_escape()
 {
-    // \u0041 should produce 'A' through the InHex state, but the 'u' case falls through into
-    // default and returns 'u' with state Normal.
+    // \u0041 produces 'A' through the InHex state.
     orion::UnescapeState st = orion::Normal;
     std::string hex, out;
     for (char c : std::string("\\u0041")) {
@@ -901,8 +905,21 @@ disabled_json_unescape_char_unicode_escape()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_uuid_v4_version_and_variant_bits()
+std::string
+test_json_array_to_csv_unicode_escapes()
+{
+    // \u escapes decode to UTF-8 (1, 2 and 3 bytes) and the characters after them are kept.
+    std::vector<std::string> rows;
+    orion::Error err;
+    run_json_to_csv("[[\"h\"],[\"A\\u0042\\u00e9\\u20acZ\"]]", ',', &rows, &err);
+    CHECK_TRUE(!err);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[1], std::string("AB\xc3\xa9\xe2\x82\xac" "Z"));
+    return {};
+}
+
+std::string
+test_uuid_v4_version_and_variant_bits()
 {
     // RFC 4122: the 13th hex digit is the version (4) and the 17th is the variant (8, 9, a or b).
     for (int i = 0; i < 50; ++i) {
@@ -910,6 +927,47 @@ disabled_uuid_v4_version_and_variant_bits()
         CHECK_EQ(u[14], '4');
         CHECK_TRUE(std::strchr("89ab", u[19]) != nullptr);
     }
+    return {};
+}
+
+// ---- SingleThreadMap -------------------------------------------------------------------------
+
+std::string
+test_single_thread_map()
+{
+    int freed = 0;
+    orion::SingleThreadMap<int, int*> m([]() { return static_cast<int*>(nullptr); }, [&freed](int*) { ++freed; });
+    int a = 1, b = 2, c = 3;
+    CHECK_TRUE(m.empty());
+    m.insert(1, &a);
+    m.insert(2, &b);
+    m.insert(3, &c);
+    CHECK_EQ(m.size(), size_t(3));
+    CHECK_TRUE(m.find(2) == &b);
+    CHECK_TRUE(m.find(9) == nullptr); // dummy value for a missing key
+
+    // remove() releases the value and drops the entry; a missing key is a no-op
+    m.remove(1);
+    CHECK_EQ(freed, 1);
+    CHECK_EQ(m.size(), size_t(2));
+    CHECK_TRUE(m.find(1) == nullptr);
+    m.remove(1);
+    CHECK_EQ(freed, 1);
+
+    // find_and_erase_entry() hands the value back without releasing it
+    CHECK_TRUE(m.find_and_erase_entry(2) == &b);
+    CHECK_EQ(freed, 1);
+    CHECK_TRUE(m.find_and_erase_entry(2) == nullptr);
+
+    size_t seen = 0;
+    int seen_key = 0;
+    m.for_each([&](const int& k, int* const&) { seen_key = k; ++seen; });
+    CHECK_EQ(seen_key, 3);
+    CHECK_EQ(seen, size_t(1));
+
+    m.clear();
+    CHECK_EQ(freed, 2);
+    CHECK_TRUE(m.empty());
     return {};
 }
 
@@ -956,17 +1014,15 @@ main()
         {"observable_registration", test_observable_registration},
         {"observable_notify_delivers_args_and_filters", test_observable_notify_delivers_args_and_filters},
         {"observable_notify_without_observers_and_void_args", test_observable_notify_without_observers_and_void_args},
+        {"json_unescape_char_resets_state_after_escape", test_json_unescape_char_resets_state_after_escape},
+        {"json_array_to_csv_escaped_newline_then_b", test_json_array_to_csv_escaped_newline_then_b},
+        {"json_unescape_char_unicode_escape", test_json_unescape_char_unicode_escape},
+        {"json_array_to_csv_unicode_escapes", test_json_array_to_csv_unicode_escapes},
+        {"json_array_to_csv_space_before_comma_after_unquoted_value", test_json_array_to_csv_space_before_comma_after_unquoted_value},
+        {"cross_thread_queue_wait_for_and_pop_applies_callback", test_cross_thread_queue_wait_for_and_pop_applies_callback},
+        {"uuid_v4_version_and_variant_bits", test_uuid_v4_version_and_variant_bits},
+        {"single_thread_map", test_single_thread_map},
     };
-
-#ifdef ORION_RUN_DISABLED_TESTS
-    // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
-    tests.push_back({"DISABLED_cross_thread_queue_wait_for_and_pop_applies_callback", disabled_cross_thread_queue_wait_for_and_pop_applies_callback});
-    tests.push_back({"DISABLED_json_array_to_csv_space_before_comma_after_unquoted_value", disabled_json_array_to_csv_space_before_comma_after_unquoted_value});
-    tests.push_back({"DISABLED_json_unescape_char_resets_state_after_escape", disabled_json_unescape_char_resets_state_after_escape});
-    tests.push_back({"DISABLED_json_array_to_csv_escaped_newline_then_b", disabled_json_array_to_csv_escaped_newline_then_b});
-    tests.push_back({"DISABLED_json_unescape_char_unicode_escape", disabled_json_unescape_char_unicode_escape});
-    tests.push_back({"DISABLED_uuid_v4_version_and_variant_bits", disabled_uuid_v4_version_and_variant_bits});
-#endif
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).
     auto run_loop = orion::RunLoop::init_main_loop();

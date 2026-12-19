@@ -114,6 +114,7 @@ unescape_json_char(const char in, UnescapeState& state, std::string& hex_in_out)
         state = InEscape;
         return 0; // signal to caller that we are now in escape sequence
     } else if (state == InEscape) {
+        state = Normal; // every escape ends here, except \u which continues in InHex
         switch (in) {
         case '"': return '"';
         case '\\': return '\\';
@@ -126,15 +127,19 @@ unescape_json_char(const char in, UnescapeState& state, std::string& hex_in_out)
         case 'u':
             state = InHex;
             hex_in_out.clear();
+            return 0; // signal to caller that we are now in hex sequence
         default:
-            state = Normal; //unklnown escape sequence, Error?
-            return in;
+            return in; //unknown escape sequence, Error?
         }
     } else if (state == InHex) {
         hex_in_out.push_back(in);
         if (hex_in_out.size() == 4) {
-            hex_in_out = scan_hex(hex_in_out);
+            // The decoded UTF-8 sequence is 1 to 3 bytes. Return the first byte and leave
+            // any remaining bytes in hex_in_out for the caller to append.
+            std::string decoded = scan_hex(hex_in_out);
             state = Normal;
+            hex_in_out = decoded.substr(1);
+            return decoded[0];
         } else {
             return 0; // signal to caller that we are still in hex sequence
         }

@@ -58,9 +58,11 @@ CollectionInfo::ns_less_type_from_collection(const std::string& collection)
 //as an opaque object that's defined by BDSO only. The BDSO would be constructed by the sync itself 
 
 //the bellow could've been one reqex but maube it's better to separated it.
-static std::regex number(R"(^[+-]?(\d+(?:\.\d+)?|\.?\d+)$)"); //matches integers and decimals, with optional leading + or - sign
-//, allows leading dot in the number for cases like .5 or -.5
-static std::regex boolean(R"(^(true|false|yes|no)$)");
+// Only values that are valid JSON literals may be written unquoted: integers and decimals as defined by JSON
+// (optional leading -, no leading + or ., no leading zeros) and true/false. Anything else, such as +5, .5, 007,
+// yes or no, is written as a JSON string.
+static std::regex number(R"(^-?(0|[1-9]\d*)(\.\d+)?$)");
+static std::regex boolean(R"(^(true|false)$)");
 
 class JSONPayload : public Payload {
 public:
@@ -94,11 +96,15 @@ public:
         } else {//assuming csv lines.
             //expecting and array of objects
             m_columns_count = 0;
+            m_row_error = Error::ok();
             m_error = split_csv_to_rows(data, [this](const std::string& row) {
                 if (!row.empty()) {
                     construct_json(row);
                 }
             });
+            if (!m_error) {
+                m_error = m_row_error;
+            }
             if (!m_error && m_json_data.size() <= 2) { //we should have at least an array with empty object if we have any data
                 m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV data produced an invalid JSON");
             }
@@ -126,7 +132,7 @@ private:
         if (len == 0) {
             m_json_data += '['; //starting the 2D array
         }
-        m_error = parse_csv(csv_row, ',', [this, len](const std::vector<std::string>& row) {
+        Error parse_error = parse_csv(csv_row, ',', [this, len](const std::vector<std::string>& row) {
             if (len == 0 || row.size() == m_columns_count) {
                 for (size_t i = 0; i < row.size(); ++i) {
                     m_json_data += (std::regex_match(row[i], number) || std::regex_match(row[i], boolean)
@@ -136,8 +142,14 @@ private:
                         m_columns_count++;
                     }
                 }
+            } else if (!m_row_error) {
+                m_row_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV row has different number of fields than header");
             }
         });
+        // keep the first error, deserialize() reports it
+        if (parse_error && !m_row_error) {
+            m_row_error = parse_error;
+        }
         //check if we've got an object data
         if (m_json_data.at(m_json_data.length() - 1) == '[') {
             //no -> shrink back to before adding the object since we haven't added any data
@@ -147,10 +159,8 @@ private:
             m_json_data.back() = ']'; //replace the last comma with closing array for header
             m_json_data += ","; //add comma => expecting more rows to come.
         }
-        if (m_columns_count == 0) {
-            m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV header row is empty");
-        } else if (csv_row.size() != m_columns_count) {
-            m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV row has different number of fields than header");
+        if (m_columns_count == 0 && !m_row_error) {
+            m_row_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV header row is empty");
         }
     }
 
@@ -158,6 +168,8 @@ private:
     std::string m_collection;
     std::string m_json_data;
     size_t m_columns_count = 0;
+    // first error found while converting CSV rows, construct_json() runs inside the split_csv_to_rows() callback
+    Error m_row_error = Error::ok();
 };
 
 const std::string
@@ -277,8 +289,11 @@ Payload::instance(const std::string& serialized)
     }
     std::string type_name = serialized.substr(0, pos);
     std::string payload_bsdo = serialized.substr(pos + 1);
-    SyncPayloadBSDO bsdo = rfl::json::read<SyncPayloadBSDO>(payload_bsdo).value();
-    return instance(type_name, bsdo);
+    auto bsdo = rfl::json::read<SyncPayloadBSDO>(payload_bsdo);
+    if (!bsdo) {
+        return nullptr; // invalid data
+    }
+    return instance(type_name, bsdo.value());
 }
 
 std::shared_ptr<Payload>

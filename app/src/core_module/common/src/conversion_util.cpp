@@ -298,7 +298,10 @@ json_array_to_csv(const std::string& json_str, char delimiter, std::function<voi
                     --i; // re-process the char in the array state
                     current_row += value;
                 } else if (isspace(c)) {
-                    return MAKE_ERROR(ErrorCode::invalid_format, "Unexpected whitespace in unquoted value at index: %zu", i);
+                    // Whitespace ends an unquoted value. Only whitespace, a separator or the end of the row may follow.
+                    current_row += value;
+                    expected_char = sepparator_mark;
+                    state = InQuotes;
                 } else {
                     //assuming unquoted value => shouldn't need escaping
                     value += c;
@@ -317,6 +320,11 @@ json_array_to_csv(const std::string& json_str, char delimiter, std::function<voi
                     char out = unescape_json_char(c, escape_state, hex_buffer);
                     if (out != 0) {
                         value += out;
+                        if (escape_state == UnescapeState::Normal && !hex_buffer.empty()) {
+                            // a \uXXXX escape that decoded to more than one UTF-8 byte
+                            value += hex_buffer;
+                            hex_buffer.clear();
+                        }
                     } else if (escape_state == UnescapeState::End) {
                         current_row +=  escape_csv_field(value, delimiter);
                         expected_char = sepparator_mark;

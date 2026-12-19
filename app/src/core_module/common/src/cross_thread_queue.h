@@ -61,10 +61,9 @@ public:
     }
     T wait_for_and_pop(std::chrono::milliseconds timeout, Cb cb = nullptr) {
         std::unique_lock<std::mutex> lk(m_mutex);
-        if (!m_queue.empty()) {
-            return _pop();
+        if (m_queue.empty()) {
+            m_cv.wait_for(lk, timeout, [this]()->bool{ return !m_queue.empty(); });
         }
-        m_cv.wait_for(lk, timeout, [this]()->bool{ return !m_queue.empty(); });
         if (m_queue.empty()) {
             return T(); // timeout
         }

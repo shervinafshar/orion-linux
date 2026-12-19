@@ -299,36 +299,41 @@ test_json_payload_is_not_deserializable()
     return {};
 }
 
-// ---- Known defects (disabled: they fail today, see report) -------------------------------------
-// They are compiled but only run when built with -DORION_RUN_DISABLED_TESTS.
-
-[[maybe_unused]] std::string
-disabled_csv_row_with_wrong_field_count_is_reported()
+std::string
+test_csv_row_with_wrong_field_count_is_reported()
 {
-    // construct_json() sets m_error for a row whose field count differs from the header, but the
-    // caller overwrites m_error with the result of split_csv_to_rows(), so the row is silently
-    // dropped and the payload is reported valid.
+    // A row whose field count differs from the header makes the payload invalid, the row is not
+    // silently dropped.
     auto p = Payload::server_instance(bsdo("a,b,c\n1,2,3\n4,5\n6,7,8"), "bookmark");
-    CHECK_TRUE(!p->valid()); // actual: valid, with the row "4,5" missing from the JSON
+    CHECK_TRUE(!p->valid());
+    CHECK_TRUE(p->payload().empty());
+    // a row with too many fields, and a short row that follows valid rows
+    CHECK_TRUE(!Payload::server_instance(bsdo("a,b\n1,2,3"), "bookmark")->valid());
+    CHECK_TRUE(!Payload::server_instance(bsdo("a,b\n1,2\n3"), "bookmark")->valid());
+    // the error is cleared when the same data is valid
+    CHECK_TRUE(Payload::server_instance(bsdo("a,b\n1,2\n3,4"), "bookmark")->valid());
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_payload_output_is_valid_json()
+std::string
+test_json_payload_output_is_valid_json()
 {
-    // yes/no and numbers with a leading '+', leading '.', or leading zeros match the number/boolean
-    // regexes and are written without quotes, which is not valid JSON.
+    // yes/no and numbers with a leading '+', leading '.', or leading zeros are not JSON literals,
+    // so they are written as strings and the output is valid JSON.
     auto p = Payload::server_instance(bsdo("v\nyes\n+5\n.5\n007"), "setting");
     auto parsed = rfl::json::read<std::vector<std::vector<std::string>>>(p->payload());
-    CHECK_TRUE(!!parsed); // actual: parse error
+    CHECK_TRUE(!!parsed);
+    CHECK_EQ(p->payload(), std::string(R"([["v"],["yes"],["+5"],[".5"],["007"]])"));
+    // 0 and -0.5 are valid JSON numbers and stay unquoted
+    auto q = Payload::server_instance(bsdo("v\n0\n-0.5\n-.5"), "setting");
+    CHECK_EQ(q->payload(), std::string(R"([["v"],[0],[-0.5],["-.5"]])"));
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_instance_with_malformed_json_returns_null()
+std::string
+test_instance_with_malformed_json_returns_null()
 {
-    // Payload::instance(serialized) calls .value() on the JSON parse result, so corrupted input
-    // throws instead of returning nullptr like the other invalid inputs do.
+    // Corrupted input after the type line returns nullptr like the other invalid inputs, it must not throw.
     try {
         auto p = Payload::instance("BookmarkPayload\nnot json");
         CHECK_TRUE(p == nullptr);
@@ -360,13 +365,10 @@ main()
         {"payload_instance_by_type_name", test_payload_instance_by_type_name},
         {"payload_serialize_and_instance", test_payload_serialize_and_instance},
         {"json_payload_is_not_deserializable", test_json_payload_is_not_deserializable},
+        {"instance_with_malformed_json_returns_null", test_instance_with_malformed_json_returns_null},
+        {"json_payload_output_is_valid_json", test_json_payload_output_is_valid_json},
+        {"csv_row_with_wrong_field_count_is_reported", test_csv_row_with_wrong_field_count_is_reported},
     };
-#ifdef ORION_RUN_DISABLED_TESTS
-    // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
-    tests.push_back({"DISABLED_csv_row_with_wrong_field_count_is_reported", disabled_csv_row_with_wrong_field_count_is_reported});
-    tests.push_back({"DISABLED_json_payload_output_is_valid_json", disabled_json_payload_output_is_valid_json});
-    tests.push_back({"DISABLED_instance_with_malformed_json_returns_null", disabled_instance_with_malformed_json_returns_null});
-#endif
 
     int failed = 0;
     for (const auto& test : tests) {

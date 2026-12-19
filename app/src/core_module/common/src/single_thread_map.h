@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <map>
 #include <mutex>
 
 namespace orion {
@@ -31,9 +32,10 @@ public:
         m_data.emplace(std::move(handle), std::move(data));
     }
     void remove(K handle) {
-        auto it = m_data.erase(handle);
+        auto it = m_data.find(handle);
         if (it != m_data.end()) {
             m_dealloc_f(it->second);
+            m_data.erase(it);
         }
     }
     size_t size() {
@@ -64,7 +66,7 @@ public:
 
 private:
     std::map<K, T> m_data;
-    DummyF m_dummy_f = [](){ return T(); } -> T;
+    DummyF m_dummy_f = [](){ return T(); };
     DallocF m_dealloc_f = [](T data) { /*default does nothing*/ };
 };
 } // namespace orion
