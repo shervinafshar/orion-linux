@@ -838,14 +838,13 @@ test_observable_notify_without_observers_and_void_args()
 // ---- Known defects (disabled: they fail today, see report) -----------------------------------
 // They are compiled but only run when built with -DORION_RUN_DISABLED_TESTS.
 
-[[maybe_unused]] std::string
-disabled_cross_thread_queue_wait_for_and_pop_applies_callback()
+std::string
+test_cross_thread_queue_wait_for_and_pop_applies_callback()
 {
-    // pop(cb) applies the callback, and so does wait_for_and_pop(timeout, cb) when it had to wait,
-    // but when an element is already queued wait_for_and_pop returns it without calling cb.
+    // pop(cb) and wait_for_and_pop(timeout, cb) apply the callback whether or not they had to wait.
     orion::CrossThreadQueue<int> q;
     q.push(5);
-    CHECK_EQ(q.wait_for_and_pop(std::chrono::milliseconds(0), [](int x) { return x + 1; }), 6); // actual: 5
+    CHECK_EQ(q.wait_for_and_pop(std::chrono::milliseconds(0), [](int x) { return x + 1; }), 6);
     return {};
 }
 
@@ -980,11 +979,11 @@ main()
         {"json_unescape_char_unicode_escape", test_json_unescape_char_unicode_escape},
         {"json_array_to_csv_unicode_escapes", test_json_array_to_csv_unicode_escapes},
         {"json_array_to_csv_space_before_comma_after_unquoted_value", test_json_array_to_csv_space_before_comma_after_unquoted_value},
+        {"cross_thread_queue_wait_for_and_pop_applies_callback", test_cross_thread_queue_wait_for_and_pop_applies_callback},
     };
 
 #ifdef ORION_RUN_DISABLED_TESTS
     // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
-    tests.push_back({"DISABLED_cross_thread_queue_wait_for_and_pop_applies_callback", disabled_cross_thread_queue_wait_for_and_pop_applies_callback});
     tests.push_back({"DISABLED_uuid_v4_version_and_variant_bits", disabled_uuid_v4_version_and_variant_bits});
 #endif
 
