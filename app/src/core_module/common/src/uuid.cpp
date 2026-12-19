@@ -51,10 +51,9 @@ generate_uuid_v4()
         d = dist(gen);
     }
 
-    // Apply RFC 4122 variant and version
-    unsigned char* bytes = reinterpret_cast<unsigned char*>(data.data());
-    bytes[6] = (bytes[6] & 0x0F) | 0x40; // version 4
-    bytes[8] = (bytes[8] & 0x3F) | 0x80; // variant 1 (10xx)
+    // Apply RFC 4122 variant and version on the words as they are printed below
+    data[1] = (data[1] & 0xFFFF0FFF) | 0x00004000; // version 4: first digit of the 3rd group
+    data[2] = (data[2] & 0x3FFFFFFF) | 0x80000000; // variant 1 (10xx): first digit of the 4th group
 
     std::ostringstream oss;
     oss << std::hex << std::setfill('0')

@@ -835,9 +835,6 @@ test_observable_notify_without_observers_and_void_args()
     return {};
 }
 
-// ---- Known defects (disabled: they fail today, see report) -----------------------------------
-// They are compiled but only run when built with -DORION_RUN_DISABLED_TESTS.
-
 std::string
 test_cross_thread_queue_wait_for_and_pop_applies_callback()
 {
@@ -919,8 +916,8 @@ test_json_array_to_csv_unicode_escapes()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_uuid_v4_version_and_variant_bits()
+std::string
+test_uuid_v4_version_and_variant_bits()
 {
     // RFC 4122: the 13th hex digit is the version (4) and the 17th is the variant (8, 9, a or b).
     for (int i = 0; i < 50; ++i) {
@@ -980,12 +977,8 @@ main()
         {"json_array_to_csv_unicode_escapes", test_json_array_to_csv_unicode_escapes},
         {"json_array_to_csv_space_before_comma_after_unquoted_value", test_json_array_to_csv_space_before_comma_after_unquoted_value},
         {"cross_thread_queue_wait_for_and_pop_applies_callback", test_cross_thread_queue_wait_for_and_pop_applies_callback},
+        {"uuid_v4_version_and_variant_bits", test_uuid_v4_version_and_variant_bits},
     };
-
-#ifdef ORION_RUN_DISABLED_TESTS
-    // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
-    tests.push_back({"DISABLED_uuid_v4_version_and_variant_bits", disabled_uuid_v4_version_and_variant_bits});
-#endif
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).
     auto run_loop = orion::RunLoop::init_main_loop();
