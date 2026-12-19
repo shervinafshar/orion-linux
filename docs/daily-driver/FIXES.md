@@ -77,6 +77,24 @@ Status: every branch below is merged into `daily`. Details (what, cause, test) f
 | `fix/ext-frame-context` | upstreamable | not sent |
 | `feat/ext-webrequest-blocking` | upstreamable | not sent |
 | `feat/ext-compat-mode` | upstreamable | not sent |
+| `fix/ext-webrequest-early-requests` | upstreamable | not sent |
+| `fix/ext-webrequest-promise-cap` | upstreamable | not sent |
+| `feat/ext-fresh-install-hold` | fork-only | not sent |
+| `fix/ext-sender-frame-id` | upstreamable | not sent |
+| `fix/ext-startup-checks` | upstreamable | not sent |
+| `test/more-unit-tests` | upstreamable | not sent |
+| `ci/coverage` | fork-only | not sent |
+| `ci/ext-smoke` | fork-only | not sent |
+| `ci/ext-smoke-flaky` | fork-only | not sent |
+| `test/core-db` | upstreamable | not sent |
+| `test/core-import` | upstreamable | not sent |
+| `test/core-webext` | upstreamable | not sent |
+| `test/core-common-sync` | upstreamable | not sent |
+| `fix/core-db-bugs` | upstreamable | not sent |
+| `fix/core-bookmark-html` | upstreamable | not sent |
+| `fix/core-common-bugs` | upstreamable | not sent |
+| `fix/core-webext-locale` | upstreamable | not sent |
+| `fix/launch-url-tab` | upstreamable | not sent |
 
 ## Details
 
@@ -488,11 +506,122 @@ Status: every branch below is merged into `daily`. Details (what, cause, test) f
 - Tested: Xvfb, empty profile + Dark Reader: 127.0.0.1/alpha.html dark; Compatibility Mode on + reload: light; example.com still dark; off + reload: dark again.
 - Label: upstreamable (stacked on feat/ext-register-content-scripts)
 
-## Extension gaps (2026-12-17)
+### `fix/ext-webrequest-early-requests`
+
+- Fix: a page opened at launch had 0 of 3 ad requests blocked, because the blocking listener did not exist yet. Tab requests now wait up to 6 s for an extension with a blocking listener.
+- Tested: Xvfb, empty profile, uBO: 3 of 3 blocked after a restart (was 0 of 3).
+- Label: upstreamable (after feat/ext-webrequest-blocking)
+
+### `fix/ext-webrequest-promise-cap`
+
+- Fix: a blocking listener that returns a pending Promise got only 1 s, so three timeouts disabled the extension for 30 s. After 150 ms the browser sends a "still working" frame and the web process allows 10 s for that request. Commit d4266f1.
+- Tested: slow test extension (Promise after 3 s): before 3 timeouts and extension disabled; after 0 timeouts, 11 requests decided, wr.png cancelled. uBO live install and restart unchanged (3 of 3). No unit test for the new frame.
+- Label: upstreamable (after feat/ext-webrequest-blocking)
+
+### `feat/ext-fresh-install-hold`
+
+- Fix: uBO does not suspend requests on its first run (it calls `unsuspend` on install), so a first run passed every request. Tab requests are now held 5 s after an extension's first run (install, or no `<file_path>.seen` marker). Commit 8f4b099.
+- Tested: 3 fresh-profile first runs: 3 of 3 blocked (was 0 of 3); first page held about 4.1 s. Side effect: existing profiles get one 5 s hold once.
+- Label: fork-only (a fixed 5 s guess, since uBO gives no ready signal)
+
+### `fix/ext-sender-frame-id`
+
+- Fix: for a content script in an iframe, `sender.frameId` was always 0 and `sender.url` was the tab URL. A shim adds frame id, parent id and frame URL to each call. Commit 123406a.
+- Tested: Xvfb, MV3 and MV2: iframe frameId non-zero (stable per document), url is the frame URL; top frame still 0. CI smoke test checks it too.
+- Label: upstreamable (after feat/ext-register-content-scripts)
+
+### `fix/ext-startup-checks`
+
+- Fix: uBO's content script called `requestIdleCallback`, which WebKit lacks. The polyfill now covers content scripts. Commit 9121745.
+- Tested: native-call-failed rejections went from 1 to 0 on startup.
+- Label: upstreamable
+
+### `test/more-unit-tests`
+
+- Fix: 12 unit cases for string, CSV, URI and number helpers in `util_tests.cpp` (commit b2b3ab1). No product change.
+- Tested: `ctest` passes.
+- Label: upstreamable
+
+### `ci/coverage`
+
+- Fix: `coverage.yml` builds Debug with `--coverage`, runs `ctest` and `gcovr`, and writes a per-directory table to the run summary. It never fails on low coverage. Commit 5f1d86e.
+- Tested: green CI run (10m28s); first numbers 0.8% of `app/src` (796 of 98,453 lines).
+- Label: fork-only (runs on our Namespace runner; needs a runner change to send upstream)
+
+### `ci/ext-smoke`
+
+- Fix: `ext-smoke.yml` starts Orion under Xvfb with an empty profile and two small extensions. It checks 3 of 3 ad requests handled, content-script messages from the top frame and an iframe with different frame ids, and no crash. Commit e10489c.
+- Tested: green CI run (9m9s) and a local dry run.
+- Label: fork-only (runner; depends on the extension branches)
+
+### `ci/ext-smoke-flaky`
+
+- Fix: makes the smoke test steady. The content-script check moves to its own phase, phase 3 starts with a new window so no restored tab competes with the ads page, and manual runs of one branch can run side by side. Merges `fix/launch-url-tab`. Commit ae52e5d.
+- Tested: 10 of 10 CI runs passed on attempt 1 (before: 4 of 5 at 8506791 and 2 of 5 at e1d6743).
+- Label: fork-only
+
+### `fix/launch-url-tab`
+
+- Fix: a tab created while a window's tabs were read at startup was saved but never shown, so a URL given on the command line sometimes never loaded. The tabs-change observer is now registered before the first read. Commits aaef677, 56891e9, ecc5bcb.
+- Tested: smoke test 20 of 20 on 2 pinned CPUs under load; minimal variant 20 of 20. The old code never failed locally; the proof is the log ordering and CI.
+- Label: upstreamable
+
+### `test/core-db`
+
+- Fix: 45 db tests plus 8 profiles_db tests (the existing self-tests, now run headless), behind option `ORION_BUILD_CORE_TESTS`. Commit 284068c. No product change.
+- Tested: ctest 2 of 2 pass.
+- Label: upstreamable
+
+### `test/core-import`
+
+- Fix: `orion_core_import_tests`: bookmark HTML import and export, browser import, filter list metadata, settings, form analyzer, toolbar names. Commit dfac795. No product change.
+- Tested: 102 pass, 7 disabled tests reproduced real bugs (now enabled on `fix/core-bookmark-html`).
+- Label: upstreamable
+
+### `test/core-webext`
+
+- Fix: `orion_core_webext_tests`: manifests MV2 and MV3, permissions, host patterns, locale, registered content scripts, zip loading. Commit 6cfd3d8. No product change.
+- Tested: 87 pass; breaking `all_frames` and MV2 host patterns made 5 tests fail.
+- Label: upstreamable
+
+### `test/core-common-sync`
+
+- Fix: `orion_common_logic_tests` and `orion_sync_payload_tests` (53 cases). Commit 3148f14. No product change.
+- Tested: ctest 4 of 4 pass, 3 runs.
+- Label: upstreamable
+
+### `fix/core-db-bugs`
+
+- Fix: four db bugs, one commit each: `DbTx::try_commit()` did not commit, `is_open()` true after a failed open, `DbStmt` move double finalize, null handle in `in_transaction()`.
+- Tested: 45 tests pass, none disabled; ctest 4 of 4.
+- Label: upstreamable (after test/core-db)
+
+### `fix/core-bookmark-html`
+
+- Fix: HTML escape and unescape are now inverses (shared `html_entities.h`); line breaks in names survive; lowercase tags and one-line files import; include guards for `form.h` and `form_field.h`. Export now writes `&amp;`, `&quot;` and `&#10;`.
+- Tested: 113 tests pass, none disabled. Exported files not yet imported into real Firefox or Chrome.
+- Label: upstreamable (after test/core-import)
+
+### `fix/core-common-bugs`
+
+- Fix: `unescape_json_char` state and `\u`, space after an unquoted value in `json_array_to_csv`, `CrossThreadQueue::wait_for_and_pop` callback (a queued libsoup request could be popped and never sent), uuid version and variant bits, `SingleThreadMap::remove()` compile, sync CSV and JSON conversion (ragged rows reported, only real literals unquoted, malformed JSON returns null). Eight commits, tip 0b5bd88.
+- Tested: logic tests 45, payload tests 19, ctest 4 of 4. Seeded `generate_uuid_v4(seed)` not changed.
+- Label: upstreamable (after test/core-common-sync)
+
+### `fix/core-webext-locale`
+
+- Fix: an exact region locale such as `fr_CA` beats its language file `fr` (ce0fde3). The store download banner no longer stays on "Downloading" when no downloader can be created (8f04f06).
+- Tested: 88 webext tests pass. The download fix has no test (needs CoreApi).
+- Label: upstreamable (after test/core-webext)
+
+## Extension gaps (2026-12-19)
 
 Fixed, in `daily`:
 
 - Early-request blocking: `fix/ext-webrequest-early-requests`. A page opened at launch had 0 of 3 ad requests blocked; now 3 of 3. Tab requests wait up to 6 s for an extension with a blocking listener.
+- First run of uBO: `feat/ext-fresh-install-hold`. uBO does not suspend requests on its first run, so it blocked 0 of 3. Tab requests are now held 5 s after an extension's first run: 3 of 3.
+- Slow blocking listeners: `fix/ext-webrequest-promise-cap`. A pending Promise now gets up to 10 s instead of 1 s.
+- `sender.frameId` and `sender.url` in iframes: `fix/ext-sender-frame-id`.
 - uBlock Origin native-call-failed at startup: `fix/ext-startup-checks`. uBO's content script called `requestIdleCallback`, which WebKit lacks. The polyfill now covers content scripts. Rejections went from 1 to 0.
 - Unit tests: `test/more-unit-tests`. 12 new cases in `util_tests.cpp`.
 
@@ -501,7 +630,33 @@ Not reproduced, no change made:
 - Content-script registration dropping message handlers in open tabs. Tested on `daily` `3164f50`: MV2 `contentScripts.register`, MV3 `scripting.registerContentScripts`, two extensions with two open tabs, and a reload. Message handlers kept working in every case. Commit `59f0417` (in `daily`) already limits rebuilds to tab views. Not tested: iframes (`all_frames`), MAIN-world scripts, uBO itself. A tab opened before the call does not get the new script until it reloads; Chrome and Firefox do the same.
 - ClearURLs rules lost after a very early restart. After a first run of 60 s, 6 s and 3 s, the next start redirected `?utm_source=x&a=1` to `?a=1` every time. After a 1 s first run, a page requested at launch was not redirected, but a later run was. That is the early-request timing above, not lost rules. Not tested: the 30 s save theory.
 
-Reports: `runs/cs2`, `runs/sc1`, `runs/eb1`, `runs/ut1`.
+Still open:
+
+- `tabs.sendMessage` ignores `frameId`, and delivery reaches the main frame only (being fixed on `fix/ext-frame-messaging`).
+- `webNavigation.getAllFrames` returns only the main frame (same branch).
+- A partial extension download can be reused.
+- The frame id is per document, so it changes when an iframe navigates (Chrome keeps it).
+- Without a "ready" signal from an extension, requests before its filters load are not held beyond the 5 s first-run hold.
+
+Reports: `runs/cs2`, `runs/sc1`, `runs/eb1`, `runs/ut1`, `runs/edgeA`, `runs/edgeB`, `runs/fr1`, `runs/pc1`, `runs/fh1`, `runs/fid1`.
+
+## Upstream PR plan
+
+Nothing here is sent yet. The order comes from the testing Discussion (#14). It asks the maintainer first, because the contributing guide wants a talk before larger changes.
+
+| # | PR | Size |
+|---|---|---|
+| 1 | Test targets and CMake wiring (tests only) | tests |
+| 2 | `fix(db)` | about 120 lines |
+| 3 | `fix(bookmarks)` | about 250 lines |
+| 4 | `fix(common)`: JSON to CSV | about 60 lines |
+| 5 | `fix(common)`: queue, uuid, map | about 70 lines |
+| 6 | `fix(sync)`: payload conversion | about 50 lines |
+| 7 | `fix(webextensions)`: locale order | about 35 lines |
+| 8 | `fix(tabs)`: tabs created at startup | small |
+| 9 | CI: coverage, then the extension smoke test | workflows |
+
+The libsoup queue fix in PR 5 could go alone. The smoke test depends on the extension work from Discussion #13. Printing (PR #12) is already open.
 
 ## Findings without a fix yet
 

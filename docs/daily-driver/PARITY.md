@@ -40,7 +40,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 | Privacy & content blocking | Zero telemetry | present | `app/src/window/settings_dialog.blp:2048` | Crash-report sharing is opt-in; no telemetry found |
 | Privacy & content blocking | Block auto-play | present | `app/src/window/settings_for_website_dialog.cpp:261` | Global and per-site autoplay dropdown |
 | Privacy & content blocking | Allow Copy & Paste | present | `app/src/action/main_window/action.cpp:3004` | Forces copy/paste allowed via injected script |
-| Extensions | Chrome and Firefox extension support | partial | `README.md:219` | About 14 real extensions work; request blocking covers launch-time requests |
+| Extensions | Chrome and Firefox extension support | partial | `README.md:219` | About 14 real extensions work; blocking covers launch and first-run requests |
 | Extensions | Safari extension support | n-a |  | Safari extension format is Apple-only |
 | Extensions | Popular Extensions list | partial | `app/src/window/popular_extensions_dialog.cpp` | Curated list; install opens store site only |
 | Extensions | Manage Extensions window | present | `feat/extension-store-install` | Store install from Chrome Web Store and AMO |
@@ -87,6 +87,6 @@ Deferred: cross-device sync.
 
 Needs Shervin's machine: Wayland GPU check, camera and microphone, Bitwarden login, 1Password signed-in test, dogfooding.
 
-Open extension gaps: see "Open extension gaps" in [FIXES.md](FIXES.md).
+Open extension gaps: see "Extension gaps" in [FIXES.md](FIXES.md).
 
 Small stubs left: app icon selection.

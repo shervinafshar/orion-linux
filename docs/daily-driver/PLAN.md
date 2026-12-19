@@ -138,7 +138,26 @@ Extension gaps (details in [FIXES.md](FIXES.md)):
 - ClearURLs after an early restart: not reproduced.
 - Unit tests: 12 cases added (`test/more-unit-tests`, in `daily`).
 
-Upstream: PRs #8 and #9 merged, #12 (printing) open, Discussion #13 posted.
+- First run of an extension: fixed by a 5 s hold (`feat/ext-fresh-install-hold`).
+- Blocking listeners that return a Promise: cap raised to 10 s (`fix/ext-webrequest-promise-cap`).
+- `sender.frameId` and `sender.url` in iframes: fixed (`fix/ext-sender-frame-id`).
+
+Upstream: PRs #8 and #9 merged, #12 (printing) open, Discussions #13 and #14 posted. No reply yet.
+
+### Testing (2026-12-18/19)
+
+- 8 CTest targets (was 2): `orion_common_tests`, `orion_common_util_tests`, `orion_common_logic_tests`, `orion_sync_payload_tests`, `orion_core_db_tests`, `orion_core_profiles_db_tests`, `orion_core_import_tests`, `orion_core_webext_tests`.
+- Line coverage of `app/src`: 0.8% to 14.8% (CI run on `daily`). `core_module/core` 0% to 34.6%, `common` 21.6%, `sync` 19.8%. Window and action code is still 0%.
+- CI jobs added: Coverage (`ci/coverage`) and Extension smoke test (`ci/ext-smoke`, steady after `ci/ext-smoke-flaky`: 10 of 10 runs).
+- 22 bugs found by the tests, all fixed on their own branches (see [FIXES.md](FIXES.md)).
+- Upstream: Discussion #14 asks how to send the tests and fixes. The planned PR order is in "Upstream PR plan" in [FIXES.md](FIXES.md).
+
+Leftovers:
+
+- `tabs.sendMessage` `frameId` and `webNavigation.getAllFrames`: being fixed on `fix/ext-frame-messaging`.
+- The seeded `generate_uuid_v4(seed)` has the same bit bug. It builds stored IDs such as extension SKUs, so a fix needs a migration.
+- A partial extension download can be reused.
+- Bookmark export (now `&amp;`, `&quot;`, `&#10;`) has not been imported into real Firefox or Chrome.
 
 Blocked on Shervin's machine: Wayland GPU check, camera and microphone, Bitwarden login, 1Password signed-in test, dogfooding.
 
