@@ -130,24 +130,45 @@ attempt() {
   python3 "$HERE/profile.py" seed "$PROFILE/data" "$STAGE/ext-block.zip" "Smoke Blocker" || { fail "seeding blocker failed"; return 1; }
   python3 "$HERE/profile.py" seed "$PROFILE/data" "$STAGE/ext-cs.zip" "Smoke Content Script" || { fail "seeding content script ext failed"; return 1; }
 
-  # Phase 2: start with the extensions so they install and run once.
-  say "phase 2: install extensions"
+  # Phase 2: start with the extensions so they install and run once. The content-script
+  # extension opens edge.html (with an iframe) only in this phase (phase.txt = cs).
+  say "phase 2: install extensions, content script in a page with an iframe"
+  echo cs >"$STAGE/pages/phase.txt"
   mark_phase
   start_orion "$A/app-2.log"
   if ! poll "$TIMEOUT" has_ext_ready; then
     fail "extensions did not start (blocker ready / content script registered)"
     stop_orion; return 1
   fi
+  local cs_ok=0
+  poll "$TIMEOUT" has_cs && cs_ok=1
+  sleep 1
+  orion_alive || { fail "Orion exited early in phase 2"; crashed "$A/app-2.log" && { stop_orion; return 2; }; }
   crashed "$A/app-2.log" && { fail "crash during phase 2"; stop_orion; return 2; }
   stop_orion
+  phase_log >"$A/server-phase2.log"
 
-  # Phase 3: restart with the ads page on the command line.
+  # Check 2: content script in top frame and iframe, with distinct frame ids.
+  local top frame
+  top=$(sed -n 's/^LOG CS top=true frameId=\([0-9]*\) path=\/edge.html$/\1/p' "$A/server-phase2.log" | head -1)
+  frame=$(sed -n 's/^LOG CS top=false frameId=\([0-9]*\) path=\/frame.html$/\1/p' "$A/server-phase2.log" | head -1)
+  say "content script frame ids: top=${top:-none} iframe=${frame:-none}"
+  if [ $cs_ok = 0 ] || [ -z "$top" ] || [ -z "$frame" ]; then
+    fail "content script did not run in both the top frame and the iframe"
+  elif [ "$top" != 0 ] || [ "$frame" = 0 ]; then
+    fail "expected sender.frameId 0 in the top frame and non-zero in the iframe (top=$top iframe=$frame)"
+  fi
+
+  # Phase 3: restart with the ads page on the command line. The test does not depend on
+  # what else opens at startup: Orion starts with a new window instead of the last
+  # session's tabs, and the content-script extension opens no tab (phase.txt = ads).
   say "phase 3: open ads page at launch"
+  python3 "$HERE/profile.py" nosession "$PROFILE/data" || { fail "could not turn off session restore"; return 1; }
+  echo ads >"$STAGE/pages/phase.txt"
   mark_phase
   ORION_WR_DEBUG=1 start_orion "$A/app-3.log" "http://127.0.0.1:$PORT/ads.html"
-  local page_ok=0 cs_ok=0
+  local page_ok=0
   poll "$TIMEOUT" has_log "^LOG ADS " && page_ok=1
-  poll "$TIMEOUT" has_cs && cs_ok=1
   sleep 1
   orion_alive || { fail "Orion exited early"; crashed "$A/app-3.log" && { stop_orion; return 2; }; }
   crashed "$A/app-3.log" && fail "crash in phase 3"
@@ -158,6 +179,8 @@ attempt() {
   local ads; ads=$(grep '^LOG ADS ' "$A/server-phase3.log" | tail -1)
   if [ $page_ok = 0 ]; then
     fail "ads page never reported (page did not load)"
+    say "saved tabs after phase 3:"
+    python3 "$HERE/profile.py" tabs "$PROFILE/data" | sed 's/^/[ext-smoke]   /'
   else
     say "page report: ${ads#LOG }"
     echo "$ads" | grep -q '"gpt":"blocked"' || fail "gpt.js was not blocked"
@@ -165,17 +188,6 @@ attempt() {
     echo "$ads" | grep -q '"png":"blocked"' || fail "ad.png was not blocked"
   fi
   grep -q '^REQ /ads/' "$A/server-phase3.log" && fail "server received a /ads/ request (blocker let it through)"
-
-  # Check 2: content script in top frame and iframe, with distinct frame ids.
-  local top frame
-  top=$(sed -n 's/^LOG CS top=true frameId=\([0-9]*\) path=\/edge.html$/\1/p' "$A/server-phase3.log" | head -1)
-  frame=$(sed -n 's/^LOG CS top=false frameId=\([0-9]*\) path=\/frame.html$/\1/p' "$A/server-phase3.log" | head -1)
-  say "content script frame ids: top=${top:-none} iframe=${frame:-none}"
-  if [ $cs_ok = 0 ] || [ -z "$top" ] || [ -z "$frame" ]; then
-    fail "content script did not run in both the top frame and the iframe"
-  elif [ "$top" = "$frame" ]; then
-    fail "top frame and iframe have the same sender.frameId ($top)"
-  fi
 
   # Check 3: no crash anywhere.
   for f in "$A"/app-*.log; do crashed "$f" && { fail "crash found in $f"; return 2; }; done
