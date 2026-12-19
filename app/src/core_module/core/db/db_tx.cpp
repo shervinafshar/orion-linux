@@ -55,6 +55,9 @@ DbTx::commit(int* result_code)
 bool
 DbTx::in_transaction() const
 {
+    if (!m_db) {
+        return false; // never begun, so there is no database to ask
+    }
     return m_db->in_transaction();
 }
 

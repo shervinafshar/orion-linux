@@ -399,6 +399,9 @@ Db::try_begin(DbTx* tx, int* result_code)
 bool
 Db::in_transaction() const
 {
+    if (!m_db) {
+        return false; // not open, so there cannot be a transaction (sqlite3_get_autocommit(NULL) is not safe)
+    }
     return sqlite3_get_autocommit(m_db) == 0;
 }
 

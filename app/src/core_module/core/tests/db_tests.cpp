@@ -195,6 +195,18 @@ test_db_operations_on_closed_db_fail_cleanly()
     return {};
 }
 
+// in_transaction() on a never-opened Db or a never-begun DbTx used to pass a null handle to sqlite.
+std::string
+test_in_transaction_without_handle_is_false()
+{
+    auto db = Db::create();
+    CHECK(!db->in_transaction());
+    DbTx tx;
+    CHECK(!tx.in_transaction());
+    CHECK_CODE(db->try_begin(&tx), ErrorCode::invalid_state);
+    return {};
+}
+
 std::string
 test_db_open_failure()
 {
@@ -1061,6 +1073,7 @@ main(int argc, char** argv)
         {"variant_wrong_type_access_returns_default", test_variant_wrong_type_access_returns_default},
         {"db_open_close", test_db_open_close},
         {"db_operations_on_closed_db_fail_cleanly", test_db_operations_on_closed_db_fail_cleanly},
+        {"in_transaction_without_handle_is_false", test_in_transaction_without_handle_is_false},
         {"db_open_failure", test_db_open_failure},
         {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"db_open_sets_pragmas", test_db_open_sets_pragmas},
