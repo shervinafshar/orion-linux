@@ -567,8 +567,8 @@ test_db_error_names()
     return {};
 }
 
-// Db::open() leaves m_db pointing at the failed sqlite handle (sqlite3_open_v2 returns a handle
-// even on failure), so is_open() reports true after a failed open. Suspected bug, see REPORT.md.
+// A failed Db::open() must not leave the failed sqlite handle behind (sqlite3_open_v2 returns one
+// even on failure): is_open() is false and exec() reports invalid_state.
 std::string
 test_db_is_not_open_after_failed_open()
 {
@@ -1053,6 +1053,7 @@ main(int argc, char** argv)
         {"db_open_close", test_db_open_close},
         {"db_operations_on_closed_db_fail_cleanly", test_db_operations_on_closed_db_fail_cleanly},
         {"db_open_failure", test_db_open_failure},
+        {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"db_open_sets_pragmas", test_db_open_sets_pragmas},
         {"db_data_persists_across_reopen", test_db_data_persists_across_reopen},
         {"db_exec_multiple_statements_and_rows_affected", test_db_exec_multiple_statements_and_rows_affected},
@@ -1092,7 +1093,6 @@ main(int argc, char** argv)
 
     // Known or suspected product bugs: run only with --disabled, so CI stays green.
     const std::vector<TestCase> disabled = {
-        {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"stmt_move_semantics", test_stmt_move_semantics},
     };
 
