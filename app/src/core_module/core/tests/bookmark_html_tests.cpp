@@ -330,6 +330,19 @@ TEST(import_keeps_percent22_and_bare_ampersand)
     CHECK_EQ(dump(r), std::string("F[]\n  B[R&D &unknown; &lt;|https://a.example/?q=%22x%22&y=1&z=2]\n"));
 }
 
+TEST(export_writes_line_breaks_as_character_references)
+{
+    auto html = export_html(root({bm("a\r\nb", "https://a.example/?x=1\ny")}));
+    CHECK(html.find("<A HREF=\"https://a.example/?x=1&#10;y\">a&#13;&#10;b</A>\n") != std::string::npos);
+}
+
+TEST(import_decodes_numeric_character_references)
+{
+    auto r = import_html(kHeader
+        + "<DT><A HREF=\"https://a.example/\">it&#39;s &#x27;x&#X27; &#233; &#x1F600; &#0; &#xD800; &#12 &#;</A>\n");
+    CHECK_EQ(dump(r), std::string("F[]\n  B[it's 'x' \xC3\xA9 \xF0\x9F\x98\x80 &#0; &#xD800; &#12 &#;|https://a.example/]\n"));
+}
+
 TEST(import_into_a_used_root_appends_children)
 {
     BookmarkItemDto result;
@@ -454,7 +467,7 @@ TEST(roundtrip_url_containing_percent22)
 }
 
 // A name with a line break is written across two lines, so the bookmark is lost on import.
-TEST(DISABLED_roundtrip_name_containing_newline)
+TEST(roundtrip_name_containing_newline)
 {
     auto tree = root({bm("two\nlines", "https://a.example/")});
     CHECK_EQ(roundtrip_dump(tree), dump(tree));
