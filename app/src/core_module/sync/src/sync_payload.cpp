@@ -96,11 +96,15 @@ public:
         } else {//assuming csv lines.
             //expecting and array of objects
             m_columns_count = 0;
+            m_row_error = Error::ok();
             m_error = split_csv_to_rows(data, [this](const std::string& row) {
                 if (!row.empty()) {
                     construct_json(row);
                 }
             });
+            if (!m_error) {
+                m_error = m_row_error;
+            }
             if (!m_error && m_json_data.size() <= 2) { //we should have at least an array with empty object if we have any data
                 m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV data produced an invalid JSON");
             }
@@ -128,7 +132,7 @@ private:
         if (len == 0) {
             m_json_data += '['; //starting the 2D array
         }
-        m_error = parse_csv(csv_row, ',', [this, len](const std::vector<std::string>& row) {
+        Error parse_error = parse_csv(csv_row, ',', [this, len](const std::vector<std::string>& row) {
             if (len == 0 || row.size() == m_columns_count) {
                 for (size_t i = 0; i < row.size(); ++i) {
                     m_json_data += (std::regex_match(row[i], number) || std::regex_match(row[i], boolean)
@@ -138,8 +142,14 @@ private:
                         m_columns_count++;
                     }
                 }
+            } else if (!m_row_error) {
+                m_row_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV row has different number of fields than header");
             }
         });
+        // keep the first error, deserialize() reports it
+        if (parse_error && !m_row_error) {
+            m_row_error = parse_error;
+        }
         //check if we've got an object data
         if (m_json_data.at(m_json_data.length() - 1) == '[') {
             //no -> shrink back to before adding the object since we haven't added any data
@@ -149,10 +159,8 @@ private:
             m_json_data.back() = ']'; //replace the last comma with closing array for header
             m_json_data += ","; //add comma => expecting more rows to come.
         }
-        if (m_columns_count == 0) {
-            m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV header row is empty");
-        } else if (csv_row.size() != m_columns_count) {
-            m_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV row has different number of fields than header");
+        if (m_columns_count == 0 && !m_row_error) {
+            m_row_error = MAKE_ERROR(ErrorCode::invalid_format, "CSV header row is empty");
         }
     }
 
@@ -160,6 +168,8 @@ private:
     std::string m_collection;
     std::string m_json_data;
     size_t m_columns_count = 0;
+    // first error found while converting CSV rows, construct_json() runs inside the split_csv_to_rows() callback
+    Error m_row_error = Error::ok();
 };
 
 const std::string
