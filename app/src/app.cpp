@@ -1716,7 +1716,13 @@ orion_app_open_uris_in_tabs(MainWindow* win, const std::vector<std::string>& uri
 {
     for (const auto& uri : uris) {
         orion::log_info("opening URI from command line: %s", uri.c_str());
-        g_action_group_activate_action(G_ACTION_GROUP(win), "open-uri-in-new-tab", g_variant_new_string(uri.c_str()));
+        // The user asked for this page, so show it. The "make it active" setting is
+        // for links clicked inside a page. Without this the tab opens in the background
+        // behind the Start Page and its page may not load.
+        orion_webview_tab_view_new_tab_with_uri(main_window_get_webview_tab_view(win), uri.c_str(), {
+            .autoselect = true,
+            .ignore_when_opening_setting = true,
+        });
     }
     gtk_window_present(GTK_WINDOW(win));
 }
