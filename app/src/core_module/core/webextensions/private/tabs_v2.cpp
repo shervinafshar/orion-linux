@@ -109,6 +109,7 @@ TabsV2Impl::on_tabs_change(const orion::TabsChange& change)
 {
     // onRemoved first: the ids are gone from the database, so use the cache.
     for(const auto& tab_id : change.deleted) {
+        static_cast<WebExtensionsRuntimeImpl*>(this)->forget_tab(tab_id.value);
         auto it = m_tab_windows.find(tab_id.value);
         if(it == m_tab_windows.end()) continue; // not a tab of this runtime
         v2::TabsRemovedInfoStorage info{

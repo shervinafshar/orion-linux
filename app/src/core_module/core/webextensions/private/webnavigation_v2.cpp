@@ -227,6 +227,8 @@ WebNavigationV2Impl::on_navigation(int64_t tab_id, const WebNavigationEvent& eve
         }
         case WebNavigationEventType::committed: {
             m_frames[tab_id] = FrameState{.url = event.url, .error_occurred = false};
+            // A new main-frame document: the frames of the old one are gone.
+            m_child_frames.erase(tab_id);
             const auto storage = committed_details();
             notify_matching(onCommitted, event.url, v2::from_storage(storage));
             break;
@@ -277,27 +279,97 @@ WebNavigationV2Impl::on_navigation(int64_t tab_id, const WebNavigationEvent& eve
 }
 
 void
-WebNavigationV2Impl::getFrame(
-    v2::Promise<v2::WebNavigationFrameDetails> promise,
-    const v2::WebNavigationGetFrameDetails& details)
+WebNavigationV2Impl::add_child_frame(int64_t tab_id, int frame_id, int parent_frame_id, std::string url)
 {
-    auto it = m_frames.find(details.tabId);
-    if(details.frameId != 0 || it == m_frames.end()) {
-        promise.resolve();
-        return;
-    }
-    const v2::WebNavigationFrameDetailsStorage storage{
-        .errorOccurred = it->second.error_occurred,
-        .url = it->second.url,
+    if(frame_id <= 0) return;
+    auto& frames = m_child_frames[tab_id];
+    if(frames.size() >= kMaxChildFramesPerTab && frames.find(frame_id) == frames.end()) return;
+    frames[frame_id] = ChildFrame{parent_frame_id, std::move(url)};
+}
+
+void
+WebNavigationV2Impl::remove_child_frame(int64_t tab_id, int frame_id)
+{
+    auto it = m_child_frames.find(tab_id);
+    if(it == m_child_frames.end()) return;
+    it->second.erase(frame_id);
+    if(it->second.empty()) m_child_frames.erase(it);
+}
+
+void
+WebNavigationV2Impl::forget_tab(int64_t tab_id)
+{
+    m_frames.erase(tab_id);
+    m_child_frames.erase(tab_id);
+}
+
+namespace {
+
+// The v2 *Details types only point into their *Storage, so the storage must
+// outlive the resolve call.
+v2::WebNavigationFrameDetailsStorage
+main_frame_storage(int tab_id, const std::string& url, bool error_occurred)
+{
+    return v2::WebNavigationFrameDetailsStorage{
+        .errorOccurred = error_occurred,
+        .url = url,
         .parentFrameId = -1,
         .frameId = 0,
-        .tabId = details.tabId,
+        .tabId = tab_id,
         .processId = std::nullopt,
         .documentId = std::nullopt,
         .parentDocumentId = std::nullopt,
         .documentLifecycle = std::string("active"),
         .frameType = std::string("outermost_frame"),
     };
+}
+
+v2::WebNavigationFrameDetailsStorage
+child_frame_storage(int tab_id, int frame_id, int parent_frame_id, const std::string& url)
+{
+    return v2::WebNavigationFrameDetailsStorage{
+        .errorOccurred = false,
+        .url = url,
+        .parentFrameId = parent_frame_id,
+        .frameId = frame_id,
+        .tabId = tab_id,
+        .processId = std::nullopt,
+        .documentId = std::nullopt,
+        .parentDocumentId = std::nullopt,
+        .documentLifecycle = std::string("active"),
+        .frameType = std::string("sub_frame"),
+    };
+}
+
+} // namespace
+
+void
+WebNavigationV2Impl::getFrame(
+    v2::Promise<v2::WebNavigationFrameDetails> promise,
+    const v2::WebNavigationGetFrameDetails& details)
+{
+    if(details.frameId == 0) {
+        auto it = m_frames.find(details.tabId);
+        if(it == m_frames.end()) {
+            promise.resolve();
+            return;
+        }
+        const auto storage = main_frame_storage(details.tabId, it->second.url, it->second.error_occurred);
+        promise.resolve(v2::from_storage(storage));
+        return;
+    }
+    auto tab = m_child_frames.find(details.tabId);
+    if(tab == m_child_frames.end()) {
+        promise.resolve();
+        return;
+    }
+    auto frame = tab->second.find(details.frameId);
+    if(frame == tab->second.end()) {
+        promise.resolve();
+        return;
+    }
+    const auto storage = child_frame_storage(
+        details.tabId, details.frameId, frame->second.parent_frame_id, frame->second.url);
     promise.resolve(v2::from_storage(storage));
 }
 
@@ -311,19 +383,17 @@ WebNavigationV2Impl::getAllFrames(
         promise.resolve(std::vector<v2::WebNavigationFrameDetails>{});
         return;
     }
-    const v2::WebNavigationFrameDetailsStorage storage{
-        .errorOccurred = it->second.error_occurred,
-        .url = it->second.url,
-        .parentFrameId = -1,
-        .frameId = 0,
-        .tabId = details.tabId,
-        .processId = std::nullopt,
-        .documentId = std::nullopt,
-        .parentDocumentId = std::nullopt,
-        .documentLifecycle = std::string("active"),
-        .frameType = std::string("outermost_frame"),
-    };
-    promise.resolve(std::vector<v2::WebNavigationFrameDetails>{v2::from_storage(storage)});
+    std::vector<v2::WebNavigationFrameDetailsStorage> storages;
+    storages.push_back(main_frame_storage(details.tabId, it->second.url, it->second.error_occurred));
+    if(auto tab = m_child_frames.find(details.tabId); tab != m_child_frames.end()) {
+        for(const auto& [frame_id, frame] : tab->second) {
+            storages.push_back(child_frame_storage(details.tabId, frame_id, frame.parent_frame_id, frame.url));
+        }
+    }
+    std::vector<v2::WebNavigationFrameDetails> result;
+    result.reserve(storages.size());
+    for(const auto& storage : storages) result.push_back(v2::from_storage(storage));
+    promise.resolve(std::move(result));
 }
 
 } // namespace WebExtensions

@@ -357,12 +357,15 @@ frame_channel_shim(const std::string& call, const std::string& event, const std:
 // script run in a web view can only be called into its main frame, so a child
 // frame cannot get replies, events or tabs.sendMessage through the shared
 // handlers. This shim, which runs in the extension's isolated world and so
-// cannot be reached by the page, does two things in a child frame:
+// cannot be reached by the page, does three things in a child frame:
 // - It gives the frame an id (0 in the top frame, otherwise a random positive
 //   31-bit number kept for the life of the document) and adds the id, the
 //   parent id and the URL to each call of the content script. parentFrameId
 //   is 0 when the parent is the top frame and left out when the parent is
 //   deeper (its id is not visible from here).
+// - It tells the host when the frame's document starts and ends
+//   (__frameAnnounce and __frameGone, handled in NativeBridgeContext), which
+//   is how webNavigation.getAllFrames learns the frames of a tab.
 // - It moves the frame's calls and events to a frame channel (see
 //   frame_channel_shim): handlers whose names carry a per-web-view secret,
 //   tagged with the frame id, and a long poll that brings back replies and
@@ -393,6 +396,11 @@ frame_sender_shim(
         "if(target){try{const p=JSON.parse(t);p.frame=tag;return post.call(target,JSON.stringify(p));}catch(e){}}"
         "return post.call(this,t);};"
         "if(!ch)return;"
+        "const note=function(name){try{post.call(real[CALL],JSON.stringify({version:2,class:\"Runtime\",function:name,"
+        "arguments:\"{}\",promise:0,frame:tag,frame_id:fid,"
+        "parent_frame_id:pid,frame_url:window.location.href}));}catch(e){}};"
+        "note(\"__frameAnnounce\");"
+        "window.addEventListener(\"pagehide\",function(){note(\"__frameGone\");});"
         "const poll=function(){post.call(real[POLL],JSON.stringify({frame:tag})).then(function(r){"
         "if(r){const m=JSON.parse(r);const b=m.b.indexOf(\"__bridge_v2__\")===0?window.__bridge_v2__:window.__bridge__;"
         "if(b){if(m.b.indexOf(\"handleNotify\")>=0)b.handleNotify(m.a);else b.handlePromise(m.a);}}poll();},"
@@ -512,6 +520,24 @@ NativeBridgeContext::on_native_call(const std::string& message_json)
     std::string script_world;
     if(!frame_script_world(m_script_world, payload.frame, script_world)) {
         handle_error("invalid frame");
+        return;
+    }
+    // A content script frame reporting that its document started or went
+    // away (frame_sender_shim). Not an API call: no reply, and only a frame
+    // channel may send it.
+    if(clazz == "Runtime" && (function == "__frameAnnounce" || function == "__frameGone")) {
+        const auto tab_id = web_view_bridge->web_view_tab_id();
+        if(m_security_profile == v2::SecurityProfile::ContentScript && tab_id && payload.frame
+            && m_script_world.compare(0, std::char_traits<char>::length(kContentFrameWorldPrefix), kContentFrameWorldPrefix) == 0
+            && payload.frame_id && *payload.frame_id > 0 && std::to_string(*payload.frame_id) == *payload.frame
+            && payload.frame_url && payload.frame_url->size() <= 8192) {
+            if(function == "__frameAnnounce") {
+                runtime->add_child_frame(
+                    *tab_id, *payload.frame_id, payload.parent_frame_id.value_or(0), *payload.frame_url);
+            } else {
+                runtime->remove_child_frame(*tab_id, *payload.frame_id);
+            }
+        }
         return;
     }
     const bool is_v2 = payload.version.value_or(1) == 2;
