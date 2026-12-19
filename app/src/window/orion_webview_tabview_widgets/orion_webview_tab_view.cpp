@@ -35,7 +35,9 @@ namespace {
         std::string title;
         orion::Uri uri;
         orion::gtk::WeakRefWrapper prev_selected_page_child_weak = orion::gtk::WeakRefWrapper(NULL);
-        orion::TabId id_to_select = orion::TabId(0);
+        // Tabs to select when they show up. Several can be waiting at once (a page from
+        // the command line and a tab an extension opens), so this is a list, not one id.
+        std::vector<orion::TabId> ids_to_select;
     };
 }
 
@@ -173,7 +175,7 @@ orion_webview_tab_view_get_page_with_tab_id(OrionWebviewTabView* view, orion::Ta
 void
 orion_webview_tab_view_select_next_created_tab_with_id(OrionWebviewTabView* view, orion::TabId id)
 {
-    view->cpp_data.id_to_select = id;
+    view->cpp_data.ids_to_select.push_back(id);
 }
 
 void
@@ -1552,7 +1554,9 @@ orion_webview_tab_view_handle_tab_change(OrionWebviewTabView* view, const orion:
         {
             if(std::find(window_ids.begin(), window_ids.end(), tab_created.window_id) != window_ids.end())
             {
-                bool to_be_force_selected = tab_created.id == view->cpp_data.id_to_select;
+                auto& pending_ids = view->cpp_data.ids_to_select;
+                auto pending_it = std::find(pending_ids.begin(), pending_ids.end(), tab_created.id);
+                bool to_be_force_selected = pending_it != pending_ids.end();
                 bool set_selected = to_be_force_selected;
                 // if (tab_created.uri == "orion://newtab/") {
                 //     set_selected = true;
@@ -1560,7 +1564,7 @@ orion_webview_tab_view_handle_tab_change(OrionWebviewTabView* view, const orion:
                 orion_webview_tab_view_load_tab_from_dto(view, tab_created, set_selected);
                 if(to_be_force_selected)
                 {
-                    view->cpp_data.id_to_select = orion::TabId(0);
+                    pending_ids.erase(pending_it);
                 }
             }
         }
