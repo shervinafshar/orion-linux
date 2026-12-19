@@ -1648,14 +1648,11 @@ test_messages_ignore_unparsable_and_non_object_files()
     return {};
 }
 
-// KNOWN BUG, disabled. extension_messages_json merges default_locale first, then the
-// UI locale's language, then the UI locale unless it equals default_locale. With
-// default_locale "fr_CA" and UI locale "fr_CA" the more general "fr" file is merged
-// last and overrides fr_CA, so appName is "Appli" instead of "Appli CA". Chrome
-// prefers the exact locale, then the language, then default_locale.
-// Run with ORION_TEST_RUN_DISABLED=1.
+// With default_locale "fr_CA" and UI locale "fr_CA" the exact fr_CA file must win over
+// the more general "fr" file. Chrome prefers the exact locale, then the language,
+// then default_locale.
 std::string
-test_known_bug_region_default_locale_is_overridden_by_language_file()
+test_region_default_locale_is_not_overridden_by_language_file()
 {
     StoresReset reset;
     LocaleEnv env;
@@ -2144,13 +2141,12 @@ main()
         {"background_mv2_prefers_page_or_scripts", test_background_mv2_prefers_page_or_scripts_over_service_worker},
         {"background_mv3_page_without_service_worker", test_background_mv3_page_without_service_worker},
         {"background_page_flows_into_uris", test_background_page_flows_into_web_extension_uris},
+        {"region_default_locale_not_overridden_by_language", test_region_default_locale_is_not_overridden_by_language_file},
     };
 
     // Tests that reproduce known product bugs. They fail today, so they only run
     // on request (ORION_TEST_RUN_DISABLED=1) and do not affect the exit code.
     const std::vector<TestCase> disabled = {
-        {"known_bug_region_default_locale_overridden_by_language",
-            test_known_bug_region_default_locale_is_overridden_by_language_file},
     };
     if(std::getenv("ORION_TEST_RUN_DISABLED")) {
         for(const auto& test : disabled) {
