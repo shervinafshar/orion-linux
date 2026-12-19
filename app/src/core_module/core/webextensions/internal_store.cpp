@@ -123,6 +123,7 @@ WebExtensionsInternalStoreImpl::fetch_extension(
 #endif
     auto downloader = m_api->create_downloader();
     if(!downloader) {
+        completion_handler(nullptr);
         return;
     }
     downloader->set_target_path(target_path);
