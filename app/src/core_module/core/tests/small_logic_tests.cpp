@@ -10,7 +10,8 @@
 #include <core/dto/settings_dto.h>
 #include <core/dto/toolbar_item_dto.h>
 #include <core/filter_list_metadata.h>
-#include <core/form_analyzer/form.h> // also pulls in form_field.h (which has no include guard)
+#include <core/form_analyzer/form.h>
+#include <core/form_analyzer/form_field.h> // included twice on purpose: both headers have include guards
 #include <core/settings.h>
 #include <core/toolbar_item_util.h>
 
