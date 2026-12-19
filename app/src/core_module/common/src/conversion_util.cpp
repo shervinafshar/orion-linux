@@ -317,6 +317,11 @@ json_array_to_csv(const std::string& json_str, char delimiter, std::function<voi
                     char out = unescape_json_char(c, escape_state, hex_buffer);
                     if (out != 0) {
                         value += out;
+                        if (escape_state == UnescapeState::Normal && !hex_buffer.empty()) {
+                            // a \uXXXX escape that decoded to more than one UTF-8 byte
+                            value += hex_buffer;
+                            hex_buffer.clear();
+                        }
                     } else if (escape_state == UnescapeState::End) {
                         current_row +=  escape_csv_field(value, delimiter);
                         expected_char = sepparator_mark;

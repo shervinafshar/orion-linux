@@ -860,23 +860,22 @@ disabled_json_array_to_csv_space_before_comma_after_unquoted_value()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_unescape_char_resets_state_after_escape()
+std::string
+test_json_unescape_char_resets_state_after_escape()
 {
     // After a complete escape such as \n the state machine must return to Normal.
     orion::UnescapeState st = orion::Normal;
     std::string hex;
     orion::unescape_json_char('\\', st, hex);
     CHECK_EQ(orion::unescape_json_char('n', st, hex), '\n');
-    CHECK_TRUE(st == orion::Normal); // actual: still InEscape
+    CHECK_TRUE(st == orion::Normal);
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_array_to_csv_escaped_newline_then_b()
+std::string
+test_json_array_to_csv_escaped_newline_then_b()
 {
-    // "a\nb" must decode to a, newline, b. Because the state stays InEscape after \n, the following
-    // 'b' is decoded as an escape and the call fails (observed: error returned).
+    // "a\nb" must decode to a, newline, b (the state returns to Normal after \n).
     std::vector<std::string> rows;
     orion::Error err;
     run_json_to_csv("[[\"h\"],[\"a\\nb\"]]", ',', &rows, &err);
@@ -886,11 +885,10 @@ disabled_json_array_to_csv_escaped_newline_then_b()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_unescape_char_unicode_escape()
+std::string
+test_json_unescape_char_unicode_escape()
 {
-    // \u0041 should produce 'A' through the InHex state, but the 'u' case falls through into
-    // default and returns 'u' with state Normal.
+    // \u0041 produces 'A' through the InHex state.
     orion::UnescapeState st = orion::Normal;
     std::string hex, out;
     for (char c : std::string("\\u0041")) {
@@ -898,6 +896,19 @@ disabled_json_unescape_char_unicode_escape()
         if (r) out.push_back(r);
     }
     CHECK_EQ(out, std::string("A"));
+    return {};
+}
+
+std::string
+test_json_array_to_csv_unicode_escapes()
+{
+    // \u escapes decode to UTF-8 (1, 2 and 3 bytes) and the characters after them are kept.
+    std::vector<std::string> rows;
+    orion::Error err;
+    run_json_to_csv("[[\"h\"],[\"A\\u0042\\u00e9\\u20acZ\"]]", ',', &rows, &err);
+    CHECK_TRUE(!err);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[1], std::string("AB\xc3\xa9\xe2\x82\xac" "Z"));
     return {};
 }
 
@@ -956,15 +967,16 @@ main()
         {"observable_registration", test_observable_registration},
         {"observable_notify_delivers_args_and_filters", test_observable_notify_delivers_args_and_filters},
         {"observable_notify_without_observers_and_void_args", test_observable_notify_without_observers_and_void_args},
+        {"json_unescape_char_resets_state_after_escape", test_json_unescape_char_resets_state_after_escape},
+        {"json_array_to_csv_escaped_newline_then_b", test_json_array_to_csv_escaped_newline_then_b},
+        {"json_unescape_char_unicode_escape", test_json_unescape_char_unicode_escape},
+        {"json_array_to_csv_unicode_escapes", test_json_array_to_csv_unicode_escapes},
     };
 
 #ifdef ORION_RUN_DISABLED_TESTS
     // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
     tests.push_back({"DISABLED_cross_thread_queue_wait_for_and_pop_applies_callback", disabled_cross_thread_queue_wait_for_and_pop_applies_callback});
     tests.push_back({"DISABLED_json_array_to_csv_space_before_comma_after_unquoted_value", disabled_json_array_to_csv_space_before_comma_after_unquoted_value});
-    tests.push_back({"DISABLED_json_unescape_char_resets_state_after_escape", disabled_json_unescape_char_resets_state_after_escape});
-    tests.push_back({"DISABLED_json_array_to_csv_escaped_newline_then_b", disabled_json_array_to_csv_escaped_newline_then_b});
-    tests.push_back({"DISABLED_json_unescape_char_unicode_escape", disabled_json_unescape_char_unicode_escape});
     tests.push_back({"DISABLED_uuid_v4_version_and_variant_bits", disabled_uuid_v4_version_and_variant_bits});
 #endif
 
