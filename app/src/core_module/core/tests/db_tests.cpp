@@ -821,10 +821,7 @@ test_tx_failed_statement_keeps_tx_usable()
     return {};
 }
 
-// try_commit() is documented as "does nothing if already in a transaction". On a DbTx that
-// itself began the transaction this makes it a silent no-op, so the data is rolled back on
-// destruction. Recorded as a suspected bug, see REPORT.md. Disabled until the intended
-// behaviour is decided.
+// try_commit() commits the transaction this DbTx began; with no active transaction it is a no-op.
 std::string
 test_tx_try_commit_commits_own_transaction()
 {
@@ -837,6 +834,11 @@ test_tx_try_commit_commits_own_transaction()
         CHECK_OK(tx.try_commit());
     }
     CHECK(count_rows(db) == 1);
+    CHECK(!db->in_transaction());
+
+    // a DbTx that never began a transaction has nothing to commit
+    DbTx idle;
+    CHECK_OK(idle.try_commit());
     return {};
 }
 
@@ -1077,6 +1079,7 @@ main(int argc, char** argv)
         {"tx_misuse_errors", test_tx_misuse_errors},
         {"tx_nested_begin_fails_and_try_begin_is_noop", test_tx_nested_begin_fails_and_try_begin_is_noop},
         {"tx_failed_statement_keeps_tx_usable", test_tx_failed_statement_keeps_tx_usable},
+        {"tx_try_commit_commits_own_transaction", test_tx_try_commit_commits_own_transaction},
         {"migrator_applies_all_and_records_them", test_migrator_applies_all_and_records_them},
         {"migrator_is_idempotent_and_incremental", test_migrator_is_idempotent_and_incremental},
         {"migrator_with_empty_list_only_creates_table", test_migrator_with_empty_list_only_creates_table},
@@ -1089,7 +1092,6 @@ main(int argc, char** argv)
 
     // Known or suspected product bugs: run only with --disabled, so CI stays green.
     const std::vector<TestCase> disabled = {
-        {"tx_try_commit_commits_own_transaction", test_tx_try_commit_commits_own_transaction},
         {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"stmt_move_semantics", test_stmt_move_semantics},
     };

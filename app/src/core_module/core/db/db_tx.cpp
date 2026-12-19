@@ -61,8 +61,9 @@ DbTx::in_transaction() const
 Error
 DbTx::try_commit(int* result_code)
 {
-    if (in_transaction()) {
-        // already in a transaction, do nothing
+    if (!m_active) {
+        // this DbTx did not begin a transaction (possibly because try_begin() found one
+        // already running that belongs to someone else), so there is nothing to commit
         SUCCEED();
     }
     VERIFY(commit(result_code));
