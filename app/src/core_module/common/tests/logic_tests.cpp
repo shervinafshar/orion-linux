@@ -849,14 +849,22 @@ disabled_cross_thread_queue_wait_for_and_pop_applies_callback()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_array_to_csv_space_before_comma_after_unquoted_value()
+std::string
+test_json_array_to_csv_space_before_comma_after_unquoted_value()
 {
-    // `[1 , 2]` is valid JSON but a space after an unquoted value is rejected.
+    // `[1 , 2]` is valid JSON: a space after an unquoted value is allowed.
     std::vector<std::string> rows;
     orion::Error err;
     run_json_to_csv("[[\"a\",\"b\"],[1 , 2]]", ',', &rows, &err);
-    CHECK_TRUE(!err); // actual: "Unexpected whitespace in unquoted value"
+    CHECK_TRUE(!err);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[1], std::string("1,2"));
+    // still rejected: a second value without a separator
+    run_json_to_csv("[[\"a\"],[1 2]]", ',', &rows, &err);
+    CHECK_TRUE(err && err.code() == orion::ErrorCode::invalid_format);
+    // whitespace before the closing bracket
+    run_json_to_csv("[[\"a\"],[1 ]]", ',', &rows, &err);
+    CHECK_TRUE(!err);
     return {};
 }
 
@@ -971,12 +979,12 @@ main()
         {"json_array_to_csv_escaped_newline_then_b", test_json_array_to_csv_escaped_newline_then_b},
         {"json_unescape_char_unicode_escape", test_json_unescape_char_unicode_escape},
         {"json_array_to_csv_unicode_escapes", test_json_array_to_csv_unicode_escapes},
+        {"json_array_to_csv_space_before_comma_after_unquoted_value", test_json_array_to_csv_space_before_comma_after_unquoted_value},
     };
 
 #ifdef ORION_RUN_DISABLED_TESTS
     // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
     tests.push_back({"DISABLED_cross_thread_queue_wait_for_and_pop_applies_callback", disabled_cross_thread_queue_wait_for_and_pop_applies_callback});
-    tests.push_back({"DISABLED_json_array_to_csv_space_before_comma_after_unquoted_value", disabled_json_array_to_csv_space_before_comma_after_unquoted_value});
     tests.push_back({"DISABLED_uuid_v4_version_and_variant_bits", disabled_uuid_v4_version_and_variant_bits});
 #endif
 
