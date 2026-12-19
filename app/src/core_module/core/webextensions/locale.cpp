@@ -111,17 +111,19 @@ std::map<std::string, std::string>
 extension_messages_json(const WebExtension& extension)
 {
     std::map<std::string, std::string> messages;
-    const std::string default_locale = extension.default_locale().value_or("");
-    merge_messages(extension, default_locale, messages);
     // Chrome uses only the UI locale and its language before falling back
-    // to default_locale, not the whole preference list.
+    // to default_locale (and its language), not the whole preference list.
+    // Later merges override earlier ones, so go from the least to the most
+    // specific: default language, default locale, UI language, UI locale.
+    const auto language_of = [](const std::string& locale) {
+        return locale.substr(0, locale.find('_'));
+    };
+    const std::string default_locale = extension.default_locale().value_or("");
     const std::string locale = ui_locale();
-    const size_t underscore = locale.find('_');
-    if(underscore != std::string::npos) {
-        const std::string language = locale.substr(0, underscore);
-        if(language != default_locale) merge_messages(extension, language, messages);
-    }
-    if(locale != default_locale) merge_messages(extension, locale, messages);
+    merge_messages(extension, language_of(default_locale), messages);
+    merge_messages(extension, default_locale, messages);
+    merge_messages(extension, language_of(locale), messages);
+    merge_messages(extension, locale, messages);
     return messages;
 }
 
