@@ -23,6 +23,11 @@ struct SenderFrame {
     std::optional<int> parent_frame_id;
     std::string url;
 };
+// Script world prefix of the frame channel of an extension's content script
+// frames (see
+// frame_sender_shim); the world of one frame is the prefix plus its frame id.
+std::string content_frame_world_prefix(const std::string& extension_id);
+
 const std::optional<SenderFrame>& current_sender_frame();
 void set_current_sender_frame(std::optional<SenderFrame> frame);
 
@@ -48,9 +53,12 @@ public:
     void openOptionsPage(v2::Promise<void> promise) override;
 
     // tabs.sendMessage: delivers to the calling extension's content scripts
-    // in the given tab (all frames) and resolves with the first response.
+    // in one frame of the given tab and resolves with the first response.
+    // frame_id 0 or none is the top frame; a child frame (SenderFrame::frame_id)
+    // must have reported itself and have a listener.
     void send_message_to_tab(
-        v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message);
+        v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message,
+        std::optional<int> frame_id = std::nullopt);
 
 private:
     detached_task reload_extension(

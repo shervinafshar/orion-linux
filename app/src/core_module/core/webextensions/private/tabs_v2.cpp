@@ -351,12 +351,14 @@ query_next_window(orion::CoreApi* api, std::shared_ptr<TabsQueryState> state,
 void
 TabsV2Impl::sendMessage(
     v2::Promise<rfl::Generic> promise, const int& tabId,
-    const rfl::Generic& message, const v2::TabsSendMessageOptions*)
+    const rfl::Generic& message, const v2::TabsSendMessageOptions* options)
 {
     // TabsV2Impl and RuntimeImpl are both bases of WebExtensionsRuntimeImpl;
     // messaging state (listeners, pending replies) lives in RuntimeImpl.
     auto* runtime = static_cast<WebExtensionsRuntimeImpl*>(this);
-    static_cast<RuntimeImpl*>(runtime)->send_message_to_tab(promise, tabId, message);
+    static_cast<RuntimeImpl*>(runtime)->send_message_to_tab(
+        promise, tabId, message, options && options->frameId
+            ? std::optional<int>(*options->frameId) : std::nullopt);
 }
 
 void

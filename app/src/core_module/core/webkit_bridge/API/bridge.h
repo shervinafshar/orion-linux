@@ -876,7 +876,8 @@ public:
     // world_prefix + <id>, each as {"b":body,"a":argument0_json}. Removed by
     // web_view_remove_extension_content. Returns false when unsupported.
     virtual bool web_view_register_frame_channel(
-        const std::string& poll_handler_name, const std::string& world_prefix)
+        const std::string& poll_handler_name, const std::string& world_prefix,
+        const std::string& script_world = {})
     { return false; }
     // Runs JavaScript in the main frame, in script_world (empty: the page's
     // world). As a function body, a returned promise is awaited. reply gets
@@ -921,7 +922,8 @@ public:
         const std::string& script_world = {}) const;
     void web_view_remove_extension_content() const;
     bool web_view_register_frame_channel(
-        const std::string& poll_handler_name, const std::string& world_prefix) const;
+        const std::string& poll_handler_name, const std::string& world_prefix,
+        const std::string& script_world = {}) const;
     void web_view_run_javascript(
         const std::string& source, bool as_function_body,
         const std::string& script_world, WebViewHost::WebViewJavaScriptReply reply) const;

@@ -61,6 +61,9 @@ content_script_world(const orion::ExtensionId& extension_id)
 }
 
 constexpr const char* kFrameWorldPrefix = "orion-frame:";
+// Frame channel of an extension's content script frames; the "orion-frame:"
+// start makes the host queue calls for the frame (see web_view_call).
+constexpr const char* kContentFrameWorldPrefix = "orion-frame:cs:";
 
 // For a frame channel context the script world is "orion-frame:<ext>:" and
 // the message names its frame; the world then addresses that frame's queue.
@@ -75,6 +78,12 @@ frame_script_world(const std::string& base, const std::optional<std::string>& fr
     }
     world += *frame;
     return true;
+}
+
+std::string
+content_frame_world_prefix_impl(const std::string& extension_id)
+{
+    return std::string(kContentFrameWorldPrefix) + extension_id + ":";
 }
 
 std::string
@@ -344,26 +353,50 @@ frame_channel_shim(const std::string& call, const std::string& event, const std:
         "function(){setTimeout(poll,1000);});};poll();})();";
 }
 
-// Content scripts in iframes: the UI process only knows the web view, so each
-// content script frame adds its own id and URL to its calls. The id is 0 in
-// the top frame and otherwise a random positive 31-bit number kept for the
-// life of the document; parentFrameId is 0 when the parent is the top frame
-// and left out when the parent is deeper (its id is not visible from here).
-// The shim runs in the extension's isolated world, which the page cannot
-// reach, so the page cannot forge these fields.
+// Content scripts in iframes. The UI process only knows the web view, and a
+// script run in a web view can only be called into its main frame, so a child
+// frame cannot get replies, events or tabs.sendMessage through the shared
+// handlers. This shim, which runs in the extension's isolated world and so
+// cannot be reached by the page, does two things in a child frame:
+// - It gives the frame an id (0 in the top frame, otherwise a random positive
+//   31-bit number kept for the life of the document) and adds the id, the
+//   parent id and the URL to each call of the content script. parentFrameId
+//   is 0 when the parent is the top frame and left out when the parent is
+//   deeper (its id is not visible from here).
+// - It moves the frame's calls and events to a frame channel (see
+//   frame_channel_shim): handlers whose names carry a per-web-view secret,
+//   tagged with the frame id, and a long poll that brings back replies and
+//   events for that frame only.
+// In the top frame it only adds the id.
 std::string
-frame_sender_shim(const std::string& call_handler)
+frame_sender_shim(
+    const std::string& call_handler, const std::string& event_handler,
+    const std::string& channel_call, const std::string& channel_event,
+    const std::string& channel_poll)
 {
-    return "(function(){const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers["
+    return "(function(){const real=window.webkit&&window.webkit.messageHandlers;const h=real&&real["
         + rfl::json::write(call_handler) + "];if(!h||window.__orionFrameShim)return;window.__orionFrameShim=true;"
         "const top=window===window.top;"
         "const fid=top?0:(crypto.getRandomValues(new Uint32Array(1))[0]%2147483646)+1;"
         "const pid=top?-1:(window.parent===window.top?0:undefined);"
+        "const tag=String(fid);"
+        "const CALL=" + rfl::json::write(channel_call) + ",EVENT=" + rfl::json::write(channel_event)
+        + ",POLL=" + rfl::json::write(channel_poll) + ";"
+        "const ch=!top&&real[CALL]&&real[EVENT]&&real[POLL];"
+        "const route=new Map();"
+        "if(ch){route.set(h,real[CALL]);const e=real[" + rfl::json::write(event_handler) + "];if(e)route.set(e,real[EVENT]);}"
         "const proto=Object.getPrototypeOf(h);const post=proto.postMessage;"
-        "proto.postMessage=function(text){if(this!==h)return post.call(this,text);"
-        "try{const p=JSON.parse(text);p.frame_id=fid;if(pid!==undefined)p.parent_frame_id=pid;"
-        "p.frame_url=window.location.href;return post.call(this,JSON.stringify(p));}catch(e){}"
-        "return post.call(this,text);};})();";
+        "proto.postMessage=function(text){let t=text;"
+        "if(this===h){try{const p=JSON.parse(text);p.frame_id=fid;if(pid!==undefined)p.parent_frame_id=pid;"
+        "p.frame_url=window.location.href;t=JSON.stringify(p);}catch(e){}}"
+        "const target=route.get(this);"
+        "if(target){try{const p=JSON.parse(t);p.frame=tag;return post.call(target,JSON.stringify(p));}catch(e){}}"
+        "return post.call(this,t);};"
+        "if(!ch)return;"
+        "const poll=function(){post.call(real[POLL],JSON.stringify({frame:tag})).then(function(r){"
+        "if(r){const m=JSON.parse(r);const b=m.b.indexOf(\"__bridge_v2__\")===0?window.__bridge_v2__:window.__bridge__;"
+        "if(b){if(m.b.indexOf(\"handleNotify\")>=0)b.handleNotify(m.a);else b.handlePromise(m.a);}}poll();},"
+        "function(){setTimeout(poll,1000);});};poll();})();";
 }
 
 std::string
@@ -381,6 +414,12 @@ random_hex(size_t bytes)
 }
 
 } // namespace
+
+std::string
+content_frame_world_prefix(const std::string& extension_id)
+{
+    return content_frame_world_prefix_impl(extension_id);
+}
 
 class NativeBridgeContext {
 public:
@@ -1107,6 +1146,11 @@ WebExtensionsRuntimeImpl::configure_web_view(
         std::string native_call_handler;
         std::string native_event_handler;
         std::string page_script_handler;
+        // Frame channel for the child frames of an all-frames content script
+        // (empty when the extension has none).
+        std::string frame_call_handler;
+        std::string frame_event_handler;
+        std::string frame_poll_handler;
         std::shared_ptr<WebExtension> extension;
     };
 
@@ -1210,6 +1254,7 @@ WebExtensionsRuntimeImpl::configure_web_view(
         const auto extension_permissions = extension->permissions();
         const bool uses_scripting = std::find(extension_permissions.begin(),
             extension_permissions.end(), "scripting") != extension_permissions.end();
+        std::string frame_call_handler, frame_event_handler, frame_poll_handler;
         if(!isolated_api_matches.empty() || uses_scripting) {
             const std::string native_call_handler =
                 content_script_handler_name(
@@ -1238,9 +1283,17 @@ WebExtensionsRuntimeImpl::configure_web_view(
                         WebViewScriptInjectionTime::document_start, bridge_frames);
                 }
                 if(isolated_api_all_frames) {
+                    const std::string frame_suffix =
+                        content_script_handler_name("", extension->extension_id()) + "_" + random_hex(16);
+                    frame_call_handler = "orionCsFrameCall" + frame_suffix;
+                    frame_event_handler = "orionCsFrameEvent" + frame_suffix;
+                    frame_poll_handler = "orionCsFramePoll" + frame_suffix;
                     web_view_bridge.web_view_add_script(
                         isolated_api_matches, compat_block_list,
-                        frame_sender_shim(native_call_handler), isolated_world,
+                        frame_sender_shim(
+                            native_call_handler, native_event_handler,
+                            frame_call_handler, frame_event_handler, frame_poll_handler),
+                        isolated_world,
                         WebViewScriptInjectionTime::document_start, bridge_frames);
                 }
                 web_view_bridge.web_view_add_script(
@@ -1254,6 +1307,9 @@ WebExtensionsRuntimeImpl::configure_web_view(
                 .native_call_handler = native_call_handler,
                 .native_event_handler = native_event_handler,
                 .page_script_handler = page_script_handler,
+                .frame_call_handler = frame_call_handler,
+                .frame_event_handler = frame_event_handler,
+                .frame_poll_handler = frame_poll_handler,
                 .extension = extension,
             });
         }
@@ -1405,6 +1461,23 @@ WebExtensionsRuntimeImpl::configure_web_view(
     }
 
     for(const auto& bridge : content_script_bridges) {
+        if(!bridge.frame_poll_handler.empty()
+            && web_view_bridge.web_view_register_frame_channel(
+                bridge.frame_poll_handler,
+                content_frame_world_prefix(bridge.extension_id.value), bridge.script_world)) {
+            auto frame_context = std::make_shared<NativeBridgeContext>(
+                web_view_bridge, extensions, profile_world,
+                content_frame_world_prefix(bridge.extension_id.value),
+                bridge.extension_id, v2::SecurityProfile::ContentScript);
+            web_view_bridge.web_view_register_script_message_handler(
+                bridge.frame_call_handler, on_native_call,
+                new std::shared_ptr<NativeBridgeContext>(frame_context),
+                destroy_data, bridge.script_world);
+            web_view_bridge.web_view_register_script_message_handler(
+                bridge.frame_event_handler, on_native_event,
+                new std::shared_ptr<NativeBridgeContext>(frame_context),
+                destroy_data, bridge.script_world);
+        }
         auto content_context = std::make_shared<NativeBridgeContext>(
             web_view_bridge, extensions, profile_world, bridge.script_world,
             bridge.extension_id,

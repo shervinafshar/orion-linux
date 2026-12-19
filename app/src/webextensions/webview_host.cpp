@@ -218,12 +218,14 @@ public:
 
     bool
     web_view_register_frame_channel(
-        const std::string& poll_handler_name, const std::string& world_prefix) override
+        const std::string& poll_handler_name, const std::string& world_prefix,
+        const std::string& script_world) override
     {
         WebKitUserContentManager* user_content_manager =
             webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(m_web_view));
         if(!webkit_user_content_manager_register_script_message_handler_with_reply(
-            user_content_manager, poll_handler_name.c_str(), nullptr)) {
+            user_content_manager, poll_handler_name.c_str(),
+            script_world.empty() ? nullptr : script_world.c_str())) {
             return false;
         }
         auto* data = new FramePollData{this, world_prefix};
@@ -236,7 +238,7 @@ public:
         m_signal_handlers.emplace_back(
             WEBKIT_USER_CONTENT_MANAGER(g_object_ref(user_content_manager)),
             signal_handler);
-        m_registered_handlers.push_back({ poll_handler_name, std::string() });
+        m_registered_handlers.push_back({ poll_handler_name, script_world });
         return true;
     }
 

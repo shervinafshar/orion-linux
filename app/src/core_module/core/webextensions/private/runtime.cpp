@@ -466,8 +466,18 @@ RuntimeImpl::__sendMessageExternal(
     }
     v2::RuntimeInternalMessageSenderStorage sender = sender_for(source_extension_id, *webview);
     sender.requestId = source_extension_id + ":" + std::to_string(m_next_request_id++);
-    auto is_not_source_context = [source = webview, source_world = promise.script_world()](
+    // A content script frame has a world of its own (see frame_sender_shim),
+    // so it is no longer "the same context" as its tab's other frames. Chrome
+    // never delivers runtime.sendMessage to content scripts, and before the
+    // frames had worlds they were not reached either; keep it that way.
+    const std::string frame_worlds = content_frame_world_prefix(target);
+    const std::string top_world = "WebExtensionContentScript:" + target;
+    const bool from_frame = promise.script_world().compare(0, frame_worlds.size(), frame_worlds) == 0;
+    auto is_not_source_context = [source = webview, source_world = promise.script_world(),
+                                     frame_worlds, top_world, from_frame](
                                      auto& candidate, const auto& registration) {
+        if(registration.script_world.compare(0, frame_worlds.size(), frame_worlds) == 0) return false;
+        if(from_frame && &candidate == source.get() && registration.script_world == top_world) return false;
         return &candidate != source.get() || registration.script_world != source_world;
     };
     auto& listeners = target == source_extension_id ? __onMessage : __onMessageExternal;
@@ -484,7 +494,8 @@ RuntimeImpl::__sendMessageExternal(
 
 void
 RuntimeImpl::send_message_to_tab(
-    v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message)
+    v2::Promise<rfl::Generic> promise, int64_t tab_id, const rfl::Generic& message,
+    std::optional<int> frame_id)
 {
     const std::string extension_id = promise.extension_id();
     if(!has_extension(extension_id)) {
@@ -500,9 +511,13 @@ RuntimeImpl::send_message_to_tab(
     v2::RuntimeInternalMessageSenderStorage sender = sender_for(extension_id, *webview);
     sender.requestId = extension_id + ":" + std::to_string(m_next_request_id++);
 
-    // Content scripts of this extension run in this isolated world (see
-    // content_script_world() in webextensions/runtime.cpp).
-    const std::string content_world = "WebExtensionContentScript:" + extension_id;
+    // The top frame's content scripts run in this isolated world (see
+    // content_script_world() in webextensions/runtime.cpp). A child frame's
+    // content scripts talk through their own frame channel, which has a world
+    // per frame, so one world selects exactly one frame.
+    const std::string content_world = frame_id && *frame_id > 0
+        ? content_frame_world_prefix(extension_id) + std::to_string(*frame_id)
+        : "WebExtensionContentScript:" + extension_id;
     auto in_tab_content_script = [tab_id, content_world](
                                      orion::bridge::WebViewBridge& candidate,
                                      const auto& registration) {

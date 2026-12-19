@@ -72,9 +72,10 @@ WebViewBridge::web_view_remove_extension_content() const
 
 bool
 WebViewBridge::web_view_register_frame_channel(
-    const std::string& poll_handler_name, const std::string& world_prefix) const
+    const std::string& poll_handler_name, const std::string& world_prefix,
+    const std::string& script_world) const
 {
-    return m_host && m_host->web_view_register_frame_channel(poll_handler_name, world_prefix);
+    return m_host && m_host->web_view_register_frame_channel(poll_handler_name, world_prefix, script_world);
 }
 
 bool
