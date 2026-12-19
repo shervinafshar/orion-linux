@@ -313,14 +313,18 @@ disabled_csv_row_with_wrong_field_count_is_reported()
     return {};
 }
 
-[[maybe_unused]] std::string
-disabled_json_payload_output_is_valid_json()
+std::string
+test_json_payload_output_is_valid_json()
 {
-    // yes/no and numbers with a leading '+', leading '.', or leading zeros match the number/boolean
-    // regexes and are written without quotes, which is not valid JSON.
+    // yes/no and numbers with a leading '+', leading '.', or leading zeros are not JSON literals,
+    // so they are written as strings and the output is valid JSON.
     auto p = Payload::server_instance(bsdo("v\nyes\n+5\n.5\n007"), "setting");
     auto parsed = rfl::json::read<std::vector<std::vector<std::string>>>(p->payload());
-    CHECK_TRUE(!!parsed); // actual: parse error
+    CHECK_TRUE(!!parsed);
+    CHECK_EQ(p->payload(), std::string(R"([["v"],["yes"],["+5"],[".5"],["007"]])"));
+    // 0 and -0.5 are valid JSON numbers and stay unquoted
+    auto q = Payload::server_instance(bsdo("v\n0\n-0.5\n-.5"), "setting");
+    CHECK_EQ(q->payload(), std::string(R"([["v"],[0],[-0.5],["-.5"]])"));
     return {};
 }
 
@@ -360,11 +364,11 @@ main()
         {"payload_serialize_and_instance", test_payload_serialize_and_instance},
         {"json_payload_is_not_deserializable", test_json_payload_is_not_deserializable},
         {"instance_with_malformed_json_returns_null", test_instance_with_malformed_json_returns_null},
+        {"json_payload_output_is_valid_json", test_json_payload_output_is_valid_json},
     };
 #ifdef ORION_RUN_DISABLED_TESTS
     // Build with -DORION_RUN_DISABLED_TESTS to run the known-defect tests (they are expected to fail).
     tests.push_back({"DISABLED_csv_row_with_wrong_field_count_is_reported", disabled_csv_row_with_wrong_field_count_is_reported});
-    tests.push_back({"DISABLED_json_payload_output_is_valid_json", disabled_json_payload_output_is_valid_json});
 #endif
 
     int failed = 0;
