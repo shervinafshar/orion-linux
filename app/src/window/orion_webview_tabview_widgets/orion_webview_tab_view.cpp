@@ -175,6 +175,13 @@ orion_webview_tab_view_get_page_with_tab_id(OrionWebviewTabView* view, orion::Ta
 void
 orion_webview_tab_view_select_next_created_tab_with_id(OrionWebviewTabView* view, orion::TabId id)
 {
+    // The tab can already be shown: its "created" change, or the tab view's first fill
+    // at startup, can arrive before the reply that asks to select it.
+    if(AdwTabPage* page = orion_webview_tab_view_get_page_with_tab_id(view, id))
+    {
+        adw_tab_view_set_selected_page(view->tab_view, page);
+        return;
+    }
     view->cpp_data.ids_to_select.push_back(id);
 }
 
@@ -1554,6 +1561,8 @@ orion_webview_tab_view_handle_tab_change(OrionWebviewTabView* view, const orion:
         {
             if(std::find(window_ids.begin(), window_ids.end(), tab_created.window_id) != window_ids.end())
             {
+                // Already shown: read together with the window's tabs at startup.
+                if(orion_webview_tab_view_get_page_with_tab_id(view, tab_created.id)) continue;
                 auto& pending_ids = view->cpp_data.ids_to_select;
                 auto pending_it = std::find(pending_ids.begin(), pending_ids.end(), tab_created.id);
                 bool to_be_force_selected = pending_it != pending_ids.end();
@@ -1711,6 +1720,22 @@ orion_webview_tab_view_init_from_tabs(OrionWebviewTabView* view, const std::vect
     g_signal_handlers_unblock_matched(view->tab_view, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, (gpointer)on_tab_view_page_attached, NULL);
     g_signal_handlers_unblock_matched(view->tab_view, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, (gpointer)sync_selected_page_to_backend, NULL);
 
+    // A tab asked to be selected (a page from the command line) before the tab view was
+    // filled: it came in with the window's tabs, so no "created" change will select it.
+    auto& pending_ids = view->cpp_data.ids_to_select;
+    for(auto it = pending_ids.begin(); it != pending_ids.end();)
+    {
+        if(AdwTabPage* page = orion_webview_tab_view_get_page_with_tab_id(view, *it))
+        {
+            adw_tab_view_set_selected_page(view->tab_view, page);
+            it = pending_ids.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
     // The window had no selected tab (a new window), but the tab view shows
     // one now. Save it, or the window keeps no selected tab and extensions'
     // tabs.query({active: true}) finds nothing.
@@ -1803,16 +1828,65 @@ orion_webview_tab_view_load_from_backend(
 {
     orion::log_verbose("orion_webview_tab_view_load_from_backend: window_id=%d", window_id);
     orion::gtk::WeakRefWrapper view_weak(view);
+
+    // Listen for tab changes before the window's tabs are read, not after. A tab created
+    // while they are read (a page from the command line, a tab an extension or session
+    // restore opens at startup) can be missing from the reply, and its "created" change
+    // was dropped because nobody listened yet: the tab existed but never showed up or
+    // loaded. Changes are kept until the tab view is filled and applied after it; a tab
+    // that is already shown is skipped by orion_webview_tab_view_handle_tab_change.
+    struct LoadState {
+        bool filled = false;
+        bool is_private = false;
+        orion::WindowId pinned_tabs_window_id = orion::WindowId(0);
+        std::vector<orion::TabsChange> early_changes;
+    };
+    auto state = std::make_shared<LoadState>();
+    auto apply_change = [view_weak,window_id,state](const orion::TabsChange& change){
+        auto view_strong = view_weak.lock();
+        if (!view_strong) return;
+        OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
+
+        std::vector<orion::WindowId> window_ids = {window_id};
+        if(view->is_tab_group && !state->is_private) {
+            window_ids.push_back(state->pinned_tabs_window_id);
+        }
+        orion_webview_tab_view_handle_tab_change(view, change, window_ids);
+    };
+    auto set_filled = [state,apply_change](){
+        state->filled = true;
+        std::vector<orion::TabsChange> early = std::move(state->early_changes);
+        state->early_changes.clear();
+        for(const orion::TabsChange& change : early)
+        {
+            apply_change(change);
+        }
+    };
+    if(view->cpp_data.tabs_change_observer.has_value())
+    {
+        global_core_api->tabs_change().remove_observer(view->cpp_data.tabs_change_observer.value());
+    }
+    view->cpp_data.tabs_change_observer = global_core_api->tabs_change().add_observer(
+        [state,apply_change](const orion::TabsChange& change){
+        if(!state->filled)
+        {
+            state->early_changes.push_back(change);
+            return;
+        }
+        apply_change(change);
+    });
+
     global_core_api->get_shared_pinned_tabs_window_id(
         profile_id,
-        [window_id,view_weak,done_cb=std::move(done_cb),user_data](orion::GetSharedPinnedTabsWindowIdReply reply){
+        [window_id,view_weak,state,set_filled,done_cb=std::move(done_cb),user_data](orion::GetSharedPinnedTabsWindowIdReply reply){
 
         VERIFY_LOG(reply.err);
         auto pinned_tabs_window_id = reply.window_id;
+        state->pinned_tabs_window_id = pinned_tabs_window_id;
 
         global_core_api->get_windows(
             {window_id},
-            [pinned_tabs_window_id,window_id,view_weak,done_cb=std::move(done_cb),user_data]
+            [pinned_tabs_window_id,window_id,view_weak,state,set_filled,done_cb=std::move(done_cb),user_data]
             (orion::GetWindowsReply reply){
 
             VERIFY_LOG(reply.err);
@@ -1821,8 +1895,9 @@ orion_webview_tab_view_load_from_backend(
             if (!view_strong) return;
             OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
 
-            if(reply.windows.size()<1) return;
+            if(reply.windows.size()<1) { set_filled(); return; }
             const orion::WindowDto& window = reply.windows.at(0);
+            state->is_private = window.is_private;
             orion_webview_tab_view_set_is_tab_group(view, window.is_tab_group);
             orion::TabId selected_tab = window.selected_tab_id;
             orion::GetTabIdsQuery query{};
@@ -1830,7 +1905,7 @@ orion_webview_tab_view_load_from_backend(
 
             global_core_api->get_tabs_by_query(
                 query,
-                [view_weak,selected_tab,pinned_tabs_window_id,window_id,done_cb=std::move(done_cb),user_data,
+                [view_weak,selected_tab,pinned_tabs_window_id,window_id,set_filled,done_cb=std::move(done_cb),user_data,
                  window]
                 (orion::GetTabsReply reply){
 
@@ -1853,7 +1928,7 @@ orion_webview_tab_view_load_from_backend(
                     std::vector<orion::TabDto> tabs = reply.tabs;
                     global_core_api->get_tabs_by_query(
                         query,
-                        [view_weak,selected_tab,pinned_tabs_window_id,window_id,tabs=std::move(tabs),
+                        [view_weak,selected_tab,tabs=std::move(tabs),set_filled,
                          done_cb=std::move(done_cb),user_data,window]
                         (orion::GetTabsReply reply){
 
@@ -1894,27 +1969,7 @@ orion_webview_tab_view_load_from_backend(
                         orion_webview_tab_view_init_from_tabs(
                             view, {&tabs, &shared_pinned_tabs}, effective_selected_tab
                         );
-                        if(view->cpp_data.tabs_change_observer.has_value())
-                        {
-                            global_core_api->tabs_change().remove_observer(
-                                view->cpp_data.tabs_change_observer.value()
-                            );
-                        }
-                        view->cpp_data.tabs_change_observer = global_core_api->tabs_change().add_observer(
-                            [view_weak,pinned_tabs_window_id,window_id,window](const orion::TabsChange& change){
-
-                            //TODO: handle deleted, created and seq num updated tabs
-                            auto view_strong = view_weak.lock();
-                            if (!view_strong) return;
-                            OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
-
-                            std::vector<orion::WindowId> window_ids = {window_id};
-                            if(view->is_tab_group && !window.is_private) {
-                                window_ids.push_back(pinned_tabs_window_id);
-                            }
-
-                            orion_webview_tab_view_handle_tab_change(view, change, window_ids);
-                        });
+                        set_filled();
                         if (done_cb) {
                             done_cb(user_data);
                         }
@@ -1927,25 +1982,7 @@ orion_webview_tab_view_load_from_backend(
                     // Group window), instead, always select the tab which is marked as the selected one.
 
                     orion_webview_tab_view_init_from_tabs(view, {&(reply.tabs)}, selected_tab);
-                    if(view->cpp_data.tabs_change_observer.has_value())
-                    {
-                        global_core_api->tabs_change().remove_observer(
-                            view->cpp_data.tabs_change_observer.value()
-                        );
-                    }
-                    view->cpp_data.tabs_change_observer = global_core_api->tabs_change().add_observer(
-                        [view_weak,pinned_tabs_window_id,window_id](const orion::TabsChange& change){
-
-                        //TODO: handle deleted, created and seq num updated tabs
-                        auto view_strong = view_weak.lock();
-                        if (!view_strong) return;
-                        OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
-                        
-                        std::vector<orion::WindowId> window_ids = {window_id};
-                        if(view->is_tab_group) window_ids.push_back(pinned_tabs_window_id);
-
-                        orion_webview_tab_view_handle_tab_change(view, change, window_ids);
-                    });
+                    set_filled();
 
                     if (done_cb) {
                         done_cb(user_data);
