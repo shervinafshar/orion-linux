@@ -480,16 +480,25 @@ TEST(import_firefox_ampersand_entity)
     CHECK_EQ(dump(r), std::string("F[]\n  B[Tom & Jerry \"x\"|https://a.example/]\n"));
 }
 
-// Some exporters write lowercase tags (HTML is case-insensitive); the importer matches case-sensitively.
-TEST(DISABLED_import_lowercase_tags)
+// Some exporters write lowercase tags (HTML is case-insensitive); the importer matches them in any case.
+TEST(import_lowercase_tags)
 {
     auto r = import_html("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<dl><p>\n<dt><h3>F</h3>\n<dl><p>\n<dt><a href=\"https://a.example/\">a</a>\n</dl><p>\n</dl>\n");
     CHECK_EQ(dump(r), std::string("F[]\n  F[F]\n    B[a|https://a.example/]\n"));
 }
 
-// A file with the whole document on one line (minified) imports nothing.
-TEST(DISABLED_import_minified_single_line)
+// A file with the whole document on one line (minified) is read like a regular one.
+TEST(import_minified_single_line)
 {
     auto r = import_html("<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF=\"https://a.example/\">a</A></DL><p>");
     CHECK_EQ(r.children.size(), static_cast<size_t>(1));
+}
+
+TEST(import_minified_nested_folders_and_mixed_case)
+{
+    auto r = import_html("<!doctype netscape-bookmark-file-1><META CONTENT=\"x\"><TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>"
+        "<Dl><p><Dt><H3 ADD_DATE=\"1\">Outer</H3><DL><P><DT><A HREF=\"https://a.example/\" ADD_DATE=\"2\">a</A>"
+        "<DT><H3>Inner</H3><DL><p><DT><A HREF=\"https://b.example/\">b</A></DL><p></DL><p>"
+        "<DT><A HREF=\"https://c.example/\">c</A></DL><p>");
+    CHECK_EQ(dump(r), std::string("F[]\n  F[Outer]\n    B[a|https://a.example/]\n    F[Inner]\n      B[b|https://b.example/]\n  B[c|https://c.example/]\n"));
 }
