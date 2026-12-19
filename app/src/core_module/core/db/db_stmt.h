@@ -19,8 +19,8 @@ public:
     DbStmt() = default;
     DbStmt(const DbStmt&) = delete;
     DbStmt& operator=(const DbStmt&) = delete;
-    DbStmt(DbStmt&&) = default;
-    DbStmt& operator=(DbStmt&&) = default;
+    DbStmt(DbStmt&& other) noexcept;
+    DbStmt& operator=(DbStmt&& other) noexcept;
 
     ~DbStmt();
     Error finalize();

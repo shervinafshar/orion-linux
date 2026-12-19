@@ -1,10 +1,38 @@
 #include <core/db/db_stmt.h>
+#include <utility>
 
 namespace orion {
 
 DbStmt::~DbStmt()
 {
     finalize();
+}
+
+// The raw sqlite3_stmt* must have a single owner, so the moved-from object is left without it
+// (a defaulted move would copy the pointer and both objects would finalize it).
+DbStmt::DbStmt(DbStmt&& other) noexcept
+    : m_db(std::move(other.m_db))
+    , m_stmt(std::exchange(other.m_stmt, nullptr))
+    , m_sql(std::move(other.m_sql))
+    , m_args(std::move(other.m_args))
+    , m_col_name_to_index(std::move(other.m_col_name_to_index))
+    , m_err(std::move(other.m_err))
+{
+}
+
+DbStmt&
+DbStmt::operator=(DbStmt&& other) noexcept
+{
+    if (this != &other) {
+        finalize(); // release the statement this object currently owns
+        m_db = std::move(other.m_db);
+        m_stmt = std::exchange(other.m_stmt, nullptr);
+        m_sql = std::move(other.m_sql);
+        m_args = std::move(other.m_args);
+        m_col_name_to_index = std::move(other.m_col_name_to_index);
+        m_err = std::move(other.m_err);
+    }
+    return *this;
 }
 
 Error

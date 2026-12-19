@@ -195,6 +195,18 @@ test_db_operations_on_closed_db_fail_cleanly()
     return {};
 }
 
+// in_transaction() on a never-opened Db or a never-begun DbTx used to pass a null handle to sqlite.
+std::string
+test_in_transaction_without_handle_is_false()
+{
+    auto db = Db::create();
+    CHECK(!db->in_transaction());
+    DbTx tx;
+    CHECK(!tx.in_transaction());
+    CHECK_CODE(db->try_begin(&tx), ErrorCode::invalid_state);
+    return {};
+}
+
 std::string
 test_db_open_failure()
 {
@@ -567,8 +579,8 @@ test_db_error_names()
     return {};
 }
 
-// Db::open() leaves m_db pointing at the failed sqlite handle (sqlite3_open_v2 returns a handle
-// even on failure), so is_open() reports true after a failed open. Suspected bug, see REPORT.md.
+// A failed Db::open() must not leave the failed sqlite handle behind (sqlite3_open_v2 returns one
+// even on failure): is_open() is false and exec() reports invalid_state.
 std::string
 test_db_is_not_open_after_failed_open()
 {
@@ -689,9 +701,8 @@ test_stmt_empty_sql_gives_empty_statement()
     return {};
 }
 
-// DbStmt's defaulted move constructor/assignment copy the raw sqlite3_stmt* and leave the
-// source pointing at it, so both objects finalize the same statement (double free, crashes
-// the process). Suspected bug, see REPORT.md. Run alone with: orion_core_db_tests --disabled stmt_move_semantics
+// Moving a DbStmt transfers the sqlite statement: the source is left empty and the statement is
+// finalized once. (A defaulted move copied the raw pointer and both objects finalized it.)
 std::string
 test_stmt_move_semantics()
 {
@@ -699,11 +710,21 @@ test_stmt_move_semantics()
     DbStmt a;
     CHECK_OK(db->query("SELECT 5;", &a));
     DbStmt b(std::move(a));
+    CHECK(!a); // moved-from object no longer owns the statement
     CHECK(b.next());
     CHECK(b.integer(0) == 5);
     DbStmt c;
     c = std::move(b);
+    CHECK(!b);
     CHECK(c);
+    CHECK(c.sql() == "SELECT 5;");
+
+    // move-assigning over a live statement finalizes the old one and keeps the new one usable
+    DbStmt d;
+    CHECK_OK(db->query("SELECT 7;", &d));
+    c = std::move(d);
+    CHECK(c.next());
+    CHECK(c.integer(0) == 7);
     return {};
 }
 
@@ -821,10 +842,7 @@ test_tx_failed_statement_keeps_tx_usable()
     return {};
 }
 
-// try_commit() is documented as "does nothing if already in a transaction". On a DbTx that
-// itself began the transaction this makes it a silent no-op, so the data is rolled back on
-// destruction. Recorded as a suspected bug, see REPORT.md. Disabled until the intended
-// behaviour is decided.
+// try_commit() commits the transaction this DbTx began; with no active transaction it is a no-op.
 std::string
 test_tx_try_commit_commits_own_transaction()
 {
@@ -837,6 +855,11 @@ test_tx_try_commit_commits_own_transaction()
         CHECK_OK(tx.try_commit());
     }
     CHECK(count_rows(db) == 1);
+    CHECK(!db->in_transaction());
+
+    // a DbTx that never began a transaction has nothing to commit
+    DbTx idle;
+    CHECK_OK(idle.try_commit());
     return {};
 }
 
@@ -1050,7 +1073,9 @@ main(int argc, char** argv)
         {"variant_wrong_type_access_returns_default", test_variant_wrong_type_access_returns_default},
         {"db_open_close", test_db_open_close},
         {"db_operations_on_closed_db_fail_cleanly", test_db_operations_on_closed_db_fail_cleanly},
+        {"in_transaction_without_handle_is_false", test_in_transaction_without_handle_is_false},
         {"db_open_failure", test_db_open_failure},
+        {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"db_open_sets_pragmas", test_db_open_sets_pragmas},
         {"db_data_persists_across_reopen", test_db_data_persists_across_reopen},
         {"db_exec_multiple_statements_and_rows_affected", test_db_exec_multiple_statements_and_rows_affected},
@@ -1072,11 +1097,13 @@ main(int argc, char** argv)
         {"stmt_iterates_rows_and_finalize", test_stmt_iterates_rows_and_finalize},
         {"stmt_step_error_is_reported_via_error", test_stmt_step_error_is_reported_via_error},
         {"stmt_empty_sql_gives_empty_statement", test_stmt_empty_sql_gives_empty_statement},
+        {"stmt_move_semantics", test_stmt_move_semantics},
         {"tx_commit_and_rollback", test_tx_commit_and_rollback},
         {"tx_destructor_rolls_back_uncommitted", test_tx_destructor_rolls_back_uncommitted},
         {"tx_misuse_errors", test_tx_misuse_errors},
         {"tx_nested_begin_fails_and_try_begin_is_noop", test_tx_nested_begin_fails_and_try_begin_is_noop},
         {"tx_failed_statement_keeps_tx_usable", test_tx_failed_statement_keeps_tx_usable},
+        {"tx_try_commit_commits_own_transaction", test_tx_try_commit_commits_own_transaction},
         {"migrator_applies_all_and_records_them", test_migrator_applies_all_and_records_them},
         {"migrator_is_idempotent_and_incremental", test_migrator_is_idempotent_and_incremental},
         {"migrator_with_empty_list_only_creates_table", test_migrator_with_empty_list_only_creates_table},
@@ -1089,9 +1116,6 @@ main(int argc, char** argv)
 
     // Known or suspected product bugs: run only with --disabled, so CI stays green.
     const std::vector<TestCase> disabled = {
-        {"tx_try_commit_commits_own_transaction", test_tx_try_commit_commits_own_transaction},
-        {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
-        {"stmt_move_semantics", test_stmt_move_semantics},
     };
 
     bool run_disabled = argc > 1 && std::string(argv[1]) == "--disabled";

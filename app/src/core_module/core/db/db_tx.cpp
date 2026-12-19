@@ -55,14 +55,18 @@ DbTx::commit(int* result_code)
 bool
 DbTx::in_transaction() const
 {
+    if (!m_db) {
+        return false; // never begun, so there is no database to ask
+    }
     return m_db->in_transaction();
 }
 
 Error
 DbTx::try_commit(int* result_code)
 {
-    if (in_transaction()) {
-        // already in a transaction, do nothing
+    if (!m_active) {
+        // this DbTx did not begin a transaction (possibly because try_begin() found one
+        // already running that belongs to someone else), so there is nothing to commit
         SUCCEED();
     }
     VERIFY(commit(result_code));

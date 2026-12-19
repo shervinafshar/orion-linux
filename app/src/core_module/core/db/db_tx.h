@@ -18,7 +18,7 @@ public:
     Error commit(int* result_code = nullptr);
     bool in_transaction() const;
 
-    // does nothing if already in a transaction
+    // commits the transaction begun by this DbTx; does nothing if this DbTx has no active transaction
     Error try_commit(int* result_code = nullptr);
 
     bool is_active() const { return m_active; }

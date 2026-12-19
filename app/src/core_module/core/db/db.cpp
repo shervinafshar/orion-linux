@@ -32,7 +32,12 @@ Db::open(const std::string& path, int flags)
 
     int rc = sqlite3_open_v2(m_path.c_str(), &m_db, m_flags, NULL);
     if (rc != SQLITE_OK) {
-        RAISE(ErrorCode::open, "failed to open database %s (%s): %s", m_path.c_str(), error_name(rc).c_str(), error_message());
+        // sqlite3_open_v2() returns a handle even on failure (it carries the error message and
+        // must be closed), so do not leave it in m_db: that would make is_open() true.
+        std::string message = m_db ? sqlite3_errmsg(m_db) : sqlite3_errstr(rc);
+        sqlite3_close(m_db);
+        m_db = nullptr;
+        RAISE(ErrorCode::open, "failed to open database %s (%s): %s", m_path.c_str(), error_name(rc).c_str(), message.c_str());
     }
 
     VERIFY(exec("PRAGMA foreign_keys = ON;"));    // enables foreign keys (they are disabled by default)
@@ -394,6 +399,9 @@ Db::try_begin(DbTx* tx, int* result_code)
 bool
 Db::in_transaction() const
 {
+    if (!m_db) {
+        return false; // not open, so there cannot be a transaction (sqlite3_get_autocommit(NULL) is not safe)
+    }
     return sqlite3_get_autocommit(m_db) == 0;
 }
 
