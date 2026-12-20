@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <core/address_bar_layout.h>
 #include <core/dto/programmable_button_dto.h>
 #include <core/dto/settings_dto.h>
 #include <core/dto/toolbar_item_dto.h>
@@ -469,4 +470,31 @@ TEST(user_media_always_and_never_store_only_the_requested_kind_for_a_single_requ
     UserMediaPersistTargets mic = user_media_persist_targets(false, true);
     CHECK(!mic.camera);
     CHECK(mic.microphone);
+}
+
+// ---- address bar layout ------------------------------------------------------------------------
+
+TEST(address_bar_insets_reserve_space_for_visible_groups)
+{
+    auto i = address_bar_insets(52, 80, 4, 400, 100);
+    CHECK_EQ(i.start, 56);
+    CHECK_EQ(i.end, 84);
+}
+
+TEST(address_bar_insets_are_zero_for_empty_groups)
+{
+    auto i = address_bar_insets(0, 0, 4, 400, 100);
+    CHECK_EQ(i.start, 0);
+    CHECK_EQ(i.end, 0);
+}
+
+TEST(address_bar_insets_keep_minimum_text_width)
+{
+    auto i = address_bar_insets(100, 200, 4, 300, 100);
+    CHECK_EQ(i.start, 104);
+    CHECK_EQ(i.end, 96);
+    CHECK(i.start + i.end <= 200);
+    auto narrow = address_bar_insets(100, 200, 4, 50, 100);
+    CHECK_EQ(narrow.start, 0);
+    CHECK_EQ(narrow.end, 0);
 }
