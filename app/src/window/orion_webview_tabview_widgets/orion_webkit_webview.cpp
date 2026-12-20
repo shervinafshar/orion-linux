@@ -1397,7 +1397,7 @@ orion_webkit_webview_decide_policy_response_after_container_rules(WebKitWebView*
             profile_id,
             WEBSITE_SETTING(downloads_default_setting, website),
             orion::settings::websites::downloads_default_setting_for_all_websites,
-            [decision_guard, webview_weak, website]
+            [decision_guard, webview_weak, website, profile_id]
             (orion::GetSettingReply<orion::settings::DownloadsWebsiteSetting> reply) mutable
             {
                 VERIFY_LOG(reply.err);
@@ -1440,9 +1440,21 @@ orion_webkit_webview_decide_policy_response_after_container_rules(WebKitWebView*
                             nullptr);
                         adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(alert), "allow");
 
-                        auto* cb = new std::function<void(bool)>([decision_guard](bool allowed) {
-                            if (allowed) webkit_policy_decision_download(decision_guard.get());
-                            else webkit_policy_decision_ignore(decision_guard.get());
+                        auto* cb = new std::function<void(bool)>([decision_guard, website, profile_id](bool allowed) {
+                            if (allowed) {
+                                // Always continue the pending download first, whatever happens to the page or window meanwhile.
+                                webkit_policy_decision_download(decision_guard.get());
+                                // Remember Allow for this site so the same site is not asked again.
+                                if (!website.empty()) {
+                                    global_core_api->set_setting(profile_id, WEBSITE_SETTING(downloads_default_setting, website),
+                                        orion::settings::DownloadsWebsiteSetting::allow,
+                                        [](orion::SetSettingReply<orion::settings::DownloadsWebsiteSetting> reply) {
+                                            VERIFY_LOG(reply.err);
+                                        });
+                                }
+                            } else {
+                                webkit_policy_decision_ignore(decision_guard.get());
+                            }
                         });
                         g_signal_connect_data(alert, "response",
                             G_CALLBACK(+[](AdwAlertDialog*, const char* resp, std::function<void(bool)>* data) {

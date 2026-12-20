@@ -4,6 +4,8 @@
 
 #include <common/src/defer.h>
 
+#include <core/download_display_name.h>
+
 #include "app.h"
 #include "downloads_item_widget.h"
 #include "data_item/downloads_item.h"
@@ -301,6 +303,12 @@ get_size_label(DownloadsItemWidget* self, int64_t total_size, int64_t current_si
     return NULL;
 }
 
+static gchar*
+get_display_name(DownloadsItemWidget* self, const char* name, const char* uri)
+{
+    return g_strdup(orion::download_display_name(name ? name : "", uri ? uri : "").c_str());
+}
+
 static void
 on_show_in_files_button_clicked(GtkButton* button, DownloadsItemWidget* self)
 {
@@ -401,6 +409,7 @@ downloads_item_widget_class_init(DownloadsItemWidgetClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, get_progress_bar_fraction);
     gtk_widget_class_bind_template_callback(widget_class, get_progress_bar_sensitive);
     gtk_widget_class_bind_template_callback(widget_class, get_progress_bar_visible);
+    gtk_widget_class_bind_template_callback(widget_class, get_display_name);
     gtk_widget_class_bind_template_callback(widget_class, get_size_label); //TODO: add state, ETA, estimated download speed
     gtk_widget_class_bind_template_callback(widget_class, downloads_item_widget_on_secondary_released);
     gtk_widget_class_bind_template_callback(widget_class, downloads_item_widget_on_context_menu_closed);
