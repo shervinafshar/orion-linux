@@ -90,7 +90,7 @@ public:
 protected:
     // container_id 0 is the profile's default jar.
     WebKitNetworkSession* sync_network_session(int64_t container_id = 0);
-    WebKitNetworkSession* create_network_session(const std::vector<std::string>& base_path);
+    WebKitNetworkSession* create_network_session(const std::vector<std::string>& base_path, bool ephemeral = false);
     WebKitWebContext* sync_web_context();
     WebViewRef sync_web_view_common(WebViewRef related_view, int64_t container_id = 0);
     WebViewRef sync_web_view_for_content(WebViewRef related_view = nullptr, int64_t container_id = 0);
@@ -641,8 +641,10 @@ WebExtensionWebViewFactoryImpl::sync_network_session(int64_t container_id)
     // Private windows have no containers: everything uses their own jar.
     if(container_id == 0 || private_mode() == orion::PrivateMode::yes) {
         if(!m_network_session) {
+            // Private windows get an in-memory session: no cookies, cache or storage on disk.
             m_network_session.reset(create_network_session(
-                WebExtensionWebViewFactory::get_profile_path_parts(profile_id(), private_mode())));
+                WebExtensionWebViewFactory::get_profile_path_parts(profile_id(), private_mode()),
+                private_mode() == orion::PrivateMode::yes));
         }
         return m_network_session.get();
     }
@@ -662,7 +664,7 @@ WebExtensionWebViewFactoryImpl::sync_network_session(int64_t container_id)
 }
 
 WebKitNetworkSession*
-WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::string>& base_path)
+WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::string>& base_path, bool ephemeral)
 {
     {
         std::vector<std::string> cookie_path = base_path;
@@ -674,17 +676,23 @@ WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::st
         std::vector<std::string> cache_dir = base_path;
         cache_dir.push_back("cache");
 
-        WebKitNetworkSession* session =
-            webkit_network_session_new(
+        WebKitNetworkSession* session = nullptr;
+        if(ephemeral) {
+            session = webkit_network_session_new_ephemeral();
+        } else {
+            session = webkit_network_session_new(
                 orion::str::join_strings(data_dir, G_DIR_SEPARATOR_S).c_str(),
                 orion::str::join_strings(cache_dir, G_DIR_SEPARATOR_S).c_str()
             );
+        }
         WebKitCookieManager* cookie_manager = webkit_network_session_get_cookie_manager(session);
-        webkit_cookie_manager_set_persistent_storage(
-            cookie_manager,
-            orion::str::join_strings(cookie_path, G_DIR_SEPARATOR_S).c_str(),
-            WebKitCookiePersistentStorage::WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
-        );
+        if(!ephemeral) {
+            webkit_cookie_manager_set_persistent_storage(
+                cookie_manager,
+                orion::str::join_strings(cookie_path, G_DIR_SEPARATOR_S).c_str(),
+                WebKitCookiePersistentStorage::WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
+            );
+        }
         orion::register_cookie_max_age_clamp(cookie_manager, profile_id());
 
         WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(session);
