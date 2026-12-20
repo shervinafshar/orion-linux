@@ -3120,9 +3120,13 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
     applied_start = insets.start;
     applied_end = insets.end;
     char css[512];
+    // Left room is padding on the inner text; right room must be padding on the entry itself, because
+    // the text widget still draws overflowing text inside its own right padding.
     g_snprintf(css, sizeof css,
         "#main-window #header-bar-box #address-entry text, #main-window .orion-address-host #address-entry text"
-        " { padding-left: %dpx; padding-right: %dpx; }", insets.start, insets.end);
+        " { padding-left: %dpx; padding-right: 0; }"
+        "#main-window #header-bar-box #address-entry, #main-window .orion-address-host #address-entry"
+        " { padding-right: %dpx; }", insets.start, insets.end);
     gtk_css_provider_load_from_string(provider, css);
     return G_SOURCE_CONTINUE;
 }
