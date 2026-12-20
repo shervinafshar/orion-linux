@@ -3301,7 +3301,7 @@ register_console_redirect_handler(OrionWebviewTabContent* tab_content)
     webkit_user_content_manager_register_script_message_handler(
         mgr,
         "console",
-        NULL // world name
+        CONSOLE_REDIRECT_WORLD // not the default world: page scripts must not be able to post here
     );
 
     g_signal_connect(
