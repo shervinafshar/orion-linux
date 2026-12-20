@@ -7,6 +7,17 @@
 #include "../main_window/main_window.h"
 #include <core/settings.h>
 
+// The persisted setting must belong to the profile of the requesting window,
+// so the lookups below use that profile instead of the default profile.
+template <typename F>
+static void
+call_with_profile(orion::ProfileId profile_id, F&& f)
+{
+    orion::GetDefaultProfileIdReply reply;
+    reply.profile_id = profile_id;
+    f(reply);
+}
+
 class ClipboardPermissionHandler : public PermissionHandler {
     typedef orion::settings::website::specific::internal_key_clipboard_default_setting InternalClipboardSetting;
     typedef orion::settings::Setting<InternalClipboardSetting> ClipboardSetting;
@@ -42,14 +53,14 @@ public:
     }
     
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::ClipboardWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             ClipboardSetting clipboard_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, clipboard_setting,
                 ClipboardWebsiteSetting::allow,
@@ -58,14 +69,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::ClipboardWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             ClipboardSetting clipboard_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, clipboard_setting,
                 ClipboardWebsiteSetting::dont_allow,
@@ -75,7 +86,7 @@ public:
  
     void
     start_request(
-        const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+        const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
 
@@ -118,14 +129,14 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::DeviceInfoWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             DeviceInfoSetting device_info_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, device_info_setting,
                 DeviceInfoWebsiteSetting::allow,
@@ -134,14 +145,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::DeviceInfoWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             DeviceInfoSetting device_info_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, device_info_setting, 
                 DeviceInfoWebsiteSetting::dont_allow,
@@ -150,7 +161,7 @@ public:
     }
  
     void
-    start_request(const std::string& website,
+    start_request(const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr, std::function<void(bool)> callback) override
     {
     }    
@@ -193,7 +204,7 @@ public:
     }
     
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::LocationWebsiteSetting;
         orion::log_debug("website: %s", website.c_str());
@@ -201,7 +212,7 @@ public:
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             LocationSetting my_location_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, my_location_setting,
                 LocationWebsiteSetting::allow,
@@ -210,14 +221,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::LocationWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             LocationSetting my_location_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, my_location_setting,
                 LocationWebsiteSetting::deny,
@@ -228,15 +239,15 @@ public:
     //Could be optimised by templates? UwU
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
         using orion::settings::LocationWebsiteSetting;
     
         std::string realm = std::format("settings::website::specific::{}", website);
-        global_core_api->get_default_profile_id([realm, request_ultra_ptr, callback](orion::GetDefaultProfileIdReply profile_reply) {
-            LocationSetting my_location_setting(strdup(realm.c_str())); // TODO: this leaks
+        call_with_profile(profile_id, [realm, request_ultra_ptr, callback](orion::GetDefaultProfileIdReply profile_reply) {
+            LocationSetting my_location_setting(realm.c_str());
 
             global_core_api->get_setting(profile_reply.profile_id, my_location_setting,
                 [request_ultra_ptr, profile_reply, callback]
@@ -336,14 +347,14 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::MediaKeySystemWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             MediaKeySystemSetting media_key_system_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, media_key_system_setting,
                 MediaKeySystemWebsiteSetting::allow,
@@ -352,14 +363,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::MediaKeySystemWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             MediaKeySystemSetting media_key_system_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, media_key_system_setting,
                 MediaKeySystemWebsiteSetting::dont_allow,
@@ -368,7 +379,7 @@ public:
     }
  
     void
-    start_request(const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+    start_request(const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }    
@@ -414,14 +425,14 @@ public:
     }
     
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::NotificationsWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             NotificationsSetting notifications_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, notifications_setting,
                 NotificationsWebsiteSetting::allow,
@@ -430,14 +441,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::NotificationsWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             NotificationsSetting notifications_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, notifications_setting,
                 NotificationsWebsiteSetting::dont_allow,
@@ -447,14 +458,14 @@ public:
  
     void
     start_request(
-        const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+        const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
         using orion::settings::NotificationsWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
-        global_core_api->get_default_profile_id([realm, request_ultra_ptr, callback](orion::GetDefaultProfileIdReply profile_reply) {
-            NotificationsSetting notifications_setting(strdup(realm.c_str())); // TODO: this leaks
+        call_with_profile(profile_id, [realm, request_ultra_ptr, callback](orion::GetDefaultProfileIdReply profile_reply) {
+            NotificationsSetting notifications_setting(realm.c_str());
 
             global_core_api->get_setting(profile_reply.profile_id, notifications_setting,
                 [request_ultra_ptr, profile_reply, callback]
@@ -540,14 +551,14 @@ public:
     }
     
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::PointerLockWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             PointerLockSetting pointer_lock_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, pointer_lock_setting,
                 PointerLockWebsiteSetting::allow,
@@ -556,14 +567,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::PointerLockWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             PointerLockSetting pointer_lock_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, pointer_lock_setting,
                 PointerLockWebsiteSetting::dont_allow,
@@ -572,25 +583,18 @@ public:
     }
  
     void
-    start_request(const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+    start_request(const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }
 };
 
 class CameraPermissionHandler : public PermissionHandler {
-private:
-    CameraPermissionHandler(orion::ProfileId profile_id)
-        : m_profile_id(profile_id)
-    {
-    }
-
 public:
     static std::unique_ptr<PermissionHandler>
-    create(orion::ProfileId profile_id)
+    create()
     {
-        // Use 'new' to access the private constructor
-        return std::unique_ptr<CameraPermissionHandler>(new CameraPermissionHandler(profile_id));
+        return std::make_unique<CameraPermissionHandler>();
     }
 
     std::string
@@ -618,10 +622,10 @@ public:
     }
 
     void
-    persist_setting(orion::settings::CameraWebsiteSetting value, const std::string& website)
+    persist_setting(orion::ProfileId profile_id, orion::settings::CameraWebsiteSetting value, const std::string& website)
     {
         global_core_api->set_setting_raw(global_core_api->create_set_setting_query_for_website_integer({
-            .profile_id = m_profile_id,
+            .profile_id = profile_id,
             .key_name = "camera_default_setting",
             .value = static_cast<int64_t>(value),
             .default_value = static_cast<int64_t>(orion::settings::CameraWebsiteSetting::not_set),
@@ -636,42 +640,32 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::CameraWebsiteSetting::allow, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::CameraWebsiteSetting::allow, website);
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::CameraWebsiteSetting::deny, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::CameraWebsiteSetting::deny, website);
     }
 
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }
-
-private:
-    orion::ProfileId m_profile_id{};
 };
 
 class MicrophonePermissionHandler : public PermissionHandler {
-private:
-    MicrophonePermissionHandler(orion::ProfileId profile_id)
-        : m_profile_id(profile_id)
-    {
-    }
-
 public:
     static std::unique_ptr<PermissionHandler>
-    create(orion::ProfileId profile_id)
+    create()
     {
-        // Use 'new' to access the private constructor
-        return std::unique_ptr<MicrophonePermissionHandler>(new MicrophonePermissionHandler(profile_id));
+        return std::make_unique<MicrophonePermissionHandler>();
     }
 
     std::string
@@ -699,10 +693,10 @@ public:
     }
 
     void
-    persist_setting(orion::settings::MicrophoneWebsiteSetting value, const std::string& website)
+    persist_setting(orion::ProfileId profile_id, orion::settings::MicrophoneWebsiteSetting value, const std::string& website)
     {
         global_core_api->set_setting_raw(global_core_api->create_set_setting_query_for_website_integer({
-            .profile_id = m_profile_id,
+            .profile_id = profile_id,
             .key_name = "microphone_default_setting",
             .value = static_cast<int64_t>(value),
             .default_value = static_cast<int64_t>(orion::settings::MicrophoneWebsiteSetting::not_set),
@@ -717,45 +711,42 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::MicrophoneWebsiteSetting::allow, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::MicrophoneWebsiteSetting::allow, website);
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::MicrophoneWebsiteSetting::deny, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::MicrophoneWebsiteSetting::deny, website);
     }
 
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }
-
-private:
-    orion::ProfileId m_profile_id{};
 };
 
 // One prompt for a getUserMedia request that asks for camera and microphone together.
 // "Always Allow" and "Never" store both the camera and the microphone setting.
 class CameraMicrophonePermissionHandler : public PermissionHandler {
 private:
-    CameraMicrophonePermissionHandler(orion::ProfileId profile_id)
-        : m_camera(CameraPermissionHandler::create(profile_id))
-        , m_microphone(MicrophonePermissionHandler::create(profile_id))
+    CameraMicrophonePermissionHandler()
+        : m_camera(CameraPermissionHandler::create())
+        , m_microphone(MicrophonePermissionHandler::create())
     {
     }
 
 public:
     static std::unique_ptr<PermissionHandler>
-    create(orion::ProfileId profile_id)
+    create()
     {
         // Use 'new' to access the private constructor
-        return std::unique_ptr<CameraMicrophonePermissionHandler>(new CameraMicrophonePermissionHandler(profile_id));
+        return std::unique_ptr<CameraMicrophonePermissionHandler>(new CameraMicrophonePermissionHandler());
     }
 
     std::string
@@ -783,22 +774,22 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        m_camera->allow_persistently(website);
-        m_microphone->allow_persistently(website);
+        m_camera->allow_persistently(website, profile_id);
+        m_microphone->allow_persistently(website, profile_id);
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        m_camera->deny_persistently(website);
-        m_microphone->deny_persistently(website);
+        m_camera->deny_persistently(website, profile_id);
+        m_microphone->deny_persistently(website, profile_id);
     }
 
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
@@ -810,18 +801,11 @@ private:
 };
 
 class ScreenSharingPermissionHandler : public PermissionHandler {
-private:
-    ScreenSharingPermissionHandler(orion::ProfileId profile_id)
-        : m_profile_id(profile_id)
-    {
-    }
-
 public:
     static std::unique_ptr<PermissionHandler>
-    create(orion::ProfileId profile_id)
+    create()
     {
-        // Use 'new' to access the private constructor
-        return std::unique_ptr<ScreenSharingPermissionHandler>(new ScreenSharingPermissionHandler(profile_id));
+        return std::make_unique<ScreenSharingPermissionHandler>();
     }
 
     std::string
@@ -849,10 +833,10 @@ public:
     }
 
     void
-    persist_setting(orion::settings::ScreenSharingWebsiteSetting value, const std::string& website)
+    persist_setting(orion::ProfileId profile_id, orion::settings::ScreenSharingWebsiteSetting value, const std::string& website)
     {
         global_core_api->set_setting_raw(global_core_api->create_set_setting_query_for_website_integer({
-            .profile_id = m_profile_id,
+            .profile_id = profile_id,
             .key_name = "screen_sharing_default_setting",
             .value = static_cast<int64_t>(value),
             .default_value = static_cast<int64_t>(orion::settings::ScreenSharingWebsiteSetting::not_set),
@@ -867,27 +851,24 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::ScreenSharingWebsiteSetting::allow, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::ScreenSharingWebsiteSetting::allow, website);
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::settings::ScreenSharingWebsiteSetting::deny, website);
+        persist_setting(orion::ProfileId profile_id, orion::settings::ScreenSharingWebsiteSetting::deny, website);
     }
 
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }
-
-private:
-    orion::ProfileId m_profile_id{};
 };
 
 class UserMediaPermissionHandler : public PermissionHandler {
@@ -923,7 +904,7 @@ public:
     }
 
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         //TODO camerea vs microphone
         orion::log_debug("Persistently allowing Notification");
@@ -932,7 +913,7 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         //TODO camerea vs microphone
         orion::log_debug("Persistently denying Notification");
@@ -941,7 +922,7 @@ public:
 
     void
     start_request(
-        const std::string& website,
+        const std::string& website, orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
@@ -987,14 +968,14 @@ public:
     }
     
     void
-    allow_persistently(const std::string& website) override
+    allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::WebsiteDataAccessWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             WebsiteDataAccessSetting website_data_access_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, website_data_access_setting,
                 WebsiteDataAccessWebsiteSetting::allow,
@@ -1003,14 +984,14 @@ public:
     }
 
     void
-    deny_persistently(const std::string& website) override
+    deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
         using orion::settings::WebsiteDataAccessWebsiteSetting;
 
         std::string realm = std::format("settings::website::specific::{}", website);
         
         orion::log_debug(realm.c_str());
-        global_core_api->get_default_profile_id([realm](orion::GetDefaultProfileIdReply reply) {
+        call_with_profile(profile_id, [realm](orion::GetDefaultProfileIdReply reply) {
             WebsiteDataAccessSetting website_data_access_setting(realm.c_str());
             global_core_api->set_setting(reply.profile_id, website_data_access_setting,
                 WebsiteDataAccessWebsiteSetting::dont_allow,
@@ -1018,7 +999,7 @@ public:
        });  
     }
 
-    void start_request(const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+    void start_request(const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
         std::function<void(bool)> callback) override
     {
     }
@@ -1067,27 +1048,27 @@ create_user_media_permission_handler()
 }
 
 std::unique_ptr<PermissionHandler>
-create_camera_permission_handler(orion::ProfileId profile_id)
+create_camera_permission_handler()
 {
-    return CameraPermissionHandler::create(profile_id);
+    return CameraPermissionHandler::create();
 }
 
 std::unique_ptr<PermissionHandler>
-create_microphone_permission_handler(orion::ProfileId profile_id)
+create_microphone_permission_handler()
 {
-    return MicrophonePermissionHandler::create(profile_id);
+    return MicrophonePermissionHandler::create();
 }
 
 std::unique_ptr<PermissionHandler>
-create_camera_microphone_permission_handler(orion::ProfileId profile_id)
+create_camera_microphone_permission_handler()
 {
-    return CameraMicrophonePermissionHandler::create(profile_id);
+    return CameraMicrophonePermissionHandler::create();
 }
 
 std::unique_ptr<PermissionHandler>
-create_screen_sharing_permission_handler(orion::ProfileId profile_id)
+create_screen_sharing_permission_handler()
 {
-    return ScreenSharingPermissionHandler::create(profile_id);
+    return ScreenSharingPermissionHandler::create();
 }
 
 std::unique_ptr<PermissionHandler>
@@ -1122,19 +1103,19 @@ PermissionHandler::get_static_permission_handler_for(WebKitPermissionRequest* re
         if (webkit_user_media_permission_is_for_video_device(user_media_request)
             && webkit_user_media_permission_is_for_audio_device(user_media_request)) {
             // Combined camera and microphone permission request
-            static auto instance = create_camera_microphone_permission_handler(profile_id);
+            static auto instance = create_camera_microphone_permission_handler();
             return instance.get();
         } else if (webkit_user_media_permission_is_for_video_device(user_media_request)) {
             // Camera permission request
-            static auto instance = create_camera_permission_handler(profile_id);
+            static auto instance = create_camera_permission_handler();
             return instance.get();
         } else if (webkit_user_media_permission_is_for_audio_device(user_media_request)) {
             // Microphone permission request
-            static auto instance = create_microphone_permission_handler(profile_id);
+            static auto instance = create_microphone_permission_handler();
             return instance.get();
         } else if (webkit_user_media_permission_is_for_display_device(user_media_request)) {
             // Display capture permission request
-            static auto instance = create_screen_sharing_permission_handler(profile_id);
+            static auto instance = create_screen_sharing_permission_handler();
             return instance.get();
         }
         static auto instance = create_user_media_permission_handler();
