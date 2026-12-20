@@ -15,14 +15,15 @@ public:
         quadruplet
     };
 
-    virtual void allow_persistently(const std::string& website) = 0;
-    virtual void deny_persistently(const std::string& website) = 0;
+    virtual void allow_persistently(const std::string& website, orion::ProfileId profile_id) = 0;
+    virtual void deny_persistently(const std::string& website, orion::ProfileId profile_id) = 0;
     virtual std::string primary_description(std::string website) = 0;
     virtual std::string secondary_description() = 0;
     virtual TypeOfDialog get_type_of_dialog() = 0;
     virtual bool is_auto_deny_on_http() = 0;
     virtual void start_request(
         const std::string& website,
+        orion::ProfileId profile_id,
         std::shared_ptr<orion::gtk::GObjectPtr> request,
         std::function<void(bool)> callback
     ) = 0;

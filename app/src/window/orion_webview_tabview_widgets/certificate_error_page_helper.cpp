@@ -7,6 +7,7 @@
 #include "util/text_util.h"
 #include "util/file_util.h"
 #include "error_page_helper.h"
+#include "scripts/certificate_warning_scripts.h"
 
 CertificateErrorPageBuilder::CertificateErrorPageBuilder(WebKitWebView* web_view)
     : web_view(web_view)
@@ -53,6 +54,12 @@ CertificateErrorPageBuilder::load()
             .set("SkipButton", button_text);
 
     std::string result = injector.process(html);
+
+    // The bridge to the native warning dialog exists only inside this page and only for this load.
+    gchar* token = g_uuid_string_random();
+    defer([token] { g_free(token); });
+    g_object_set_data_full(G_OBJECT(web_view), CERTIFICATE_WARNING_TOKEN_KEY, g_strdup(token), g_free);
+    result += "<script>" + orion::gtk::get_certificate_warning_script(token) + "</script>";
     webkit_web_view_load_alternate_html(
         web_view,
         result.c_str(),

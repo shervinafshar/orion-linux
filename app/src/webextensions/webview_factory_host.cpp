@@ -90,7 +90,7 @@ public:
 protected:
     // container_id 0 is the profile's default jar.
     WebKitNetworkSession* sync_network_session(int64_t container_id = 0);
-    WebKitNetworkSession* create_network_session(const std::vector<std::string>& base_path);
+    WebKitNetworkSession* create_network_session(const std::vector<std::string>& base_path, bool ephemeral = false);
     WebKitWebContext* sync_web_context();
     WebViewRef sync_web_view_common(WebViewRef related_view, int64_t container_id = 0);
     WebViewRef sync_web_view_for_content(WebViewRef related_view = nullptr, int64_t container_id = 0);
@@ -155,6 +155,29 @@ WebExtensionWebViewFactoryImpl::initialize_platform()
 #endif
 }
 
+// Extension popups and background pages are privileged: Orion's extension handlers are
+// attached to them. Do not let them turn into a normal web page that keeps those handlers.
+// Only the main document is checked (response decision), so extensions can still embed frames.
+// shortcut: this is a navigation lock only. Extension views still share the web context and CORS
+// policy with ordinary pages; a per-extension context and CORS allowlist is a separate step.
+static gboolean
+on_extension_view_decide_policy(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDecisionType type, gpointer)
+{
+    if(type != WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
+    auto* response_decision = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+    if(!webkit_response_policy_decision_is_main_frame_main_resource(response_decision)) return FALSE;
+
+    WebKitURIRequest* request = webkit_response_policy_decision_get_request(response_decision);
+    const char* uri = request ? webkit_uri_request_get_uri(request) : nullptr;
+    const gchar* scheme = uri ? g_uri_peek_scheme(uri) : nullptr;
+    if(scheme && (g_ascii_strcasecmp(scheme, "http") == 0 || g_ascii_strcasecmp(scheme, "https") == 0)) {
+        orion::log_warning("extension view: blocked navigation to web page %s", uri);
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 void
 WebExtensionWebViewFactoryImpl::update_background_pages(const WebExtensionBackgroundPagesChange& change)
 {
@@ -163,6 +186,7 @@ WebExtensionWebViewFactoryImpl::update_background_pages(const WebExtensionBackgr
     }
     for(const WebExtensionBackgroundPage& background_page : change.created) {
         WebViewRef web_view = sync_web_view_common(nullptr);
+        g_signal_connect(web_view.get(), "decide-policy", G_CALLBACK(on_extension_view_decide_policy), nullptr);
         webkit_web_view_load_uri(WEBKIT_WEB_VIEW(web_view.get()), background_page.uri.c_str());
         m_background_web_views[background_page.extension_id] = std::move(web_view);
         orion::log_debug(
@@ -617,8 +641,10 @@ WebExtensionWebViewFactoryImpl::sync_network_session(int64_t container_id)
     // Private windows have no containers: everything uses their own jar.
     if(container_id == 0 || private_mode() == orion::PrivateMode::yes) {
         if(!m_network_session) {
+            // Private windows get an in-memory session: no cookies, cache or storage on disk.
             m_network_session.reset(create_network_session(
-                WebExtensionWebViewFactory::get_profile_path_parts(profile_id(), private_mode())));
+                WebExtensionWebViewFactory::get_profile_path_parts(profile_id(), private_mode()),
+                private_mode() == orion::PrivateMode::yes));
         }
         return m_network_session.get();
     }
@@ -638,7 +664,7 @@ WebExtensionWebViewFactoryImpl::sync_network_session(int64_t container_id)
 }
 
 WebKitNetworkSession*
-WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::string>& base_path)
+WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::string>& base_path, bool ephemeral)
 {
     {
         std::vector<std::string> cookie_path = base_path;
@@ -650,21 +676,31 @@ WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::st
         std::vector<std::string> cache_dir = base_path;
         cache_dir.push_back("cache");
 
-        WebKitNetworkSession* session =
-            webkit_network_session_new(
+        WebKitNetworkSession* session = nullptr;
+        if(ephemeral) {
+            session = webkit_network_session_new_ephemeral();
+        } else {
+            session = webkit_network_session_new(
                 orion::str::join_strings(data_dir, G_DIR_SEPARATOR_S).c_str(),
                 orion::str::join_strings(cache_dir, G_DIR_SEPARATOR_S).c_str()
             );
+        }
         WebKitCookieManager* cookie_manager = webkit_network_session_get_cookie_manager(session);
-        webkit_cookie_manager_set_persistent_storage(
-            cookie_manager,
-            orion::str::join_strings(cookie_path, G_DIR_SEPARATOR_S).c_str(),
-            WebKitCookiePersistentStorage::WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
-        );
+        if(!ephemeral) {
+            webkit_cookie_manager_set_persistent_storage(
+                cookie_manager,
+                orion::str::join_strings(cookie_path, G_DIR_SEPARATOR_S).c_str(),
+                WebKitCookiePersistentStorage::WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
+            );
+        }
         orion::register_cookie_max_age_clamp(cookie_manager, profile_id());
 
         WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(session);
         webkit_website_data_manager_set_favicons_enabled(website_data_manager, TRUE);
+
+        // Orion has its own password manager and auth_dialog.cpp only creates credentials with
+        // WEBKIT_CREDENTIAL_PERSISTENCE_NONE, so WebKit's persistent credential store is not needed.
+        webkit_network_session_set_persistent_credential_storage_enabled(session, FALSE);
 
         // Enable ITP (Intelligent Tracking Prevention) by default
         webkit_network_session_set_itp_enabled(session, TRUE);
@@ -735,12 +771,14 @@ WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view, in
     WebKitSettings* settings = webkit_settings_new_with_settings(
         "enable-write-console-messages-to-stdout", ENABLE_WRITE_CONSOLE_MESSAGES_TO_STDOUT,
         "enable-developer-extras", TRUE,
+        // Let WebKit apply its built-in per-site workarounds (it ships a list for known-broken sites).
+        "enable-site-specific-quirks", TRUE,
         "enable-back-forward-navigation-gestures", FALSE, //since we have a custom go back/go forward, we need to fully reimplement these
         //NOTE: specific known good user agent that avoids issues with cloudflare turnstile (https://www.scholarshipscanada.com/News/9/1415/Scholar-News) and also claude.ai
         //at time of writing, the "Ubuntu" substring seems to be freely replaceable while still passing these checks
         "user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
-        // Disable hardware acceleration by default to avoid issues with GPU on for example `claude.ai` page.
-        // Note: We cannot disable hardware acceleration because Speedometer 3.0 test relies on it.
+        // Hardware acceleration is always on: the Speedometer 3.0 test relies on it.
+        // (Earlier attempts to turn it off for GPU problems on pages such as `claude.ai` were abandoned.)
         "hardware-acceleration-policy", WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS,
 
         // "enable-webaudio", TRUE,
@@ -835,6 +873,7 @@ WebExtensionWebViewFactoryImpl::sync_web_view_for_extension_popup(orion::Extensi
     }
 
     WebViewRef web_view = sync_web_view_common(std::move(related_view));
+    g_signal_connect(web_view.get(), "decide-policy", G_CALLBACK(on_extension_view_decide_policy), nullptr);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(web_view.get()), popup_uri.value().c_str());
 
     return web_view;

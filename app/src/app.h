@@ -50,7 +50,6 @@ enum class ScriptType {
     readability_js,
     auto_reader,
     element_picker,
-    certificate_warning,
 };
 }
 

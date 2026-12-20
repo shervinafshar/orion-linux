@@ -2,20 +2,22 @@
 
 namespace orion::gtk {
 
-std::string get_certificate_warning_script()
+std::string get_certificate_warning_script(const std::string& token)
 {
     return R"(
 (function() {
+    const token = ")"
+        + token + R"(";
     window.CertificateWarningHandler = {
         showCertificate: function() {
             window.webkit.messageHandlers.certificateWarning.postMessage(
-                "showCertificate"
+                token + ":showCertificate"
             );
         },
 
         skipCertificateWarning: function() {
             window.webkit.messageHandlers.certificateWarning.postMessage(
-                "skipCertificateWarning"
+                token + ":skipCertificateWarning"
             );
         }
     };
