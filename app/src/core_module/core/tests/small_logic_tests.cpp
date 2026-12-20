@@ -14,6 +14,7 @@
 #include <core/form_analyzer/form_field.h> // included twice on purpose: both headers have include guards
 #include <core/settings.h>
 #include <core/toolbar_item_util.h>
+#include <core/user_media_decision.h>
 
 #include "test_harness.h"
 
@@ -381,4 +382,91 @@ TEST(settings_registry_known_defaults)
     CHECK_EQ(settings::general::low_power_mode.default_value_as_string(), std::string("0"));
     CHECK_EQ(settings::appearance::web_preview_width.default_value_as_string(), std::string("800"));
     CHECK_EQ(settings::appearance::default_font_size.default_value().value, static_cast<int64_t>(16));
+}
+
+// ---- getUserMedia permission decisions ---------------------------------------------------------
+
+using CamS = settings::CameraWebsiteSetting;
+using MicS = settings::MicrophoneWebsiteSetting;
+
+static bool
+media_decision_is(bool video, bool audio, CamS cam, MicS mic, UserMediaDecision expected)
+{
+    return decide_user_media_request(video, audio, cam, mic) == expected;
+}
+
+TEST(user_media_combined_both_allow_is_allowed_without_prompt)
+{
+    CHECK(media_decision_is(true, true, CamS::allow, MicS::allow, UserMediaDecision::allow));
+}
+
+TEST(user_media_combined_camera_allow_mic_deny_is_denied)
+{
+    CHECK(media_decision_is(true, true, CamS::allow, MicS::deny, UserMediaDecision::deny));
+}
+
+TEST(user_media_combined_camera_deny_mic_allow_is_denied)
+{
+    CHECK(media_decision_is(true, true, CamS::deny, MicS::allow, UserMediaDecision::deny));
+}
+
+TEST(user_media_combined_both_deny_is_denied)
+{
+    CHECK(media_decision_is(true, true, CamS::deny, MicS::deny, UserMediaDecision::deny));
+}
+
+TEST(user_media_combined_deny_wins_over_unset_and_ask)
+{
+    CHECK(media_decision_is(true, true, CamS::deny, MicS::not_set, UserMediaDecision::deny));
+    CHECK(media_decision_is(true, true, CamS::not_set, MicS::deny, UserMediaDecision::deny));
+    CHECK(media_decision_is(true, true, CamS::deny, MicS::ask, UserMediaDecision::deny));
+    CHECK(media_decision_is(true, true, CamS::ask, MicS::deny, UserMediaDecision::deny));
+}
+
+TEST(user_media_combined_both_unset_or_ask_prompts)
+{
+    CHECK(media_decision_is(true, true, CamS::not_set, MicS::not_set, UserMediaDecision::ask));
+    CHECK(media_decision_is(true, true, CamS::ask, MicS::ask, UserMediaDecision::ask));
+}
+
+TEST(user_media_combined_one_allow_one_unset_prompts)
+{
+    // The old behaviour granted the microphone silently when only the camera was allowed.
+    CHECK(media_decision_is(true, true, CamS::allow, MicS::not_set, UserMediaDecision::ask));
+    CHECK(media_decision_is(true, true, CamS::not_set, MicS::allow, UserMediaDecision::ask));
+    CHECK(media_decision_is(true, true, CamS::allow, MicS::ask, UserMediaDecision::ask));
+    CHECK(media_decision_is(true, true, CamS::ask, MicS::allow, UserMediaDecision::ask));
+}
+
+TEST(user_media_camera_only_uses_only_the_camera_setting)
+{
+    CHECK(media_decision_is(true, false, CamS::allow, MicS::deny, UserMediaDecision::allow));
+    CHECK(media_decision_is(true, false, CamS::deny, MicS::allow, UserMediaDecision::deny));
+    CHECK(media_decision_is(true, false, CamS::not_set, MicS::allow, UserMediaDecision::ask));
+    CHECK(media_decision_is(true, false, CamS::ask, MicS::deny, UserMediaDecision::ask));
+}
+
+TEST(user_media_microphone_only_uses_only_the_microphone_setting)
+{
+    CHECK(media_decision_is(false, true, CamS::deny, MicS::allow, UserMediaDecision::allow));
+    CHECK(media_decision_is(false, true, CamS::allow, MicS::deny, UserMediaDecision::deny));
+    CHECK(media_decision_is(false, true, CamS::allow, MicS::not_set, UserMediaDecision::ask));
+    CHECK(media_decision_is(false, true, CamS::deny, MicS::ask, UserMediaDecision::ask));
+}
+
+TEST(user_media_always_and_never_store_both_settings_for_a_combined_request)
+{
+    UserMediaPersistTargets both = user_media_persist_targets(true, true);
+    CHECK(both.camera);
+    CHECK(both.microphone);
+}
+
+TEST(user_media_always_and_never_store_only_the_requested_kind_for_a_single_request)
+{
+    UserMediaPersistTargets camera = user_media_persist_targets(true, false);
+    CHECK(camera.camera);
+    CHECK(!camera.microphone);
+    UserMediaPersistTargets mic = user_media_persist_targets(false, true);
+    CHECK(!mic.camera);
+    CHECK(mic.microphone);
 }
