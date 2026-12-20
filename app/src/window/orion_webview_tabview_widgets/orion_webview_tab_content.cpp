@@ -164,6 +164,7 @@ struct _OrionWebviewTabContent
     // changes on each committed load and drops stale create replies.
     gint64 history_entry_id;
     guint64 history_load_generation;
+    guint64 history_created_generation; // generation that already has a history entry (0 = none)
 
     bool element_picker_running;
 
@@ -1732,7 +1733,10 @@ on_webview_title_changed(WebKitWebView* self, GParamSpec* pspec, OrionWebviewTab
 
     if(!content->is_suspended) 
     {
-        const gchar* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(self));
+        const gchar* raw_title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(self));
+        // PDF tabs have no <title>: fall back to the file name.
+        std::string title_storage = orion::effective_document_title(raw_title, webkit_web_view_get_uri(WEBKIT_WEB_VIEW(self)));
+        const gchar* title = title_storage.c_str();
 
         orion_webview_tab_content_set_tab_title_internal(content, title);
 
@@ -3639,14 +3643,21 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
 
         orion::CreateHistoryEntryQuery history_query;
         history_query.address = uri_string;
-        const char* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(self));
-        if(title) history_query.website = title;
+        std::string finished_title = orion::effective_document_title(webkit_web_view_get_title(WEBKIT_WEB_VIEW(self)), uri_string);
+        if(!finished_title.empty()) {
+            history_query.website = finished_title;
+            orion_webview_tab_content_set_tab_title_internal(content, finished_title.c_str());
+        }
+        // The built-in PDF viewer finishes loading twice for one navigation: one entry per navigation.
+        const bool history_already_created = content->history_created_generation == content->history_load_generation;
+        content->history_created_generation = content->history_load_generation;
         //history_query.profile_id = main_window_get_current_profile_id(MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(user_data))));
         history_query.visited_at = orion::UnixTimeUtc64(g_date_time_to_unix(g_date_time_new_now_utc()));
         
         orion::gtk::WeakRefWrapper history_content_weak(content);
         guint64 history_generation = content->history_load_generation;
 
+        if(!history_already_created)
         global_core_api->get_tabs({content->id}, [query = std::move(history_query), history_content_weak, history_generation](orion::GetTabsReply reply) mutable {
             VERIFY_LOG(reply.err);
             if(!reply.tabs.size()) return;

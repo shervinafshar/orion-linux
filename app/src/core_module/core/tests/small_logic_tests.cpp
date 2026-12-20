@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <core/document_title.h>
 #include <core/dto/programmable_button_dto.h>
 #include <core/dto/settings_dto.h>
 #include <core/dto/toolbar_item_dto.h>
@@ -381,4 +382,26 @@ TEST(settings_registry_known_defaults)
     CHECK_EQ(settings::general::low_power_mode.default_value_as_string(), std::string("0"));
     CHECK_EQ(settings::appearance::web_preview_width.default_value_as_string(), std::string("800"));
     CHECK_EQ(settings::appearance::default_font_size.default_value().value, static_cast<int64_t>(16));
+}
+
+// ---- document title ----------------------------------------------------------------------------
+
+TEST(pdf_file_name_from_plain_and_viewer_uris)
+{
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/a/dummy.pdf"), std::string("dummy.pdf"));
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/a/My%20Doc.PDF?x=1#p2"), std::string("My Doc.PDF"));
+    CHECK_EQ(pdf_file_name_from_uri("webkit-pdfjs-viewer://pdfjs/web/viewer.html?file=https%3A%2F%2Fe.org%2Fx%2Fr.pdf"),
+        std::string("r.pdf"));
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/page.html"), std::string());
+    CHECK_EQ(pdf_file_name_from_uri(".pdf"), std::string());
+    CHECK_EQ(pdf_file_name_from_uri("webkit-pdfjs-viewer://pdfjs/web/viewer.html"), std::string());
+}
+
+TEST(effective_document_title_prefers_page_title)
+{
+    CHECK_EQ(effective_document_title("Real Title", "https://e.org/a.pdf"), std::string("Real Title"));
+    CHECK_EQ(effective_document_title("", "https://e.org/a.pdf"), std::string("a.pdf"));
+    CHECK_EQ(effective_document_title(nullptr, "https://e.org/a.pdf"), std::string("a.pdf"));
+    CHECK_EQ(effective_document_title(nullptr, nullptr), std::string());
+    CHECK_EQ(effective_document_title("", "https://e.org/"), std::string());
 }
