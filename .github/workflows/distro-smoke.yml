@@ -43,7 +43,7 @@ jobs:
         fi
         [ -n "$run_id" ] || { echo "no Daily binary run found"; exit 1; }
         echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-        if [ "$INPUT_DISTRO" = all ]; then
+        if [ -z "$INPUT_DISTRO" ] || [ "$INPUT_DISTRO" = all ]; then
           echo 'matrix={"distro":["ubuntu2604","fedora","arch"]}' >> "$GITHUB_OUTPUT"
         else
           echo "matrix={\"distro\":[\"$INPUT_DISTRO\"]}" >> "$GITHUB_OUTPUT"
@@ -73,7 +73,7 @@ jobs:
         cat orion-daily-linux-x86_64/COMMIT
 
     - name: Build the ${{ matrix.distro }} image
-      run: docker build -t orion-smoke ci/distro-smoke/${{ matrix.distro }}
+      run: docker build --load -t orion-smoke ci/distro-smoke/${{ matrix.distro }}
 
     - name: Run the smoke test
       run: |
