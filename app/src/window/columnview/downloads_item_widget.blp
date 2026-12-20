@@ -23,7 +23,7 @@ template $DownloadsItemWidget: Box {
         styles [
           "bold-text"
         ]
-        label: bind template.item as <$DownloadsItem>.file-name as <string>;
+        label: bind $get_display_name(template.item as <$DownloadsItem>.file-name, template.item as <$DownloadsItem>.origin-uri) as <string>;
         halign: start;
         margin-top: 8;
       }
