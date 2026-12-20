@@ -3,6 +3,7 @@
 #include <common/src/log.h>
 #include <common/src/string_util.h>
 #include <common/src/defer.h>
+#include <core/address_bar_layout.h>
 #include <core/settings.h>
 #include <core/core_api.h>
 #include <core/webextensions/extension.h>
@@ -67,6 +68,8 @@ struct _HeaderBar
     GtkBox* page_tweaks_box;
     GtkBox* website_settings_box;
     GtkOverlay* address_entry_overlay;
+    GtkBox* address_start_box;
+    GtkBox* address_end_box;
     GtkBox* add_page_to_box;
     GtkBox* new_tab_box;
     GtkBox* downloads_box;
@@ -3085,6 +3088,32 @@ header_bar_finalize(GObject* gobject)
     G_OBJECT_CLASS(header_bar_parent_class)->finalize(gobject);
 }
 
+// The buttons over the address entry (certificate, console errors, RSS, zoom, reload, ...) are
+// overlays, so reserve their measured width as margin on the entry's inner text widget. The URL
+// then shrinks and the buttons sit beside it instead of covering it.
+static gboolean
+address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
+{
+    HeaderBar* self = static_cast<HeaderBar*>(user_data);
+    GtkWidget* text = GTK_WIDGET(gtk_editable_get_delegate(GTK_EDITABLE(self->address_entry)));
+    if(!text || !self->address_start_box || !self->address_end_box) return G_SOURCE_CONTINUE;
+
+    auto group_width = [](GtkWidget* box) {
+        int min = 0;
+        if(gtk_widget_get_visible(box) && gtk_widget_get_first_child(box))
+            gtk_widget_measure(box, GTK_ORIENTATION_HORIZONTAL, -1, &min, nullptr, nullptr, nullptr);
+        return min;
+    };
+    const int gap = 10; // the boxes' own 5px side margins
+    orion::AddressBarInsets insets = orion::address_bar_insets(
+        group_width(GTK_WIDGET(self->address_start_box)),
+        group_width(GTK_WIDGET(self->address_end_box)),
+        gap, gtk_widget_get_width(widget), 60);
+    if(gtk_widget_get_margin_start(text) != insets.start) gtk_widget_set_margin_start(text, insets.start);
+    if(gtk_widget_get_margin_end(text) != insets.end) gtk_widget_set_margin_end(text, insets.end);
+    return G_SOURCE_CONTINUE;
+}
+
 static void
 header_bar_init(HeaderBar* self)
 {
@@ -3095,6 +3124,7 @@ header_bar_init(HeaderBar* self)
     g_type_ensure(APP_DOWNLOADS_BUTTON_CONTENT_TYPE);
 
     gtk_widget_init_template(GTK_WIDGET(self));
+    gtk_widget_add_tick_callback(GTK_WIDGET(self->address_entry), address_entry_insets_tick, self, nullptr);
     // Privacy Report badge: known trackers on the current page.
     orion::privacy::attach_badge(self->privacy_button);
 
@@ -3289,6 +3319,8 @@ header_bar_class_init(HeaderBarClass* klass)
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, end_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, sidebar_button_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_entry_overlay);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_start_box);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_end_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, tab_groups_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, back_forward_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, privacy_box);
