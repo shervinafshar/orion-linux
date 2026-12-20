@@ -20,7 +20,7 @@ static const std::vector<ActionAccel> action_accels
 	{ "win.settings", {"<Control>comma"} },
 	{ "win.settings-for-current-page", {"<Control><Alt>comma"} },
 	{ "win.reset-orion", {"<Control><Shift>BackSpace"} },
-	{ "win.hide-orion", {"<Control>h"}, GTK_PHASE_CAPTURE },
+	{ "win.hide-orion", {}, GTK_PHASE_CAPTURE }, // Ctrl+H is History (Chrome/Firefox)
 	{ "win.hide-others", {"<Control><Alt>h"}, GTK_PHASE_CAPTURE },
 	{ "win.quit-orion", {"<Control>q"}, GTK_PHASE_CAPTURE },
 
@@ -82,7 +82,7 @@ static const std::vector<ActionAccel> action_accels
     { "win.toggle-full-screen", {"F11"}, GTK_PHASE_CAPTURE },
 
 	// Main Menu: History
-	{ "win.show-history", {"<Control>y"}, GTK_PHASE_CAPTURE },
+	{ "win.show-history", {"<Control>y", "<Control>h"}, GTK_PHASE_CAPTURE },
 	{ "win.back", {"<Control>bracketleft"} },
 	{ "win.forward", {"<Control>bracketright"} },
 	{ "win.home", {"<Control><Shift>h"} },
