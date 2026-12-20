@@ -735,6 +735,8 @@ WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view, in
     WebKitSettings* settings = webkit_settings_new_with_settings(
         "enable-write-console-messages-to-stdout", ENABLE_WRITE_CONSOLE_MESSAGES_TO_STDOUT,
         "enable-developer-extras", TRUE,
+        // Let WebKit apply its built-in per-site workarounds (it ships a list for known-broken sites).
+        "enable-site-specific-quirks", TRUE,
         "enable-back-forward-navigation-gestures", FALSE, //since we have a custom go back/go forward, we need to fully reimplement these
         //NOTE: specific known good user agent that avoids issues with cloudflare turnstile (https://www.scholarshipscanada.com/News/9/1415/Scholar-News) and also claude.ai
         //at time of writing, the "Ubuntu" substring seems to be freely replaceable while still passing these checks
