@@ -62,6 +62,7 @@ A WebKit web browser for Linux with a native GTK4 and libadwaita interface.<br>
 - [Project layout](#project-layout)
 - [Development documentation](#development-documentation)
 - [Getting help](#getting-help)
+- [Support policy](#support-policy)
 - [License and trademarks](#license-and-trademarks)
 - [Credits](#credits)
 
@@ -345,6 +346,25 @@ To update, install the newer bundle the same way; your profile is kept. To
 uninstall: `flatpak uninstall --user com.doublone.Orion` (add `--delete-data`
 to also remove your profile).
 
+### Verifying a download
+
+Each release also has `SHA256SUMS` and `SHA256SUMS.sigstore.json`. The release
+workflow signs `SHA256SUMS` with [cosign](https://docs.sigstore.dev/) keyless
+signing, so there is no project key to download or rotate. The proof is the
+workflow identity recorded in the signature. Download both files next to the
+bundles, then run:
+
+```
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/DoublOne-Studios/orion-linux/.github/workflows/flatpak.yml@refs/tags/v'
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+Releases made before this was added have no signature. A fork that publishes
+its own releases signs with its own identity; change the repository name in
+the regexp.
+
 ## Building from source
 
 ### Requirements
@@ -457,6 +477,7 @@ CI builds the app and runs the tests on every pull request.
 
 - [Development.md](Development.md): build variants, dependencies and developing on macOS through a VM
 - [docs/ui_design_system.md](docs/ui_design_system.md): the 0.6 sidebar layout and design system
+- [docs/decisions.md](docs/decisions.md): dated record of why we chose what we chose
 - [docs/mainpage.md](docs/mainpage.md): Doxygen landing page with an architecture overview
 - [NewDialog.md](NewDialog.md): how to add a new dialog with Blueprint
 - [app/src/core_module/BUILDING.md](app/src/core_module/BUILDING.md): core library build details
@@ -471,6 +492,14 @@ CI builds the app and runs the tests on every pull request.
 | Questions | [Discussions → Q&A](https://github.com/DoublOne-Studios/orion-linux/discussions/categories/q-a) |
 | Orion for Windows | [DoublOne-Studios/orion-windows](https://github.com/DoublOne-Studios/orion-windows) |
 | Kagi accounts, billing, Kagi Search, Orion+, Orion for macOS and iOS | Kagi support at [help.kagi.com](https://help.kagi.com/) |
+
+## Support policy
+
+Orion for Linux is in beta. Only the latest release receives bug fixes and
+security fixes; older betas are not patched. There is no fixed support window
+yet. We will set one when the project leaves beta. WebKitGTK security fixes
+come from your WebKitGTK package or the Flatpak runtime, so keep those up to
+date. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License and trademarks
 
