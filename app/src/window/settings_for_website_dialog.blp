@@ -98,6 +98,7 @@ template $SettingsForWebsitePopover: Adw.Dialog {
             }
             halign:start;
             label:_("Enable Intelligent Tracking Prevention");
+            tooltip-text: _("WebKit applies this to every tab that shares this profile or container, not only this website.");
             map => $on_enable_intelligent_tracking_prevention_button_map();
             toggled => $on_enable_intelligent_tracking_prevention_button_toggled();
             //sensitive: false; // not working properly at the moment, would apply to each webview in webview factory
@@ -129,6 +130,7 @@ template $SettingsForWebsitePopover: Adw.Dialog {
             }
             halign:start;
             label:_("Enable Cookies");
+            tooltip-text: _("WebKit applies this to every tab that shares this profile or container, not only this website.");
             map => $on_enable_cookies_button_map();
             toggled => $on_enable_cookies_button_toggled();
           }

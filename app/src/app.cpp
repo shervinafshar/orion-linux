@@ -46,7 +46,6 @@
 #include "platform/libsecret/libsecret.h"
 #include "content_block/filter_store.h"
 #include "content_block/embedded_filter_lists.h"
-#include "window/orion_webview_tabview_widgets/scripts/certificate_warning_scripts.h"
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
 #include <webkit/webkit.h>
@@ -281,11 +280,6 @@ orion_app_get_script_string(orion::ScriptType type)
                     scripts.emplace(type, std::string(c_str, len));
                 }
                 break;
-            case orion::ScriptType::certificate_warning:
-                {   
-                    scripts.emplace(type, orion::gtk::get_certificate_warning_script());
-                }
-                break;
         }
     }
     if(!scripts.contains(type))
@@ -331,19 +325,6 @@ orion_app_get_script(orion::ScriptType type)
                     WebKitUserScript* script = webkit_user_script_new_for_world(script_string.c_str(),
                         WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END,
                         READABILITY_SCRIPT_WORLD, NULL, NULL);
-                    scripts.emplace(std::make_pair(type, script));
-                }
-                break;
-            case orion::ScriptType::certificate_warning:
-                {
-                    std::string& script_string = orion_app_get_script_string(type);
-                    // World name must be NULL, ie., explicitly visible from all pages (same on Mac)
-                    WebKitUserScript* script = webkit_user_script_new(
-                        script_string.c_str(), // source
-                        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, // injected_frames
-                        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, // injection_time
-                        NULL, // allow_list
-                        NULL); // block_list
                     scripts.emplace(std::make_pair(type, script));
                 }
                 break;

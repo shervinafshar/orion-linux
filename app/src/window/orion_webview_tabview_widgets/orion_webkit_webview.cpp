@@ -1823,83 +1823,9 @@ orion_webkit_webview_load_failed_with_tls_errors(
     self->cpp_data.last_tls_errors = errors;
     self->cpp_data.last_tls_uri = url;
 
-    OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(web_view)));
-    std::string domain = orion::Uri::parse_strict(url.c_str()).authority();
-
-    if (win && !domain.empty()) {
-        orion::ProfileId profile_id = orion_window_get_profile_id(win);
-        std::string site_realm = std::format("settings::website::specific::{}", domain);
-        std::string site_ssl_key = site_realm + "::ssl_certificate_validation_setting";
-
-        orion::gtk::WeakRefWrapper webview_weak(web_view);
-
-        global_core_api->get_setting(profile_id,
-            orion::settings::websites::ssl_certificate_validation_setting_for_all_websites,
-            [webview_weak, profile_id, site_realm, site_ssl_key, domain, url]
-            (orion::GetSettingReply<orion::settings::SslCertificateValidationWebsiteSetting> global_reply)
-        {
-            VERIFY_LOG(global_reply.err);
-
-            orion::GetSettingQuery query{
-                .profile_id    = profile_id,
-                .key           = site_ssl_key,
-                .realm         = site_realm,
-                .key_name      = "ssl_certificate_validation_setting",
-                .type          = "integer",
-                .default_value = orion::settings::marshal_value(global_reply.value),
-            };
-
-            global_core_api->get_setting_raw(query,
-                [webview_weak, domain, url]
-                (orion::GetSettingReply<std::string> per_site_reply)
-            {
-                VERIFY_LOG(per_site_reply.err);
-
-                orion::settings::SslCertificateValidationWebsiteSetting resolved{};
-                VERIFY_LOG(orion::settings::unmarshal_value(per_site_reply.value, &resolved));
-
-                auto webview_strong = webview_weak.lock();
-                if (!webview_strong) {
-                    return;
-                }
-
-                WebKitWebView* current_web_view = WEBKIT_WEB_VIEW(webview_strong.get());
-
-                if (resolved == orion::settings::SslCertificateValidationWebsiteSetting::ignore) {
-                    OrionWebkitWebview* current_orion_webview = ORION_WEBKIT_WEBVIEW(current_web_view);
-                    GTlsCertificate* current_certificate =
-                        G_TLS_CERTIFICATE(current_orion_webview->cpp_data.last_tls_certificate.get());
-
-                    if (current_certificate) {
-                        orion::log_debug("TLS setting ignore for host '%s', allowing cert and reloading", domain.c_str());
-                        webkit_network_session_allow_tls_certificate_for_host(
-                            webkit_web_view_get_network_session(current_web_view),
-                            current_certificate,
-                            domain.c_str());
-                        webkit_web_view_load_uri(current_web_view, url.c_str());
-                        return;
-                    }
-                }
-
-                std::string warning_text = orion::text::translatef(
-                    "This website may be impersonating “%1$s” to steal your personal or financial information.%2$s To learn more, you can %3$s view the certificate %4$s",
-                    url.c_str(),
-                    "<br /><br />",
-                    "<a href='javascript:CertificateWarningHandler.showCertificate()' role='button'>",
-                    "</a>."
-                );
-
-                CertificateErrorPageBuilder(current_web_view)
-                    .set_url(url)
-                    .set_warning(warning_text)
-                    .allow_bypass(true)
-                    .load();
-            });
-        });
-
-        handle_tls_certificate_flags(errors);
-        return TRUE;
-    }
+    // No stored "ignore" setting is honoured here. A certificate exception is only made
+    // for one certificate and host, for the session, from the warning page (see
+    // on_handle_certificate_warning_allow_once).
 
     std::string warning_text = orion::text::translatef(
         "This website may be impersonating “%1$s” to steal your personal or financial information.%2$s To learn more, you can %3$s view the certificate %4$s",
@@ -1998,8 +1924,8 @@ orion_webkit_webview_permission_request(WebKitWebView* web_view, WebKitPermissio
     //orion::gtk::WeakRefWrapper weak_request(request);
     orion::gtk::WeakRefWrapper weak_web_view(web_view);
 
-    handler->start_request(website, request_shared_unique_ptr,
-        [&handler, website, request_shared_unique_ptr, weak_web_view](bool handled){
+    handler->start_request(website, profile_id, request_shared_unique_ptr,
+        [handler, website, profile_id, request_shared_unique_ptr, weak_web_view](bool handled){
             if (handled) {
                 orion::log_debug("Permission request was autoresolved");
             } else {
@@ -2011,11 +1937,11 @@ orion_webkit_webview_permission_request(WebKitWebView* web_view, WebKitPermissio
                 case PermissionHandler::TypeOfDialog::binary:
                     orion::log_debug("Displaying binary dialog");
 
-                    dialog = permissions_request_binary_dialog_new(handler, website, request_shared_unique_ptr);
+                    dialog = permissions_request_binary_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     break;
                 case PermissionHandler::TypeOfDialog::quadruplet:
                     orion::log_debug("Displaying quadruple dialog");
-                    dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                    dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     break;
                 }
 
@@ -2706,7 +2632,7 @@ orion_webkit_webview_user_media_request_permission_handler(const UserMediaPermis
                 auto request_shared_unique_ptr = std::make_shared<orion::gtk::GObjectPtr>(
                     (GObject*)g_object_ref(request)
                 );
-                AdwDialog* dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                AdwDialog* dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                 adw_dialog_present(dialog, GTK_WIDGET(win));
                 break;
             }
@@ -2860,7 +2786,7 @@ orion_webkit_webview_camera_and_microphone_request_handler(
                     auto request_shared_unique_ptr = std::make_shared<orion::gtk::GObjectPtr>(
                         (GObject*)g_object_ref(request)
                     );
-                    AdwDialog* dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                    AdwDialog* dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     adw_dialog_present(dialog, GTK_WIDGET(win));
                     break;
                 }
@@ -2934,10 +2860,10 @@ orion_webkit_webview_permission_request_signal_handler(
         }
         return TRUE;
     }
-    if (WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request)) {
-        return orion_webkit_webview_permission_request(webview, request);
-    }
-    return TRUE;
+    // Every other type (geolocation, clipboard, device info, media key system, pointer lock,
+    // website data access, notifications) goes through PermissionHandler. Unknown types are
+    // denied there.
+    return orion_webkit_webview_permission_request(webview, request);
 }
 
 static void
