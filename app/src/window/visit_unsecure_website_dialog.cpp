@@ -13,7 +13,6 @@ G_DEFINE_TYPE(VisitUnsecureWebsiteDialog, visit_unsecure_website_dialog, ADW_TYP
 
 enum {
     ALLOW_ONCE,
-    ALWAYS_ALLOW_FOR_THIS_SITE,
     CANCEL,
     LAST_SIGNAL
 };
@@ -49,14 +48,6 @@ on_allow_once_button_clicked(GtkButton* button, gpointer user_data)
 }
 
 static void
-on_allow_always_button_clicked(GtkButton* button, gpointer user_data)
-{
-    VisitUnsecureWebsiteDialog* self = VISIT_UNSECURE_WEBSITE_DIALOG(user_data);
-    g_signal_emit(self, signals[ALWAYS_ALLOW_FOR_THIS_SITE], 0);
-    adw_dialog_close(ADW_DIALOG(user_data));
-}
-
-static void
 on_cancel_button_clicked(GtkButton* button, gpointer user_data)
 {
     VisitUnsecureWebsiteDialog* self = VISIT_UNSECURE_WEBSITE_DIALOG(user_data);
@@ -69,17 +60,6 @@ visit_unsecure_website_dialog_class_init(VisitUnsecureWebsiteDialogClass* klass)
 {
     signals[ALLOW_ONCE] = g_signal_new(
         "allow-once",
-        G_TYPE_FROM_CLASS(klass),
-        G_SIGNAL_RUN_LAST,
-        0,
-        NULL,
-        NULL,
-        NULL,
-        G_TYPE_NONE,
-        0
-    );
-    signals[ALWAYS_ALLOW_FOR_THIS_SITE] = g_signal_new(
-        "always-allow-for-this-site",
         G_TYPE_FROM_CLASS(klass),
         G_SIGNAL_RUN_LAST,
         0,
@@ -103,6 +83,5 @@ visit_unsecure_website_dialog_class_init(VisitUnsecureWebsiteDialogClass* klass)
 
 	gtk_widget_class_set_template_from_resource(GTK_WIDGET_CLASS(klass), GRESOURCE_PREFIX "/src/window/visit_unsecure_website_dialog.ui");
     gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_allow_once_button_clicked);
-    gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_allow_always_button_clicked);
     gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_cancel_button_clicked);
 }

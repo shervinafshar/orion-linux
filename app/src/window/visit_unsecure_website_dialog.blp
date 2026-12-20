@@ -52,13 +52,6 @@ template $VisitUnsecureWebsiteDialog: Adw.Dialog {
           clicked => $on_allow_once_button_clicked();
         }
 
-        Button allow_always_button {
-          label: _("Always Allow for This Website");
-          hexpand: true;
-          halign: fill;
-          clicked => $on_allow_always_button_clicked();
-        }
-
         Button dont_allow_button {
           label: _("Cancel");
           styles ["suggested-action"]
@@ -73,5 +66,5 @@ template $VisitUnsecureWebsiteDialog: Adw.Dialog {
 }
 SizeGroup {
   mode: horizontal;
-  widgets [allow_once_button, allow_always_button, dont_allow_button]
+  widgets [allow_once_button, dont_allow_button]
 }
