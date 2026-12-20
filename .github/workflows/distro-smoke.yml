@@ -5,8 +5,6 @@
 name: Distro smoke test
 
 on:
-  push:
-    branches: [ci/distro-smoke]
   workflow_dispatch:
     inputs:
       distro:
