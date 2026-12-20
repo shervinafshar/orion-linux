@@ -8,6 +8,7 @@
 #include <common/src/log.h>
 #include <common/src/defer.h>
 #include <common/src/string_util.h>
+#include <core/document_title.h>
 #include <core/settings.h>
 #include <core/scripts/edit_text_on_page_scripts.h>
 #include <core/scripts/allow_copy_and_paste_scripts.h>
