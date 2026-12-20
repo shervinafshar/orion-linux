@@ -44,6 +44,23 @@ sudo apt install -y gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer
 Without a GPU, WebKitGTK falls back to software rendering (Mesa llvmpipe).
 H.264 and VP9 playback was checked that way under Xvfb on Ubuntu 26.04.
 
+### WebKit sandbox
+
+WebKitGTK 6.0 has no API to switch the web process sandbox on or off. It is on
+unless the environment variable `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` is
+set. At start-up Orion logs `WebKit sandbox: not disabled by environment`, or a
+warning when the variable is set. Orion still starts in that case.
+
+- Do not set the variable for normal use or in the `ext-smoke` job, so that
+  extension tests run in the real sandbox. Set it only for a test job that
+  cannot run under the sandbox (for example a unit test in a container without
+  user namespaces). No CI job in this repository sets it today.
+- Orion does not call `webkit_web_context_add_path_to_sandbox`. Whether the
+  extension and profile directories need it has not been tested.
+- Flatpak and non-Flatpak: WebKitGTK picks its own sandbox backend (inside
+  Flatpak it uses the Flatpak sandbox instead of bubblewrap). Orion's behaviour
+  in each has not been verified at run time.
+
 ### Developing on macOS
 Orion for Linux does not build natively on macOS. Run Ubuntu 26.04 (arm64) in a
 VM (e.g. UTM: Virtualize > Linux, 8 GB RAM, 4 cores, 100 GB disk), then follow
