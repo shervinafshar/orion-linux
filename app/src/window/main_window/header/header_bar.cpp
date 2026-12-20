@@ -3092,10 +3092,12 @@ header_bar_finalize(GObject* gobject)
 // overlays, so reserve their measured width as padding on the entry. The URL
 // then shrinks and the buttons sit beside it instead of covering it.
 static gboolean
-address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
+address_entry_update_insets(gpointer user_data)
 {
     HeaderBar* self = static_cast<HeaderBar*>(user_data);
-    if(!self->address_start_box || !self->address_end_box) return G_SOURCE_CONTINUE;
+    g_object_set_data(G_OBJECT(self), "orion-insets-idle", nullptr);
+    if(!self->address_start_box || !self->address_end_box || !self->address_entry) return G_SOURCE_REMOVE;
+    GtkWidget* widget = GTK_WIDGET(self->address_entry);
 
     // Hover-only buttons (.hidden-button) are left out so the URL does not shift on hover.
     auto group_width = [](GtkWidget* box) {
@@ -3134,7 +3136,7 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
     }
     // Pack both insets into one int to skip reloading the CSS when nothing changed.
     int packed = (insets.start << 16) | insets.end;
-    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "orion-insets-applied")) == packed) return G_SOURCE_CONTINUE;
+    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "orion-insets-applied")) == packed) return G_SOURCE_REMOVE;
     g_object_set_data(G_OBJECT(widget), "orion-insets-applied", GINT_TO_POINTER(packed));
     const char* cls = static_cast<const char*>(g_object_get_data(G_OBJECT(widget), "orion-insets-class"));
     // Padding goes on the entry itself: GtkText draws scrolled text inside its own padding.
@@ -3143,7 +3145,19 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
         "#main-window #address-entry.%s { padding-left: %dpx; padding-right: %dpx; }",
         cls, cls, insets.start, insets.end);
     gtk_css_provider_load_from_string(provider, css);
-    return G_SOURCE_CONTINUE;
+    return G_SOURCE_REMOVE;
+}
+
+// Runs whenever the overlay places its buttons (on any size or visibility change). The CSS update is
+// deferred to an idle because changing styles inside size_allocate is not allowed.
+static gboolean
+on_address_overlay_get_child_position(GtkOverlay*, GtkWidget*, GdkRectangle*, HeaderBar* self)
+{
+    if(!g_object_get_data(G_OBJECT(self), "orion-insets-idle")) {
+        g_object_set_data(G_OBJECT(self), "orion-insets-idle", GINT_TO_POINTER(1));
+        g_idle_add_full(G_PRIORITY_HIGH_IDLE, address_entry_update_insets, g_object_ref(self), g_object_unref);
+    }
+    return FALSE; // let GtkOverlay place the child as usual
 }
 
 static void
@@ -3156,7 +3170,8 @@ header_bar_init(HeaderBar* self)
     g_type_ensure(APP_DOWNLOADS_BUTTON_CONTENT_TYPE);
 
     gtk_widget_init_template(GTK_WIDGET(self));
-    gtk_widget_add_tick_callback(GTK_WIDGET(self->address_entry), address_entry_insets_tick, self, nullptr);
+    g_signal_connect(self->address_entry_overlay, "get-child-position",
+        G_CALLBACK(on_address_overlay_get_child_position), self);
     // Privacy Report badge: known trackers on the current page.
     orion::privacy::attach_badge(self->privacy_button);
 
