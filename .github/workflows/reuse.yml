@@ -1,0 +1,26 @@
+name: REUSE
+
+# Report-only for now: the project's own sources have no per-file licence
+# metadata yet, so `reuse lint` fails on them. The job shows the count without
+# blocking pull requests. Remove continue-on-error once REUSE.toml covers them.
+
+on:
+  pull_request:
+    paths:
+      - 'REUSE.toml'
+      - 'LICENSES/**'
+      - 'app/data/**'
+      - '.github/workflows/reuse.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reuse-lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@v6
+    - name: reuse lint
+      run: pipx run reuse lint

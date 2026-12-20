@@ -1,0 +1,126 @@
+version = 1
+SPDX-PackageName = "orion-linux"
+SPDX-PackageDownloadLocation = "https://github.com/DoublOne-Studios/orion-linux"
+
+# This file covers bundled assets whose licence could be checked. It does NOT
+# yet cover the project's own source code, the vendored Blueprint compiler
+# (its files carry their own SPDX tags), or the test corpora, so `reuse lint`
+# still reports those files as unlicensed. Entries marked LicenseRef-Unverified
+# are placeholders: nobody has confirmed the real licence. Do not read them as
+# a grant. Replace them when the origin is known.
+#
+# Later annotations win over earlier ones, so the broad Unverified entry comes
+# first and the verified entries after it.
+
+# --- Unverified: origin or licence not confirmed ---------------------------
+
+[[annotations]]
+path = [
+  "app/data/icons/chrome-logo.svg",
+  "app/data/icons/firefox-logo.svg",
+  "app/data/icons/kagi-logo.png",
+  "app/data/icons/orion-logo.png",
+  "app/data/icons/popular_extensions/**",
+  "app/data/mockImages/**",
+  "app/data/filter_lists/specific.txt",
+  "app/data/fonts/texgyrepagella-*.otf",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "LicenseRef-Unverified"
+
+# The non-Phosphor symbolic icons: origin not stated anywhere in the repo.
+[[annotations]]
+path = "app/data/icons/scalable/actions/*-symbolic.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "LicenseRef-Unverified"
+
+# --- Verified from the file itself or from NOTICE --------------------------
+
+# NOTICE item 4, and Phosphor-LICENSE.txt (MIT, Copyright (c) 2020 Phosphor Icons).
+[[annotations]]
+path = [
+  "app/data/icons/scalable/actions/ph-*-symbolic.svg",
+  "app/data/icons/scalable/actions/Phosphor-LICENSE.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Phosphor Icons"
+SPDX-License-Identifier = "MIT"
+
+# Licence and copyright read from each font's embedded name table (ids 0, 13).
+[[annotations]]
+path = "app/data/fonts/Gelasio-*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "app/data/fonts/Merriweather-*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "app/data/fonts/Vollkorn-*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2018 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "app/data/fonts/LiberationSerif-*.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2010 Google Corporation (digitized data)",
+  "2012 Red Hat, Inc.",
+]
+SPDX-License-Identifier = "OFL-1.1"
+
+# The name table of this font gives the licence name but not its text.
+[[annotations]]
+path = "app/data/fonts/OpenDyslexic3-Regular.ttf"
+precedence = "override"
+SPDX-FileCopyrightText = "2012 Abelardo Gonzalez"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Custom Bitstream permission notice, quoted from the font's own name table.
+[[annotations]]
+path = "app/data/fonts/Charter-*.otf"
+precedence = "override"
+SPDX-FileCopyrightText = "1989-1992 Bitstream Inc."
+SPDX-License-Identifier = "LicenseRef-Bitstream-Charter"
+
+# Licence header in each file: Apache-2.0, Copyright (c) 2010 Arc90 Inc.
+[[annotations]]
+path = [
+  "app/data/scripts/readability.js",
+  "app/data/scripts/is_probably_readerable.js",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2010 Arc90 Inc"
+SPDX-License-Identifier = "Apache-2.0"
+
+# EasyList states "dual licensed GPL-3.0-or-later and CC BY-SA 3.0 or later"
+# at https://easylist.to/pages/licence.html (the file header links there).
+[[annotations]]
+path = [
+  "app/data/filter_lists/easylist.txt",
+  "app/data/filter_lists/easyprivacy.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The EasyList authors (https://easylist.to/)"
+SPDX-License-Identifier = "GPL-3.0-or-later OR CC-BY-SA-3.0"
+
+# NOTICE items 2 and 3. NOTICE is the only source; the directories have no
+# licence files of their own.
+[[annotations]]
+path = "app/src/core_module/extensions/shared/orion-api-test/corpus/chromium/**"
+precedence = "override"
+SPDX-FileCopyrightText = "The Chromium Authors"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "app/src/core_module/extensions/shared/orion-api-test/corpus/firefox/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Mozilla Foundation"
+SPDX-License-Identifier = "MPL-2.0"
