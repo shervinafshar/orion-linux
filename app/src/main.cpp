@@ -79,6 +79,15 @@ init(int argc, char** argv, char** envp, int* exit_status)
 	orion::log_info("orion-linux is starting");
     orion::log_info("App version: %s (WebKit %s)", APPLICATION_VERSION, orion::webkit::get_webkit_version().c_str());
     orion::log_info("App is beta: %s", APPLICATION_IS_BETA ? "true" : "false");
+    // WebKitGTK 6.0 has no API to turn its web process sandbox on or off; this environment
+    // variable is the only switch. Warn loudly instead of refusing to start, so that
+    // developers and test runs can still use it on purpose.
+    if (getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS") != nullptr) {
+        orion::log_warning("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS is set: the WebKit sandbox is DISABLED. "
+                           "Do not browse untrusted sites in this mode.");
+    } else {
+        orion::log_info("WebKit sandbox: not disabled by environment");
+    }
     if (debug_mode) {
         orion::log_info("Debug mode: %s", debug_mode ? "true" : "false");
     }
