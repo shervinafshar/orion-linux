@@ -4,6 +4,7 @@
 #include <common/src/string_util.h>
 #include <common/src/defer.h>
 #include <core/address_bar_layout.h>
+#include <core/capture_indicator.h>
 #include <core/settings.h>
 #include <core/core_api.h>
 #include <core/webextensions/extension.h>
@@ -175,6 +176,8 @@ struct _HeaderBar
     GtkButton* history_button;
     GtkButton* page_zoom_button;
     GtkButton* popup_blocked_button;
+    GtkButton* camera_capture_button;
+    GtkButton* microphone_capture_button;
     GtkLabel* popup_blocked_message;
     GtkBox* extension_box;
 
@@ -485,6 +488,71 @@ GtkButton*
 header_bar_get_popup_blocked_button(HeaderBar* self)
 {
     return self->popup_blocked_button;
+}
+
+static void
+update_capture_button(GtkButton* button, orion::CaptureDevice device, int raw_state)
+{
+    orion::CaptureState state = orion::capture_state_from_int(raw_state);
+    bool muted = state == orion::CaptureState::muted;
+    gtk_widget_set_visible(GTK_WIDGET(button), orion::capture_indicator_visible(state));
+    gtk_button_set_icon_name(button, orion::capture_indicator_icon_name(device, state));
+    if (muted) gtk_widget_add_css_class(GTK_WIDGET(button), "capture-muted");
+    else gtk_widget_remove_css_class(GTK_WIDGET(button), "capture-muted");
+    const char* tooltip;
+    if (device == orion::CaptureDevice::camera)
+        tooltip = muted ? _("Your camera is muted for this page. Click to turn it back on.")
+                        : _("This page is using your camera. Click to mute it.");
+    else
+        tooltip = muted ? _("Your microphone is muted for this page. Click to turn it back on.")
+                        : _("This page is using your microphone. Click to mute it.");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(button), tooltip);
+}
+
+void
+header_bar_update_capture_indicators(HeaderBar* self, int camera_state, int microphone_state)
+{
+    // The address entry insets follow the visible buttons (see address_entry_update_insets).
+    update_capture_button(self->camera_capture_button, orion::CaptureDevice::camera, camera_state);
+    update_capture_button(self->microphone_capture_button, orion::CaptureDevice::microphone, microphone_state);
+}
+
+// Mute or unmute the current tab's camera or microphone. Capture state is per page, so this
+// only affects the page shown in the current tab.
+static void
+toggle_current_capture(HeaderBar* self, orion::CaptureDevice device)
+{
+    MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    if (!win) return;
+    OrionWebviewTabContent* content = main_window_get_current_tab_content(win);
+    if (!content) return;
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    WebKitWebView* webview = orion_webview_tab_content_get_webview(content);
+    if (!webview) return;
+    if (device == orion::CaptureDevice::camera) {
+        auto next = orion::capture_state_after_click(
+            orion::capture_state_from_int(webkit_web_view_get_camera_capture_state(webview)));
+        if (next != orion::CaptureState::none)
+            webkit_web_view_set_camera_capture_state(webview, static_cast<WebKitMediaCaptureState>(next));
+    } else {
+        auto next = orion::capture_state_after_click(
+            orion::capture_state_from_int(webkit_web_view_get_microphone_capture_state(webview)));
+        if (next != orion::CaptureState::none)
+            webkit_web_view_set_microphone_capture_state(webview, static_cast<WebKitMediaCaptureState>(next));
+    }
+#endif
+}
+
+static void
+on_camera_capture_button_clicked(GtkButton*, HeaderBar* self)
+{
+    toggle_current_capture(self, orion::CaptureDevice::camera);
+}
+
+static void
+on_microphone_capture_button_clicked(GtkButton*, HeaderBar* self)
+{
+    toggle_current_capture(self, orion::CaptureDevice::microphone);
 }
 
 static void
@@ -3310,6 +3378,8 @@ header_bar_class_init(HeaderBarClass* klass)
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, profiles_button_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, page_zoom_button);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, popup_blocked_button);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, camera_capture_button);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, microphone_capture_button);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, popup_blocked_message);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, menu_button);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, settings_button);
@@ -3415,6 +3485,8 @@ header_bar_class_init(HeaderBarClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, on_popup_blocked_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_reader_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_tab_audio_button_clicked);
+    gtk_widget_class_bind_template_callback(widget_class, on_camera_capture_button_clicked);
+    gtk_widget_class_bind_template_callback(widget_class, on_microphone_capture_button_clicked);
     gtk_widget_class_bind_template_callback(widget_class, on_focus_mode_clicked);
     gtk_widget_class_bind_template_callback(widget_class, downloads_button_content_notify_click);
     gtk_widget_class_bind_template_callback(widget_class, get_certificates_button_icon);

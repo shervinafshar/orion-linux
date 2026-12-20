@@ -1814,3 +1814,12 @@ dimming {
 }
 
 /* Transitions above are skipped automatically when GTK animations are disabled. */
+
+/* Camera and microphone in-use indicators (address bar buttons and tab icon) */
+.capture-indicator:not(.capture-muted),
+.tab-capture-indicator {
+  color: @error_color;
+}
+.capture-indicator.capture-muted {
+  opacity: 0.7;
+}

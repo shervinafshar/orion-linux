@@ -235,6 +235,19 @@ template $HeaderBar : Box {
                   styles ["gray-background"]
                   clicked => $on_page_zoom_button_clicked();
                 }
+                // Camera and microphone in use. Shown while the page captures; a click mutes or unmutes.
+                Button camera_capture_button {
+                  visible: false;
+                  icon-name: "camera-web-symbolic";
+                  styles ["bland-background", "capture-indicator"]
+                  clicked => $on_camera_capture_button_clicked();
+                }
+                Button microphone_capture_button {
+                  visible: false;
+                  icon-name: "audio-input-microphone-symbolic";
+                  styles ["bland-background", "capture-indicator"]
+                  clicked => $on_microphone_capture_button_clicked();
+                }
                 Button popup_blocked_button {
                   tooltip-text: _("Blocked Popups");
                   icon-name: "ph-browsers-symbolic";

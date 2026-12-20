@@ -156,6 +156,8 @@ void main_window_zoom_out(MainWindow* self);
 void main_window_reset_zoom(MainWindow* self);
 void main_window_update_page_zoom_button(MainWindow* self, int64_t zoom_percent);
 void main_window_update_popup_blocked_button(MainWindow* self, guint count);
+// Camera and microphone indicator in the address bar. States are WebKitMediaCaptureState values.
+void main_window_update_capture_indicators(MainWindow* self, int camera_state, int microphone_state);
 // Shows the RSS button when the current page links to feeds (and the setting allows it).
 void main_window_update_rss_feeds_button(MainWindow* self, bool has_feeds);
 orion::PrivateMode main_window_get_private_mode(MainWindow* self);

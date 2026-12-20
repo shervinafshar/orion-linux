@@ -43,6 +43,7 @@ void header_bar_set_sidebar_button_visible(HeaderBar* self, gboolean visible);
 void header_bar_popdown_all_popovers(HeaderBar* self);
 GtkButton* header_bar_get_page_zoom_button(HeaderBar* self);
 GtkButton* header_bar_get_popup_blocked_button(HeaderBar* self);
+void header_bar_update_capture_indicators(HeaderBar* self, int camera_state, int microphone_state);
 void header_bar_show_popup_blocked_message(HeaderBar* self);
 
 // Sidebar layout (TabLayout::vertical with the sidebar shown): moves the address bar (with its inline

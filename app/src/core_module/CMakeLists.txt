@@ -505,6 +505,7 @@ if(ORION_BUILD_CORE_TESTS)
         core/tests/bookmark_html_tests.cpp
         core/tests/browser_import_tests.cpp
         core/tests/small_logic_tests.cpp
+        core/tests/capture_indicator_tests.cpp
         core/bookmark_html_exporter.cpp
         core/bookmark_html_importer.cpp
         core/browser_import.cpp

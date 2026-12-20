@@ -58,6 +58,9 @@ gboolean orion_webview_tab_content_get_is_suspended(OrionWebviewTabContent* cont
 gboolean orion_webview_tab_content_get_is_readerable(OrionWebviewTabContent* content);
 gboolean orion_webview_tab_content_get_reader_mode_enabled(OrionWebviewTabContent* content);
 gboolean orion_webview_tab_content_get_is_playing_audio(OrionWebviewTabContent* content);
+gboolean orion_webview_tab_content_get_is_capturing_media(OrionWebviewTabContent* content);
+int orion_webview_tab_content_get_camera_capture_state(OrionWebviewTabContent* content); // WebKitMediaCaptureState
+int orion_webview_tab_content_get_microphone_capture_state(OrionWebviewTabContent* content);
 gboolean orion_webview_tab_content_get_is_muted(OrionWebviewTabContent* content);
 orion::TlsStatus orion_webview_tab_content_get_tls_status(OrionWebviewTabContent* content);
 orion::BackForwardList* orion_webview_tab_content_get_back_list(OrionWebviewTabContent* content);

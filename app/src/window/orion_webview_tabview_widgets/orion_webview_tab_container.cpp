@@ -67,6 +67,7 @@ enum {
     PROP_IS_READERABLE,
     PROP_READER_MODE_ENABLED,
     PROP_IS_PLAYING_AUDIO,
+    PROP_IS_CAPTURING_MEDIA,
     PROP_IS_MUTED,
     PROP_TLS_STATUS,
     PROP_BACK_LIST,
@@ -259,6 +260,7 @@ orion_webview_tab_container_set_child_content(OrionWebviewTabContainer* containe
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "console-errors", container, "console-errors", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "reader-mode-enabled", container, "reader-mode-enabled", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-playing-audio", container, "is-playing-audio", G_BINDING_SYNC_CREATE))));
+            property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-capturing-media", container, "is-capturing-media", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "is-muted", container, "is-muted", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "tls-status", container, "tls-status", G_BINDING_SYNC_CREATE))));
             property_bindings.emplace_back(G_OBJECT(g_object_ref(g_object_bind_property(content, "back-list", container, "back-list", G_BINDING_SYNC_CREATE))));
@@ -558,6 +560,8 @@ orion_webview_tab_container_set_property(GObject* object, guint property_id, con
             break;
         case PROP_IS_PLAYING_AUDIO:
             break;
+        case PROP_IS_CAPTURING_MEDIA:
+            break;
         case PROP_IS_MUTED:
             break;
         case PROP_TLS_STATUS:
@@ -624,6 +628,13 @@ orion_webview_tab_container_get_is_loading(OrionWebviewTabContainer* container)
     {
         return false;
     }
+}
+
+gboolean
+orion_webview_tab_container_get_is_capturing_media(OrionWebviewTabContainer* container)
+{
+    OrionWebviewTabContent* content = orion_webview_tab_container_get_content(container);
+    return content ? orion_webview_tab_content_get_is_capturing_media(content) : FALSE;
 }
 
 gboolean
@@ -832,6 +843,9 @@ orion_webview_tab_container_get_property(GObject* object, guint prop_id, GValue*
         case PROP_IS_PLAYING_AUDIO:
             g_value_set_boolean(value, orion_webview_tab_container_get_is_playing_audio(self));
             break;
+        case PROP_IS_CAPTURING_MEDIA:
+            g_value_set_boolean(value, orion_webview_tab_container_get_is_capturing_media(self));
+            break;
         case PROP_IS_MUTED:
             g_value_set_boolean(value, orion_webview_tab_container_get_is_muted(self));
             break;
@@ -890,6 +904,8 @@ orion_webview_tab_container_class_init(OrionWebviewTabContainerClass* klass)
         "is-readerable", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_READER_MODE_ENABLED] = g_param_spec_boolean(
         "reader-mode-enabled", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+    obj_properties[PROP_IS_CAPTURING_MEDIA] = g_param_spec_boolean(
+        "is-capturing-media", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_PLAYING_AUDIO] = g_param_spec_boolean(
         "is-playing-audio", NULL, NULL, false, GParamFlags(G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_MUTED] = g_param_spec_boolean(

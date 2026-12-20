@@ -143,6 +143,8 @@ struct _OrionWebviewTabContent
 
     gboolean is_loading;
     gboolean is_playing_audio;
+    int camera_capture_state;     // WebKitMediaCaptureState
+    int microphone_capture_state; // WebKitMediaCaptureState
     gboolean is_muted;
 
     gboolean is_login_pending;
@@ -192,6 +194,7 @@ enum {
     PROP_IS_READERABLE,
     PROP_READER_MODE_ENABLED,
     PROP_IS_PLAYING_AUDIO,
+    PROP_IS_CAPTURING_MEDIA,
     PROP_IS_MUTED,
     PROP_TLS_STATUS,
     PROP_BACK_LIST,
@@ -1773,6 +1776,23 @@ on_webview_is_loading_changed(WebKitWebView* self, GParamSpec* pspec, OrionWebvi
 {
     content->is_loading = webkit_web_view_is_loading(self);
     g_object_notify_by_pspec(G_OBJECT(content), obj_properties[PROP_IS_LOADING]);
+}
+
+static void
+sync_capture_state(OrionWebviewTabContent* content)
+{
+    content->camera_capture_state = webkit_web_view_get_camera_capture_state(content->content_webview);
+    content->microphone_capture_state = webkit_web_view_get_microphone_capture_state(content->content_webview);
+    g_object_notify_by_pspec(G_OBJECT(content), obj_properties[PROP_IS_CAPTURING_MEDIA]);
+    MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(content)));
+    if (win && orion_webview_tab_content_get_id(content) == main_window_get_current_tab_id(win))
+        main_window_update_capture_indicators(win, content->camera_capture_state, content->microphone_capture_state);
+}
+
+static void
+on_webview_capture_state_changed(WebKitWebView* self, GParamSpec* pspec, OrionWebviewTabContent* content)
+{
+    sync_capture_state(content);
 }
 
 static void
@@ -4330,6 +4350,24 @@ orion_webview_tab_content_get_is_playing_audio(OrionWebviewTabContent* content)
 }
 
 gboolean
+orion_webview_tab_content_get_is_capturing_media(OrionWebviewTabContent* content)
+{
+    return content->camera_capture_state != 0 || content->microphone_capture_state != 0;
+}
+
+int
+orion_webview_tab_content_get_camera_capture_state(OrionWebviewTabContent* content)
+{
+    return content->camera_capture_state;
+}
+
+int
+orion_webview_tab_content_get_microphone_capture_state(OrionWebviewTabContent* content)
+{
+    return content->microphone_capture_state;
+}
+
+gboolean
 orion_webview_tab_content_get_is_muted(OrionWebviewTabContent* content)
 {
     return ORION_WEBVIEW_TAB_CONTENT(content)->is_muted;
@@ -4582,6 +4620,12 @@ orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool r
         self->content_webview, "notify::is-playing-audio", G_CALLBACK(on_webview_is_playing_audio_changed), self, G_CONNECT_DEFAULT
     );
     g_signal_connect_object(
+        self->content_webview, "notify::camera-capture-state", G_CALLBACK(on_webview_capture_state_changed), self, G_CONNECT_DEFAULT
+    );
+    g_signal_connect_object(
+        self->content_webview, "notify::microphone-capture-state", G_CALLBACK(on_webview_capture_state_changed), self, G_CONNECT_DEFAULT
+    );
+    g_signal_connect_object(
         self->content_webview, "notify::is-muted", G_CALLBACK(on_webview_is_muted_changed), self, G_CONNECT_DEFAULT
     );
     g_signal_connect_object(
@@ -4657,6 +4701,7 @@ orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool r
     self->is_muted = webkit_web_view_get_is_muted(self->content_webview);
     g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_IS_PLAYING_AUDIO]);
     g_object_notify_by_pspec(G_OBJECT(self), obj_properties[PROP_IS_MUTED]);
+    sync_capture_state(self);
     notify_tls_status(self);
 }
 #endif
@@ -4974,6 +5019,9 @@ orion_webview_tab_content_get_property(GObject* object, guint property_id, GValu
             break;
         case PROP_IS_PLAYING_AUDIO:
             g_value_set_boolean(value, orion_webview_tab_content_get_is_playing_audio(self));
+            break;
+        case PROP_IS_CAPTURING_MEDIA:
+            g_value_set_boolean(value, orion_webview_tab_content_get_is_capturing_media(self));
             break;
         case PROP_IS_MUTED:
             g_value_set_boolean(value, orion_webview_tab_content_get_is_muted(self));
@@ -5533,6 +5581,8 @@ orion_webview_tab_content_class_init(OrionWebviewTabContentClass* klass)
     obj_properties[PROP_READER_MODE_ENABLED] = g_param_spec_boolean("reader-mode-enabled", NULL, NULL, false,
         GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_PLAYING_AUDIO] = g_param_spec_boolean("is-playing-audio", NULL, NULL, false,
+        GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
+    obj_properties[PROP_IS_CAPTURING_MEDIA] = g_param_spec_boolean("is-capturing-media", NULL, NULL, false,
         GParamFlags(G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));
     obj_properties[PROP_IS_MUTED] = g_param_spec_boolean("is-muted", NULL, NULL, false,
         GParamFlags(G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS));

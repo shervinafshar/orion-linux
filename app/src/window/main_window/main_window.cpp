@@ -355,6 +355,15 @@ main_window_sync_popup_blocked_button(MainWindow* self)
 }
 
 static void
+main_window_sync_capture_indicators(MainWindow* self)
+{
+    OrionWebviewTabContent* content = main_window_get_current_tab_content(self);
+    int camera = content ? orion_webview_tab_content_get_camera_capture_state(content) : 0;
+    int microphone = content ? orion_webview_tab_content_get_microphone_capture_state(content) : 0;
+    main_window_update_capture_indicators(self, camera, microphone);
+}
+
+static void
 main_window_sync_rss_feeds_button(MainWindow* self)
 {
     OrionWebviewTabContent* content = main_window_get_current_tab_content(self);
@@ -439,6 +448,7 @@ main_window_set_property(GObject* object, guint property_id, const GValue* value
                         main_window_refresh_bookmark_icon(self);
                         main_window_sync_page_zoom_button(self);
                         main_window_sync_popup_blocked_button(self);
+                        main_window_sync_capture_indicators(self);
                         main_window_sync_rss_feeds_button(self);
                     });
                     main_window_set_current_tab_view_by_window_id(self, self->wrapper.window_id, true);
@@ -2982,6 +2992,7 @@ on_windows_change(MainWindow* self, const orion::WindowsChange& change)
             main_window_refresh_bookmark_icon(self);
             main_window_sync_page_zoom_button(self);
             main_window_sync_popup_blocked_button(self);
+            main_window_sync_capture_indicators(self);
             main_window_sync_rss_feeds_button(self);
             main_window_on_current_website_change(self);
         }
@@ -3868,6 +3879,12 @@ main_window_update_popup_blocked_button(MainWindow* self, guint count)
 {
     GtkButton* button = header_bar_get_popup_blocked_button(self->header_bar);
     gtk_widget_set_visible(GTK_WIDGET(button), count > 0);
+}
+
+void
+main_window_update_capture_indicators(MainWindow* self, int camera_state, int microphone_state)
+{
+    header_bar_update_capture_indicators(self->header_bar, camera_state, microphone_state);
 }
 
 orion::PrivateMode
