@@ -386,8 +386,8 @@ TEST(settings_registry_known_defaults)
 
 // ---- getUserMedia permission decisions ---------------------------------------------------------
 
-using CamS = CameraWebsiteSetting;
-using MicS = MicrophoneWebsiteSetting;
+using CamS = settings::CameraWebsiteSetting;
+using MicS = settings::MicrophoneWebsiteSetting;
 
 static bool
 media_decision_is(bool video, bool audio, CamS cam, MicS mic, UserMediaDecision expected)

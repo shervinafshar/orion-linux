@@ -14,21 +14,21 @@ enum class UserMediaDecision {
 };
 
 inline UserMediaDecision
-user_media_decision_for_camera(CameraWebsiteSetting setting)
+user_media_decision_for_camera(settings::CameraWebsiteSetting setting)
 {
     switch (setting) {
-        case CameraWebsiteSetting::allow: return UserMediaDecision::allow;
-        case CameraWebsiteSetting::deny: return UserMediaDecision::deny;
+        case settings::CameraWebsiteSetting::allow: return UserMediaDecision::allow;
+        case settings::CameraWebsiteSetting::deny: return UserMediaDecision::deny;
         default: return UserMediaDecision::ask;
     }
 }
 
 inline UserMediaDecision
-user_media_decision_for_microphone(MicrophoneWebsiteSetting setting)
+user_media_decision_for_microphone(settings::MicrophoneWebsiteSetting setting)
 {
     switch (setting) {
-        case MicrophoneWebsiteSetting::allow: return UserMediaDecision::allow;
-        case MicrophoneWebsiteSetting::deny: return UserMediaDecision::deny;
+        case settings::MicrophoneWebsiteSetting::allow: return UserMediaDecision::allow;
+        case settings::MicrophoneWebsiteSetting::deny: return UserMediaDecision::deny;
         default: return UserMediaDecision::ask;
     }
 }
@@ -51,7 +51,7 @@ combine_camera_and_microphone_decisions(UserMediaDecision camera, UserMediaDecis
 inline UserMediaDecision
 decide_user_media_request(
     bool wants_camera, bool wants_microphone,
-    CameraWebsiteSetting camera, MicrophoneWebsiteSetting microphone)
+    settings::CameraWebsiteSetting camera, settings::MicrophoneWebsiteSetting microphone)
 {
     if (wants_camera && wants_microphone) {
         return combine_camera_and_microphone_decisions(
