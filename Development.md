@@ -190,5 +190,9 @@ Keep these rules so the website's download button keeps working:
   which always serves the newest release.
 - Don't tick **Set as a pre-release**. The `latest` link skips pre-releases,
   so the button would keep serving the previous version.
+- The `checksums` job adds `SHA256SUMS` and `SHA256SUMS.sigstore.json` (cosign
+  keyless, no secret needed) after both bundles are attached. Check them on
+  the draft before you publish. The tag must be pushed from this repository so
+  the signing identity matches the README's verify command.
 - Install commands in the notes use the same file names:
   `flatpak install ./orion-linux-x86_64.flatpak`.
