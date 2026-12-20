@@ -642,13 +642,13 @@ public:
     void
     allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::CameraWebsiteSetting::allow, website);
+        persist_setting(profile_id, orion::settings::CameraWebsiteSetting::allow, website);
     }
 
     void
     deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::CameraWebsiteSetting::deny, website);
+        persist_setting(profile_id, orion::settings::CameraWebsiteSetting::deny, website);
     }
 
     void
@@ -713,13 +713,13 @@ public:
     void
     allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::MicrophoneWebsiteSetting::allow, website);
+        persist_setting(profile_id, orion::settings::MicrophoneWebsiteSetting::allow, website);
     }
 
     void
     deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::MicrophoneWebsiteSetting::deny, website);
+        persist_setting(profile_id, orion::settings::MicrophoneWebsiteSetting::deny, website);
     }
 
     void
@@ -853,13 +853,13 @@ public:
     void
     allow_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::ScreenSharingWebsiteSetting::allow, website);
+        persist_setting(profile_id, orion::settings::ScreenSharingWebsiteSetting::allow, website);
     }
 
     void
     deny_persistently(const std::string& website, orion::ProfileId profile_id) override
     {
-        persist_setting(orion::ProfileId profile_id, orion::settings::ScreenSharingWebsiteSetting::deny, website);
+        persist_setting(profile_id, orion::settings::ScreenSharingWebsiteSetting::deny, website);
     }
 
     void
