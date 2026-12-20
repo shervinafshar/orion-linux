@@ -118,8 +118,8 @@ add_custom_target(flatpak-export ALL
         # :create makes Flatpak create ~/Downloads when it is missing; without it the
         # folder is not shared with the sandbox and every download fails.
         --filesystem=xdg-download:create
-        # Epiphany sets this to --device=dri
-        --device=all
+        # GPU only. Webcams go through the Camera portal (--talk-name above), not /dev.
+        --device=dri
         #--env=XDG_CURRENT_DESKTOP=GNOME # webcam access attempt
         #--env=GDK_BACKEND=wayland       # webcam access attempt
         # Epiphany sets this to --own-name=org.gnome.Epiphany.WebAppProvider for communication with its service

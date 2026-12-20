@@ -266,6 +266,8 @@ orion_webview_tab_content_set_enable_intelligent_tracking_prevention(OrionWebvie
     if (!webview) return;
     WebKitNetworkSession* network_session = webkit_web_view_get_network_session(webview);
     if (!network_session) return;
+    // shortcut: ITP is a WebKitNetworkSession property, so this affects every tab sharing the session
+    // (profile or container) until the next load re-applies its own site's value. Per-site ITP needs another mechanism.
     gboolean old_value = webkit_network_session_get_itp_enabled(network_session);
     orion::log_verbose(
         "orion_webview_tab_content_set_enable_intelligent_tracking_prevention: enabled:%d->%d network_session=%p",
@@ -321,6 +323,9 @@ orion_webview_tab_content_set_enable_cookies(OrionWebviewTabContent* content, bo
     WebKitCookieAcceptPolicy new_policy = enable
         ? WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS
         : WEBKIT_COOKIE_POLICY_ACCEPT_NEVER;
+    // shortcut: the accept policy belongs to the session's cookie manager, so it covers every tab sharing
+    // the session (profile or container) and stays until the setting is toggled again. Per-site cookie
+    // blocking needs another mechanism.
     WebKitCookieManager* manager = webkit_network_session_get_cookie_manager(network_session);
     webkit_cookie_manager_set_accept_policy(manager, new_policy);
     orion::log_debug(
@@ -3272,7 +3277,7 @@ register_console_redirect_handler(OrionWebviewTabContent* tab_content)
     webkit_user_content_manager_register_script_message_handler(
         mgr,
         "console",
-        NULL // world name
+        CONSOLE_REDIRECT_WORLD // not the default world: page scripts must not be able to post here
     );
 
     g_signal_connect(
