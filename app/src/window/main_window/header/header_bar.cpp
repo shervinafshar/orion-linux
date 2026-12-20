@@ -3089,14 +3089,13 @@ header_bar_finalize(GObject* gobject)
 }
 
 // The buttons over the address entry (certificate, console errors, RSS, zoom, reload, ...) are
-// overlays, so reserve their measured width as margin on the entry's inner text widget. The URL
+// overlays, so reserve their measured width as padding on the entry text. The URL
 // then shrinks and the buttons sit beside it instead of covering it.
 static gboolean
 address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
 {
     HeaderBar* self = static_cast<HeaderBar*>(user_data);
-    GtkWidget* text = GTK_WIDGET(gtk_editable_get_delegate(GTK_EDITABLE(self->address_entry)));
-    if(!text || !self->address_start_box || !self->address_end_box) return G_SOURCE_CONTINUE;
+    if(!self->address_start_box || !self->address_end_box) return G_SOURCE_CONTINUE;
 
     auto group_width = [](GtkWidget* box) {
         int min = 0;
@@ -3109,8 +3108,22 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
         group_width(GTK_WIDGET(self->address_start_box)),
         group_width(GTK_WIDGET(self->address_end_box)),
         gap, gtk_widget_get_width(widget), 60);
-    if(gtk_widget_get_margin_start(text) != insets.start) gtk_widget_set_margin_start(text, insets.start);
-    if(gtk_widget_get_margin_end(text) != insets.end) gtk_widget_set_margin_end(text, insets.end);
+    // Margins on the inner GtkText were ignored by GtkEntry, so reserve the room as CSS padding.
+    static GtkCssProvider* provider = nullptr;
+    static int applied_start = -1, applied_end = -1;
+    if(insets.start == applied_start && insets.end == applied_end) return G_SOURCE_CONTINUE;
+    if(!provider) {
+        provider = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_display(
+            gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
+    }
+    applied_start = insets.start;
+    applied_end = insets.end;
+    char css[512];
+    g_snprintf(css, sizeof css,
+        "#main-window #header-bar-box #address-entry text, #main-window .orion-address-host #address-entry text"
+        " { padding-left: %dpx; padding-right: %dpx; }", insets.start, insets.end);
+    gtk_css_provider_load_from_string(provider, css);
     return G_SOURCE_CONTINUE;
 }
 
