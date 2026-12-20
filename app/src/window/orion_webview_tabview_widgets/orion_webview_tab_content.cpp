@@ -3219,7 +3219,15 @@ on_handle_certificate_warning_allow_once(VisitUnsecureWebsiteDialog* dialog, gpo
 
     // The tab's own session: container tabs do not use the factory's default jar.
     WebKitNetworkSession* network_session = webkit_web_view_get_network_session(tab_content->content_webview);
-    std::string website = orion_webkit_webview_get_current_website(ORION_WEBKIT_WEBVIEW(tab_content->content_webview));
+    // The host only: WebKit matches the exception by host, so "host:port" never matches.
+    std::string website;
+    if (const char* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(tab_content->content_webview))) {
+        GUri* parsed = g_uri_parse(uri, G_URI_FLAGS_NONE, nullptr);
+        if (parsed) {
+            if (const char* host = g_uri_get_host(parsed)) website = host;
+            g_uri_unref(parsed);
+        }
+    }
     orion::log_debug("%s: temporarily allowing TLS certificate for website %s", __func__, website.c_str());
     webkit_network_session_allow_tls_certificate_for_host(network_session, certificate, website.c_str());
     // Automatically reload the page
