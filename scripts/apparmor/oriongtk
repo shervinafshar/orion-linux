@@ -1,0 +1,97 @@
+# EXPERIMENTAL AppArmor profile for Orion for Linux (WebKitGTK 6.0).
+#
+# Best effort, written from scratch for this project, and untested against a
+# running browser. It ships in complain mode (flags=(complain)): nothing is
+# blocked, violations are only logged. Read docs/apparmor.md before using it.
+#
+# Not needed for the Flatpak build, which has its own sandbox.
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+# Adjust to where oriongtk lives. Two common spots are listed.
+@{oriongtk_bin} = /usr/bin/oriongtk /usr/local/bin/oriongtk
+# WebKitGTK 6.0 helper processes. Debian and Ubuntu use the multiarch path,
+# Fedora and Arch use lib64 or lib.
+@{webkit_libexec} = /usr/lib/@{multiarch}/webkitgtk-6.0 /usr/lib64/webkitgtk-6.0 /usr/lib/webkitgtk-6.0
+
+profile oriongtk @{oriongtk_bin} flags=(complain) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/fonts>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include if exists <abstractions/dri-enumerate>
+  include if exists <abstractions/mesa>
+  include if exists <abstractions/audio>
+  include if exists <abstractions/X>
+  include if exists <abstractions/wayland>
+  include if exists <abstractions/gnome>
+  include if exists <abstractions/freedesktop.org>
+  include if exists <abstractions/user-tmp>
+
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix stream,
+
+  # The browser binary and its helper processes run under this same profile.
+  @{oriongtk_bin}                       mr,
+  @{webkit_libexec}/                    r,
+  @{webkit_libexec}/**                  mr,
+  @{webkit_libexec}/WebKitWebProcess    ix,
+  @{webkit_libexec}/WebKitNetworkProcess ix,
+  @{webkit_libexec}/WebKitGPUProcess    ix,
+
+  # WebKit starts its web process inside bubblewrap. On Ubuntu 24.04 and
+  # later, unprivileged user namespaces are restricted; if bwrap fails under
+  # enforcement, add the rule `userns,` (needs AppArmor 4.0 or later).
+  /usr/bin/bwrap                        ix,
+  /usr/bin/xdg-dbus-proxy               ix,
+  capability sys_admin,
+  capability setuid,
+  capability setgid,
+  capability setpcap,
+
+  # Read-only system data.
+  /usr/share/**                         r,
+  /usr/lib/**                           mr,
+  /usr/lib64/**                         mr,
+  /etc/**                               r,
+  /proc/sys/kernel/**                   r,
+  owner /proc/*/{stat,status,cmdline,maps,mountinfo,smaps,statm,fd/} r,
+  /sys/devices/**                       r,
+  /sys/class/**                         r,
+
+  # Profile data, cache and settings. The directory name follows the
+  # application id, which differs between native builds and Flatpak.
+  owner @{HOME}/.local/share/com.doublone.Orion*/**   rwk,
+  owner @{HOME}/.local/share/oriongtk/**              rwk,
+  owner @{HOME}/.local/share/applications/**          rw,
+  owner @{HOME}/.cache/com.doublone.Orion*/**         rwkl,
+  owner @{HOME}/.cache/oriongtk/**                    rwkl,
+  owner @{HOME}/.cache/{fontconfig,mesa_shader_cache}/** rwkl,
+  owner @{HOME}/.config/oriongtk/**                   rwk,
+  owner @{HOME}/.config/dconf/user                    r,
+  owner @{HOME}/.config/{gtk-4.0,glib-2.0,pulse}/**   r,
+
+  # Downloads and file pickers. Uploads need to read files the user picks, so
+  # the home directory is readable. Tighten this once logs show what is used.
+  owner @{HOME}/Downloads/**            rw,
+  owner @{HOME}/**                      r,
+  owner /tmp/**                         rwk,
+  owner /run/user/*/**                  rwk,
+
+  # GPU, input and camera devices.
+  /dev/dri/**                           rw,
+  /dev/shm/**                           rw,
+  /dev/null                             rw,
+  /dev/urandom                          r,
+
+  # Messages to the session bus and portals go through unix sockets in /run.
+  dbus (send, receive, bind) bus=session,
+  dbus (send, receive) bus=system peer=(name=org.freedesktop.NetworkManager),
+  dbus (send, receive) bus=system peer=(name=org.freedesktop.ColorManager),
+}
