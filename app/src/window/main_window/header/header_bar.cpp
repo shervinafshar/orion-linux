@@ -3089,7 +3089,7 @@ header_bar_finalize(GObject* gobject)
 }
 
 // The buttons over the address entry (certificate, console errors, RSS, zoom, reload, ...) are
-// overlays, so reserve their measured width as padding on the entry text. The URL
+// overlays, so reserve their measured width as padding on the entry. The URL
 // then shrinks and the buttons sit beside it instead of covering it.
 static gboolean
 address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
@@ -3097,36 +3097,51 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
     HeaderBar* self = static_cast<HeaderBar*>(user_data);
     if(!self->address_start_box || !self->address_end_box) return G_SOURCE_CONTINUE;
 
+    // Hover-only buttons (.hidden-button) are left out so the URL does not shift on hover.
     auto group_width = [](GtkWidget* box) {
-        int min = 0;
-        if(gtk_widget_get_visible(box) && gtk_widget_get_first_child(box))
-            gtk_widget_measure(box, GTK_ORIENTATION_HORIZONTAL, -1, &min, nullptr, nullptr, nullptr);
-        return min;
+        if(!gtk_widget_get_visible(box)) return 0;
+        int total = 0, count = 0;
+        for(GtkWidget* c = gtk_widget_get_first_child(box); c; c = gtk_widget_get_next_sibling(c)) {
+            if(!gtk_widget_get_visible(c) || gtk_widget_has_css_class(c, "hidden-button")) continue;
+            int min = 0;
+            gtk_widget_measure(c, GTK_ORIENTATION_HORIZONTAL, -1, &min, nullptr, nullptr, nullptr);
+            total += min + gtk_widget_get_margin_start(c) + gtk_widget_get_margin_end(c);
+            count++;
+        }
+        if(count > 1 && GTK_IS_BOX(box)) total += (count - 1) * gtk_box_get_spacing(GTK_BOX(box));
+        return total;
     };
     const int gap = 10; // the boxes' own 5px side margins
     orion::AddressBarInsets insets = orion::address_bar_insets(
         group_width(GTK_WIDGET(self->address_start_box)),
         group_width(GTK_WIDGET(self->address_end_box)),
         gap, gtk_widget_get_width(GTK_WIDGET(self->address_entry_overlay)), 60); // overlay width: the entry width changes with its own padding
-    // Margins on the inner GtkText were ignored by GtkEntry, so reserve the room as CSS padding.
-    static GtkCssProvider* provider = nullptr;
-    static int applied_start = -1, applied_end = -1;
-    if(insets.start == applied_start && insets.end == applied_end) return G_SOURCE_CONTINUE;
+    // One provider and one CSS class per address entry, so windows with different buttons do not fight.
+    static guint next_id = 0;
+    GtkCssProvider* provider = GTK_CSS_PROVIDER(g_object_get_data(G_OBJECT(widget), "orion-insets-provider"));
     if(!provider) {
         provider = gtk_css_provider_new();
         gtk_style_context_add_provider_for_display(
             gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
+        g_object_set_data_full(G_OBJECT(widget), "orion-insets-provider", provider, [](gpointer p) {
+            gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(p));
+            g_object_unref(p);
+        });
+        g_autofree char* cls = g_strdup_printf("orion-addr-insets-%u", ++next_id);
+        gtk_widget_add_css_class(widget, cls);
+        g_object_set_data_full(G_OBJECT(widget), "orion-insets-class", g_strdup(cls), g_free);
+        g_object_set_data(G_OBJECT(widget), "orion-insets-applied", GINT_TO_POINTER(-1));
     }
-    applied_start = insets.start;
-    applied_end = insets.end;
-    char css[512];
-    // Left room is padding on the inner text; right room must be padding on the entry itself, because
-    // the text widget still draws overflowing text inside its own right padding.
-    g_snprintf(css, sizeof css,
-        "#main-window #header-bar-box #address-entry text, #main-window .orion-address-host #address-entry text"
-        " { padding-left: %dpx; padding-right: 0; }"
-        "#main-window #header-bar-box #address-entry, #main-window .orion-address-host #address-entry"
-        " { padding-right: %dpx; }", insets.start, insets.end);
+    // Pack both insets into one int to skip reloading the CSS when nothing changed.
+    int packed = (insets.start << 16) | insets.end;
+    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "orion-insets-applied")) == packed) return G_SOURCE_CONTINUE;
+    g_object_set_data(G_OBJECT(widget), "orion-insets-applied", GINT_TO_POINTER(packed));
+    const char* cls = static_cast<const char*>(g_object_get_data(G_OBJECT(widget), "orion-insets-class"));
+    // Padding goes on the entry itself: GtkText draws scrolled text inside its own padding.
+    g_autofree char* css = g_strdup_printf(
+        "#main-window #address-entry.%s text { padding-left: 0; padding-right: 0; }"
+        "#main-window #address-entry.%s { padding-left: %dpx; padding-right: %dpx; }",
+        cls, cls, insets.start, insets.end);
     gtk_css_provider_load_from_string(provider, css);
     return G_SOURCE_CONTINUE;
 }
