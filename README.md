@@ -346,6 +346,25 @@ To update, install the newer bundle the same way; your profile is kept. To
 uninstall: `flatpak uninstall --user com.doublone.Orion` (add `--delete-data`
 to also remove your profile).
 
+### Verifying a download
+
+Each release also has `SHA256SUMS` and `SHA256SUMS.sigstore.json`. The release
+workflow signs `SHA256SUMS` with [cosign](https://docs.sigstore.dev/) keyless
+signing, so there is no project key to download or rotate. The proof is the
+workflow identity recorded in the signature. Download both files next to the
+bundles, then run:
+
+```
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/DoublOne-Studios/orion-linux/.github/workflows/flatpak.yml@refs/tags/v'
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+Releases made before this was added have no signature. A fork that publishes
+its own releases signs with its own identity; change the repository name in
+the regexp.
+
 ## Building from source
 
 ### Requirements
