@@ -1,0 +1,91 @@
+---
+# On-demand check that the daily binary starts on other Linux distros.
+# Never runs automatically: start it from the Actions tab. Local to our
+# fork: not for upstream.
+name: Distro smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: Which distro to test
+        type: choice
+        default: all
+        options: [all, ubuntu2604, fedora, arch]
+      run_id:
+        description: Daily binary run to test (empty = latest successful run on daily)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.pick.outputs.run_id }}
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+    - id: pick
+      env:
+        GH_TOKEN: ${{ github.token }}
+        INPUT_RUN: ${{ inputs.run_id }}
+        INPUT_DISTRO: ${{ inputs.distro }}
+      run: |
+        run_id="$INPUT_RUN"
+        if [ -z "$run_id" ]; then
+          run_id=$(gh run list -R "$GITHUB_REPOSITORY" -w daily-binary.yml -b daily \
+            -s success -L 1 --json databaseId -q '.[0].databaseId')
+        fi
+        [ -n "$run_id" ] || { echo "no Daily binary run found"; exit 1; }
+        echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+        if [ "$INPUT_DISTRO" = all ]; then
+          echo 'matrix={"distro":["ubuntu2604","fedora","arch"]}' >> "$GITHUB_OUTPUT"
+        else
+          echo "matrix={\"distro\":[\"$INPUT_DISTRO\"]}" >> "$GITHUB_OUTPUT"
+        fi
+
+  smoke:
+    needs: prepare
+    runs-on: nscloud-ubuntu-26.04-amd64-8x16
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        submodules: false
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: orion-daily-linux-x86_64
+        run-id: ${{ needs.prepare.outputs.run_id }}
+        github-token: ${{ github.token }}
+        path: artifact
+
+    - name: Unpack the binary
+      run: |
+        tar xzf artifact/orion-daily-linux-x86_64.tar.gz
+        cat orion-daily-linux-x86_64/COMMIT
+
+    - name: Build the ${{ matrix.distro }} image
+      run: docker build -t orion-smoke ci/distro-smoke/${{ matrix.distro }}
+
+    - name: Run the smoke test
+      run: |
+        mkdir -p out && chmod 777 out
+        docker run --rm \
+          -v "$PWD/orion-daily-linux-x86_64:/orion:ro" \
+          -v "$PWD/ci/distro-smoke/smoke.sh:/smoke.sh:ro" \
+          -v "$PWD/out:/out" \
+          orion-smoke /smoke.sh
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: smoke-logs-${{ matrix.distro }}
+        path: out
+        retention-days: 7
+        if-no-files-found: ignore
