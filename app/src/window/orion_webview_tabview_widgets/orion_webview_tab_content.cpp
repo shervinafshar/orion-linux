@@ -37,6 +37,7 @@
 #include "window/remember_password_dialog.h"
 #include "window/update_password_dialog.h"
 #include "window/visit_unsecure_website_dialog.h"
+#include "window/orion_webview_tabview_widgets/certificate_error_page_helper.h"
 #include "action/main_window/action.h"
 #include "content_block/embedded_filter_lists.h"
 
@@ -3247,8 +3248,18 @@ handle_certificate_warning_received(OrionWebviewTabContent* self, JSCValue* val)
         return;
     }
 
-    char* action_type = jsc_value_to_string(val);
-    defer([action_type]{ g_free(action_type); });
+    char* message = jsc_value_to_string(val);
+    defer([message]{ g_free(message); });
+
+    // Message format: "<token>:<action>"
+    const char* token = (const char*)g_object_get_data(G_OBJECT(self->content_webview), CERTIFICATE_WARNING_TOKEN_KEY);
+    const char* separator = strchr(message, ':');
+    if (!token || !separator || (size_t)(separator - message) != strlen(token)
+        || strncmp(message, token, strlen(token)) != 0) {
+        orion::log_warning("handle_certificate_warning_received: message without a valid token, ignoring");
+        return;
+    }
+    const char* action_type = separator + 1;
 
     orion::log_debug("handle_certificate_warning_received: action_type=%s", action_type);
 
@@ -3347,8 +3358,9 @@ register_certificate_warning_handler(OrionWebviewTabContent* tab_content)
 {
     WebKitUserContentManager* mgr = webkit_web_view_get_user_content_manager(tab_content->content_webview);
 
-    WebKitUserScript* script = orion_app_get_script(orion::ScriptType::certificate_warning);
-    webkit_user_content_manager_add_script(mgr, script);
+    // No user script here: the page-side bridge is inlined into the certificate error page
+    // (see CertificateErrorPageBuilder::load). The handler stays registered but ignores
+    // messages without the token of the current error page.
 
     // Connect the signal before registering the script message handler to avoid certain issues
     g_signal_connect_object(
@@ -4601,15 +4613,11 @@ orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool r
     register_element_picker_handler(self);
     register_web_inspector_handler(self);
     
-    // This is a solution that is similar to Mac Orion, but it is not ideal. It exposes CertificateWarningHandler
-    // to all untrusted pages and that can be abused. We could rework this in the future by using Firefox approach
-    // that shows certificate chain info in a separate tab page using special URL scheme, and that does not require
-    // any native dialog when the user wants to add an exception. So basically using a custom (security) origin
-    // is a better approach (but we still want to avoid changing the URL in address entry in this case and we
-    // want to avoid back/forward list modification). This declarative approach is probably ideal.
-    // Another possible approach is to make the handler registration/deregistration dynamic, so that it is registered
-    // only when out error page is loaded and deregistered when the user navigates away from it. But that can still
-    // expose the handler to untrusted pages.
+    // CertificateWarningHandler exists only inside the certificate error page (inlined script with a
+    // per-load token). The native handler stays registered, so a normal page can still post to it,
+    // but the message is dropped without the token.
+    // shortcut: a custom URL scheme for the error page would remove the handler from normal pages
+    // entirely; switch to it if the token check is not enough.
     register_certificate_warning_handler(self);
 
     inject_script(self->content_webview, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, orion::gtk::get_autofill_script(), AUTOFILL_WORLD);
