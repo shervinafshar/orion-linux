@@ -1999,7 +1999,7 @@ orion_webkit_webview_permission_request(WebKitWebView* web_view, WebKitPermissio
     orion::gtk::WeakRefWrapper weak_web_view(web_view);
 
     handler->start_request(website, profile_id, request_shared_unique_ptr,
-        [&handler, website, request_shared_unique_ptr, weak_web_view](bool handled){
+        [handler, website, profile_id, request_shared_unique_ptr, weak_web_view](bool handled){
             if (handled) {
                 orion::log_debug("Permission request was autoresolved");
             } else {
