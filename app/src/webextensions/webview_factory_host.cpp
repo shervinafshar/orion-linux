@@ -666,6 +666,10 @@ WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::st
         WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(session);
         webkit_website_data_manager_set_favicons_enabled(website_data_manager, TRUE);
 
+        // Orion has its own password manager and auth_dialog.cpp only creates credentials with
+        // WEBKIT_CREDENTIAL_PERSISTENCE_NONE, so WebKit's persistent credential store is not needed.
+        webkit_network_session_set_persistent_credential_storage_enabled(session, FALSE);
+
         // Enable ITP (Intelligent Tracking Prevention) by default
         webkit_network_session_set_itp_enabled(session, TRUE);
 
@@ -735,12 +739,14 @@ WebExtensionWebViewFactoryImpl::sync_web_view_common(WebViewRef related_view, in
     WebKitSettings* settings = webkit_settings_new_with_settings(
         "enable-write-console-messages-to-stdout", ENABLE_WRITE_CONSOLE_MESSAGES_TO_STDOUT,
         "enable-developer-extras", TRUE,
+        // Let WebKit apply its built-in per-site workarounds (it ships a list for known-broken sites).
+        "enable-site-specific-quirks", TRUE,
         "enable-back-forward-navigation-gestures", FALSE, //since we have a custom go back/go forward, we need to fully reimplement these
         //NOTE: specific known good user agent that avoids issues with cloudflare turnstile (https://www.scholarshipscanada.com/News/9/1415/Scholar-News) and also claude.ai
         //at time of writing, the "Ubuntu" substring seems to be freely replaceable while still passing these checks
         "user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
-        // Disable hardware acceleration by default to avoid issues with GPU on for example `claude.ai` page.
-        // Note: We cannot disable hardware acceleration because Speedometer 3.0 test relies on it.
+        // Hardware acceleration is always on: the Speedometer 3.0 test relies on it.
+        // (Earlier attempts to turn it off for GPU problems on pages such as `claude.ai` were abandoned.)
         "hardware-acceleration-policy", WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS,
 
         // "enable-webaudio", TRUE,
