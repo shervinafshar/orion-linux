@@ -666,6 +666,10 @@ WebExtensionWebViewFactoryImpl::create_network_session(const std::vector<std::st
         WebKitWebsiteDataManager* website_data_manager = webkit_network_session_get_website_data_manager(session);
         webkit_website_data_manager_set_favicons_enabled(website_data_manager, TRUE);
 
+        // Orion has its own password manager and auth_dialog.cpp only creates credentials with
+        // WEBKIT_CREDENTIAL_PERSISTENCE_NONE, so WebKit's persistent credential store is not needed.
+        webkit_network_session_set_persistent_credential_storage_enabled(session, FALSE);
+
         // Enable ITP (Intelligent Tracking Prevention) by default
         webkit_network_session_set_itp_enabled(session, TRUE);
 
