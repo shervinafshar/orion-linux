@@ -155,6 +155,29 @@ WebExtensionWebViewFactoryImpl::initialize_platform()
 #endif
 }
 
+// Extension popups and background pages are privileged: Orion's extension handlers are
+// attached to them. Do not let them turn into a normal web page that keeps those handlers.
+// Only the main document is checked (response decision), so extensions can still embed frames.
+// shortcut: this is a navigation lock only. Extension views still share the web context and CORS
+// policy with ordinary pages; a per-extension context and CORS allowlist is a separate step.
+static gboolean
+on_extension_view_decide_policy(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDecisionType type, gpointer)
+{
+    if(type != WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
+    auto* response_decision = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+    if(!webkit_response_policy_decision_is_main_frame_main_resource(response_decision)) return FALSE;
+
+    WebKitURIRequest* request = webkit_response_policy_decision_get_request(response_decision);
+    const char* uri = request ? webkit_uri_request_get_uri(request) : nullptr;
+    const gchar* scheme = uri ? g_uri_peek_scheme(uri) : nullptr;
+    if(scheme && (g_ascii_strcasecmp(scheme, "http") == 0 || g_ascii_strcasecmp(scheme, "https") == 0)) {
+        orion::log_warning("extension view: blocked navigation to web page %s", uri);
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 void
 WebExtensionWebViewFactoryImpl::update_background_pages(const WebExtensionBackgroundPagesChange& change)
 {
@@ -163,6 +186,7 @@ WebExtensionWebViewFactoryImpl::update_background_pages(const WebExtensionBackgr
     }
     for(const WebExtensionBackgroundPage& background_page : change.created) {
         WebViewRef web_view = sync_web_view_common(nullptr);
+        g_signal_connect(web_view.get(), "decide-policy", G_CALLBACK(on_extension_view_decide_policy), nullptr);
         webkit_web_view_load_uri(WEBKIT_WEB_VIEW(web_view.get()), background_page.uri.c_str());
         m_background_web_views[background_page.extension_id] = std::move(web_view);
         orion::log_debug(
@@ -841,6 +865,7 @@ WebExtensionWebViewFactoryImpl::sync_web_view_for_extension_popup(orion::Extensi
     }
 
     WebViewRef web_view = sync_web_view_common(std::move(related_view));
+    g_signal_connect(web_view.get(), "decide-policy", G_CALLBACK(on_extension_view_decide_policy), nullptr);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(web_view.get()), popup_uri.value().c_str());
 
     return web_view;
