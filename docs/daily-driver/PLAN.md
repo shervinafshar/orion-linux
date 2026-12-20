@@ -142,7 +142,7 @@ Extension gaps (details in [FIXES.md](FIXES.md)):
 - Blocking listeners that return a Promise: cap raised to 10 s (`fix/ext-webrequest-promise-cap`).
 - `sender.frameId` and `sender.url` in iframes: fixed (`fix/ext-sender-frame-id`).
 
-Upstream: PRs #8 and #9 merged, #12 (printing) open, Discussions #13 and #14 posted. No reply yet.
+Upstream (checked 2026-12-20): PRs #8, #9 and #12 (printing) are merged (#12 on 2026-12-20 by lofidesigner, with an approval and two CodeRabbit reviews). The maintainer also merged #10 (contributing guide) and #11 (flatpak download folder). Discussions #13 and #14 have 0 comments. Issues #4 and #5 are open with no comments. `upstream/main` has 5 commits that `daily` does not have yet (#8 to #12 as squashed there), so `daily` needs a merge of `upstream/main`.
 
 ### Testing (2026-12-18/19)
 
@@ -179,7 +179,7 @@ Test VM: Ubuntu 26.04.1 on Parallels, 4 cores, 7 GB, no GPU. The CI `daily` bina
 | Bitwarden and 1Password | Both install and reach their login screens, popup renders. Not logged in. No native messaging host, no 1Password desktop app, so desktop unlock is untested. |
 | Second Orion in the same D-Bus session | Exits at once (the app id is owned by the first). Use `dbus-run-session` for tests. |
 
-Other leftovers from the VM tests: the download "Allow?" prompt is asked again on the same site and one try saved no file. The Downloads panel shows a cancelled download with no name. After Enter in the address bar the focus stays there, so Page Down does nothing until the page is clicked.
+Second round (2026-12-20): PRs #8 (focus after Enter), #9 (Ctrl+H opens History) and #11 (downloads prompt remembered, panel file name) are merged into `daily`, and CI is green on `9bb0d3e`. F12 already worked. PR #10 (camera and mic indicator) is open: the camera icon sticks after capture stops, which a real webcam should settle. Details are in "Second round" in [FIXES.md](FIXES.md).
 
 Blocked on Shervin's machine: a real Wayland desktop (GPU and focus), a real webcam, Bitwarden and 1Password logins and autofill, video and audio playback, dogfooding.
 

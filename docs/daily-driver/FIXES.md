@@ -735,8 +735,32 @@ All four were tested on the Ubuntu 26.04 VM with the CI binary of the branch.
 - Fix: the file name is the fallback title (pdf.js gives none). The second load-finished for the same PDF adds no History entry. Logic is in `core/document_title.h`, with unit tests.
 - Tested: VM, `dummy.pdf` shows as tab and window title with one History entry.
 
+### Second round (2026-12-20)
+
+Tested on the VM with the CI binary of each branch. #8, #9 and #11 are merged into `daily` (CI green on `9bb0d3e`). #10 is open.
+
+#### fix/addressbar-focus-after-enter (PR #8, merged)
+- Bug: after Enter in the address bar the focus stayed there, so Page Down and zoom keys did nothing until a click.
+- Fix: after Enter on a typed URL, a search or a picked suggestion, the page gets keyboard focus. The Start Page, `about:blank` and empty input keep the address bar focus. Load errors still focus the page.
+- Tested: VM, Page Down scrolls on the branch and did nothing on daily. The Start Page and blank exceptions were checked by reading the code only.
+
+#### fix/devtools-history-shortcuts (PR #9, merged)
+- F12 already opened the Web Inspector. The earlier "no effect" came from xdotool, which sends F-keys with Alt held on this virtual display.
+- Fix: Ctrl+H opens History (Ctrl+Y stays). It was bound to Hide Orion, which now has no shortcut but stays in the main menu. Needs a check on a real desktop.
+- Shortcuts are fixed in `app/src/accel/accel.cpp`. Users cannot change them.
+
+#### fix/downloads-prompt-and-panel (PR #11, merged)
+- Bug: the per-site "Allow downloads on <site>?" prompt came back on the same site, and one second try saved no file.
+- Fix: Allow now saves the site's Downloads setting, and the pending download continues before the setting is written. The Downloads panel falls back to the URL tail, then the host, then "Download" for an empty file name (`download_display_name.h`, tests in `download_display_name_tests.cpp`).
+- Tested: VM, the second download showed no prompt and saved `1Mb(2).dat` (1,048,576 bytes). The panel label is covered by unit tests only, because no cancelled entry appeared.
+- Not fixed: a URL sent to a running instance opens a blank popup titled "(null)" that carries the prompt. The exact cause of the missing Save dialog on that popup was not found.
+
+#### feat/capture-indicator (PR #10, open)
+- Camera and mic icons show in the address bar while a page captures, and the URL shrinks to make room. A click mutes the capture (mic level 0.0000, camera frozen). Four unit tests.
+- Bug left: the camera icon stays after capture stops, even after a reload. WebKit keeps the camera state at active or muted. This may come from the fake system-memory camera. A real webcam would settle it.
+- The tab-bar icon was not seen, because the VM uses vertical tabs.
+
 ### Not fixed (found on the VM)
-- Downloads: the "Allow?" prompt returns on the same site, one try saved no file, and a cancelled entry has no file name in the panel.
-- The address bar keeps focus after Enter.
-- F12 and Ctrl+H do nothing.
-- A second Orion in one D-Bus session exits at once.
+- The blank popup titled "(null)" for a URL sent to a running instance (see PR #11).
+- The camera indicator sticking after capture stops (PR #10 open).
+- A second Orion in one D-Bus session exits at once. This is the single-instance rule, by design. Tests use `dbus-run-session`.
