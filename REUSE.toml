@@ -2,15 +2,47 @@ version = 1
 SPDX-PackageName = "orion-linux"
 SPDX-PackageDownloadLocation = "https://github.com/DoublOne-Studios/orion-linux"
 
-# This file covers bundled assets whose licence could be checked. It does NOT
-# yet cover the project's own source code, the vendored Blueprint compiler
-# (its files carry their own SPDX tags), or the test corpora, so `reuse lint`
-# still reports those files as unlicensed. Entries marked LicenseRef-Unverified
-# are placeholders: nobody has confirmed the real licence. Do not read them as
-# a grant. Replace them when the origin is known.
+# This file covers the project's own files (Apache-2.0, see LICENSE and
+# NOTICE), the vendored Blueprint compiler (LGPL-3.0-or-later, NOTICE item 1)
+# and the bundled assets and test corpora whose licence could be checked.
+# Files that carry their own SPDX tags keep them. Entries marked
+# LicenseRef-Unverified are placeholders: nobody has confirmed the real
+# licence. Do not read them as a grant. Replace them when the origin is known.
 #
 # Later annotations win over earlier ones, so the broad Unverified entry comes
 # first and the verified entries after it.
+
+# --- First-party files ------------------------------------------------------
+
+# Lowest precedence ("closest"): a file's own SPDX header, and every override
+# entry below, wins over this one. LICENSE is Apache-2.0; NOTICE states
+# "Copyright 2026 Kagi Inc."; README says modifications are by DoublOne
+# Studios and contributors. Submodules are not part of this checkout.
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = [
+  "2026 Kagi Inc.",
+  "DoublOne Studios and contributors",
+]
+SPDX-License-Identifier = "Apache-2.0"
+
+# NOTICE item 1 (licence text: app/tools/blueprint-compiler/COPYING).
+[[annotations]]
+path = "app/tools/blueprint-compiler/**"
+SPDX-FileCopyrightText = "2021 James Westman <james@jwestman.net> and contributors"
+SPDX-License-Identifier = "LGPL-3.0-or-later"
+
+# Apache-2.0 file that embeds Mozilla query-stripping data, which its own
+# comment says is MPL-2.0 at file level.
+[[annotations]]
+path = "app/src/util/uri_util.cpp"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2026 Kagi Inc.",
+  "DoublOne Studios and contributors",
+  "Mozilla Foundation",
+]
+SPDX-License-Identifier = "Apache-2.0 AND MPL-2.0"
 
 # --- Unverified: origin or licence not confirmed ---------------------------
 
