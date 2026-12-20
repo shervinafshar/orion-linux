@@ -1789,6 +1789,18 @@ sync_capture_state(OrionWebviewTabContent* content)
         main_window_update_capture_indicators(win, content->camera_capture_state, content->microphone_capture_state);
 }
 
+// A new page cannot be capturing yet, so drop a muted or active state left over from the previous
+// page (WebKit keeps the per-view state, including the mute set by the indicator, across navigations).
+static void
+on_webview_load_changed_reset_capture(WebKitWebView* self, WebKitLoadEvent event, OrionWebviewTabContent* content)
+{
+    if (event != WEBKIT_LOAD_COMMITTED) return;
+    if (webkit_web_view_get_camera_capture_state(self) != WEBKIT_MEDIA_CAPTURE_STATE_NONE)
+        webkit_web_view_set_camera_capture_state(self, WEBKIT_MEDIA_CAPTURE_STATE_NONE);
+    if (webkit_web_view_get_microphone_capture_state(self) != WEBKIT_MEDIA_CAPTURE_STATE_NONE)
+        webkit_web_view_set_microphone_capture_state(self, WEBKIT_MEDIA_CAPTURE_STATE_NONE);
+}
+
 static void
 on_webview_capture_state_changed(WebKitWebView* self, GParamSpec* pspec, OrionWebviewTabContent* content)
 {
@@ -4618,6 +4630,9 @@ orion_webview_tab_content_web_view_obtained(OrionWebviewTabContent* self, bool r
     );
     g_signal_connect_object(
         self->content_webview, "notify::is-playing-audio", G_CALLBACK(on_webview_is_playing_audio_changed), self, G_CONNECT_DEFAULT
+    );
+    g_signal_connect_object(
+        self->content_webview, "load-changed", G_CALLBACK(on_webview_load_changed_reset_capture), self, G_CONNECT_DEFAULT
     );
     g_signal_connect_object(
         self->content_webview, "notify::camera-capture-state", G_CALLBACK(on_webview_capture_state_changed), self, G_CONNECT_DEFAULT
