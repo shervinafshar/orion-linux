@@ -214,6 +214,15 @@ template $TabBar : Box {
                 //   label: bind $id_to_string(template.item as <Adw.TabPage>.child as <$OrionWebviewTabContainer>.parent-id) as <string>;
                 // }
               }
+              Image {
+                styles ["tab-capture-indicator"]
+                icon-name: "camera-web-symbolic";
+                pixel-size: 14;
+                halign: end;
+                valign: center;
+                tooltip-text: _("This page is using your camera or microphone");
+                visible: bind template.item as <Adw.TabPage>.child as <$OrionWebviewTabContainer>.is-capturing-media;
+              }
               Button {
                 styles [
                   "flat",

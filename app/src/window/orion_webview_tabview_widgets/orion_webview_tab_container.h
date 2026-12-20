@@ -21,6 +21,7 @@ std::string orion_webview_tab_container_get_title(OrionWebviewTabContainer* cont
 GIcon* orion_webview_tab_container_get_icon(OrionWebviewTabContainer* container);
 bool orion_webview_tab_container_get_is_loading(OrionWebviewTabContainer* container);
 gboolean orion_webview_tab_container_get_is_playing_audio(OrionWebviewTabContainer* container);
+gboolean orion_webview_tab_container_get_is_capturing_media(OrionWebviewTabContainer* container);
 gboolean orion_webview_tab_container_get_is_muted(OrionWebviewTabContainer* container);
 orion::TlsStatus orion_webview_tab_container_get_tls_status(OrionWebviewTabContainer* container);
 orion::BackForwardList* orion_webview_tab_container_get_back_list(OrionWebviewTabContainer* container);
