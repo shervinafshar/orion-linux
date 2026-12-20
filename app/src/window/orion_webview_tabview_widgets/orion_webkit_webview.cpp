@@ -86,6 +86,11 @@ namespace {
         std::string page_tweaks_epoch;
 
         orion::PrivateMode private_mode;
+
+        // Unresponsive-page handling: pending 10 s timer and the open dialog (if any).
+        guint unresponsive_timer_id{0};
+        AdwDialog* unresponsive_dialog{nullptr};
+        bool force_stopped{false}; // user chose Force Stop; show the error page with Reload
     };
 
     // Must match the UA set in webview_factory_host.cpp to preserve Cloudflare-fix behaviour.
@@ -2499,12 +2504,18 @@ orion_webkit_webview_insecure_content_detected(WebKitWebView* web_view, WebKitIn
 
 //TODO Implement some error handler
 
+static void orion_webkit_webview_close_unresponsive_dialog(OrionWebkitWebview* self);
+
 static void
 orion_webkit_webview_web_process_terminated(WebKitWebView* self, WebKitWebProcessTerminationReason reason)
 {
+    // The process is gone: a pending or open "unresponsive" prompt no longer applies.
+    orion_webkit_webview_close_unresponsive_dialog(ORION_WEBKIT_WEBVIEW(self));
+
     if (reason == WEBKIT_WEB_PROCESS_CRASHED) {
         orion::log_error("orion_webkit_webview_web_process_terminated: web process crashed");
-    } else if (reason == WEBKIT_WEB_PROCESS_TERMINATED_BY_API) {
+    } else if (reason == WEBKIT_WEB_PROCESS_TERMINATED_BY_API
+               && !ORION_WEBKIT_WEBVIEW(self)->cpp_data.force_stopped) {
         // This happens for example when returning to Start Page from another webview page
         orion::log_verbose("orion_webkit_webview_web_process_terminated: web process terminated gracefully by API call");
         return;
@@ -2512,15 +2523,82 @@ orion_webkit_webview_web_process_terminated(WebKitWebView* self, WebKitWebProces
         orion::log_debug("orion_webkit_webview_web_process_terminated: reason=%d", reason);
     }
 
+    ORION_WEBKIT_WEBVIEW(self)->cpp_data.force_stopped = false;
+
+    // Keep the failed address so the error page can show it and Reload can retry it.
+    const gchar* failed_uri = webkit_web_view_get_uri(self);
+    std::string url = (failed_uri && *failed_uri) ? failed_uri : "about:blank";
+
     std::string title = _("Web process error occurred");
     std::string description = orion::text::translatef("Error code %1$d", reason);
 
     ErrorPageBuilder(self)
         .set_title(title)
         .set_description(description)
-        .set_url("about:blank")
+        .set_url(url)
         .hide_adblocker_button(true)
         .load();
+}
+
+static void
+orion_webkit_webview_close_unresponsive_dialog(OrionWebkitWebview* self)
+{
+    if (self->cpp_data.unresponsive_timer_id) {
+        g_source_remove(self->cpp_data.unresponsive_timer_id);
+        self->cpp_data.unresponsive_timer_id = 0;
+    }
+    if (self->cpp_data.unresponsive_dialog) {
+        AdwDialog* dialog = self->cpp_data.unresponsive_dialog;
+        self->cpp_data.unresponsive_dialog = nullptr;
+        adw_dialog_force_close(dialog);
+    }
+}
+
+static gboolean
+orion_webkit_webview_unresponsive_timeout(gpointer user_data)
+{
+    OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(user_data);
+    self->cpp_data.unresponsive_timer_id = 0;
+
+    if (webkit_web_view_get_is_web_process_responsive(WEBKIT_WEB_VIEW(self)))
+        return G_SOURCE_REMOVE;
+
+    AdwDialog* alert = adw_alert_dialog_new(_("Page Unresponsive"),
+        _("The page is not responding. You can wait for it or stop it."));
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(alert),
+        "wait", _("Wait"),
+        "stop", _("Force Stop"),
+        nullptr);
+    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(alert), "stop", ADW_RESPONSE_DESTRUCTIVE);
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(alert), "wait");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(alert), "wait");
+
+    self->cpp_data.unresponsive_dialog = alert;
+    g_signal_connect_data(alert, "response",
+        G_CALLBACK(+[](AdwAlertDialog*, const char* resp, OrionWebkitWebview* webview) {
+            webview->cpp_data.unresponsive_dialog = nullptr;
+            if (std::string_view(resp) == "stop") {
+                webview->cpp_data.force_stopped = true;
+                webkit_web_view_terminate_web_process(WEBKIT_WEB_VIEW(webview));
+            }
+        }),
+        g_object_ref(self), [](gpointer data, GClosure*) { g_object_unref(data); }, G_CONNECT_DEFAULT);
+
+    GtkWidget* toplevel = gtk_widget_get_ancestor(GTK_WIDGET(self), GTK_TYPE_WINDOW);
+    adw_dialog_present(alert, toplevel);
+    return G_SOURCE_REMOVE;
+}
+
+// Starts a 10 s timer when the web process stops responding; closes the dialog when it recovers.
+static void
+orion_webkit_webview_notify_responsive(GObject* object, GParamSpec*, gpointer)
+{
+    OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(object);
+    if (webkit_web_view_get_is_web_process_responsive(WEBKIT_WEB_VIEW(self))) {
+        orion_webkit_webview_close_unresponsive_dialog(self);
+    } else if (!self->cpp_data.unresponsive_timer_id && !self->cpp_data.unresponsive_dialog) {
+        self->cpp_data.unresponsive_timer_id = g_timeout_add_seconds(10, orion_webkit_webview_unresponsive_timeout, self);
+    }
 }
 
 static void
@@ -3361,6 +3439,7 @@ orion_webkit_webview_init(OrionWebkitWebview* self)
     std::construct_at(&self->cpp_data);
 
     g_signal_connect(WEBKIT_WEB_VIEW(self), "web-process-terminated", G_CALLBACK(orion_webkit_webview_web_process_terminated), NULL);
+    g_signal_connect(WEBKIT_WEB_VIEW(self), "notify::is-web-process-responsive", G_CALLBACK(orion_webkit_webview_notify_responsive), NULL);
 
     GSimpleActionGroup* group = g_simple_action_group_new();
 
@@ -3390,6 +3469,8 @@ orion_webview_finalize(GObject* object)
     orion::log_verbose("orion_webview_finalize");
     
     OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(object);
+    if (self->cpp_data.unresponsive_timer_id)
+        g_source_remove(self->cpp_data.unresponsive_timer_id);
     self->cpp_data.last_tls_certificate.reset(nullptr);
     std::destroy_at(&self->cpp_data);
     g_clear_object(&self->go_back_action);
