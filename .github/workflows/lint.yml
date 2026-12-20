@@ -1,0 +1,71 @@
+name: Lint
+
+# Metadata and static checks. Nothing here builds the app.
+# - desktop-file-validate gates the pull request.
+# - appstreamcli and cppcheck are report-only (continue-on-error) until their
+#   existing findings are fixed; the metainfo is already known to have issues
+#   (see the TODO in cmake/flatpak.cmake).
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y appstream desktop-file-utils gettext-base
+
+    # The .in files use CMake-style ${VAR} placeholders; fill them with fixed
+    # values that match Manifest.cmake so the validators see real files.
+    - name: Render templates
+      run: |
+        export APPLICATION_COMMAND=oriongtk APPLICATION_ID=com.doublone.Orion \
+          APPLICATION_NAME="Orion Beta" APPLICATION_SUMMARY="Orion Web Browser by DoublOne Studios" \
+          APPLICATION_VERSION=0.6.0 APPLICATION_BUILD_DATE=2026-01-01 \
+          APPLICATION_HOMEPAGE=https://github.com/DoublOne-Studios/orion-linux \
+          APPLICATION_BUGTRACKER=https://github.com/DoublOne-Studios/orion-linux/issues \
+          DEVELOPER_ID=com.doublone DEVELOPER_NAME="DoublOne Studios" APPICATION_SCREENSHOTS_RESULT=""
+        mkdir -p "$RUNNER_TEMP/lint"
+        envsubst < cmake/app.desktop.in > "$RUNNER_TEMP/lint/com.doublone.Orion.desktop"
+        envsubst < cmake/app.metainfo.xml.in > "$RUNNER_TEMP/lint/com.doublone.Orion.metainfo.xml"
+
+    - name: desktop-file-validate
+      run: desktop-file-validate "$RUNNER_TEMP/lint/com.doublone.Orion.desktop"
+
+    - name: appstreamcli validate (report-only)
+      continue-on-error: true
+      run: appstreamcli validate --no-net "$RUNNER_TEMP/lint/com.doublone.Orion.metainfo.xml"
+
+  cppcheck:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - name: Install cppcheck
+      run: sudo apt-get update && sudo apt-get install -y cppcheck
+    # Orion's own sources only: no submodules, no vendored code.
+    # Report-only: step-level continue-on-error keeps the job (and the PR
+    # check) green; findings go to the log and to the uploaded report.
+    - name: cppcheck (report-only)
+      continue-on-error: true
+      run: |
+        cppcheck --std=c++20 --enable=warning,performance --inline-suppr --quiet \
+          --suppress=missingInclude --error-exitcode=1 \
+          -i app/src/core_module/third_party -i app/tools \
+          app/src 2>&1 | tee "$RUNNER_TEMP/cppcheck-report.txt"
+        exit "${PIPESTATUS[0]}"
+    - name: Upload cppcheck report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: cppcheck-report
+        path: ${{ runner.temp }}/cppcheck-report.txt
+        if-no-files-found: ignore
