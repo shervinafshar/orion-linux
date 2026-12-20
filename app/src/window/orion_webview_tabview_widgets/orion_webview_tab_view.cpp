@@ -1046,6 +1046,19 @@ orion_webview_tab_view_set_reload_button(OrionWebviewTabView* view, GtkButton* b
     g_signal_connect_object(view->reload_button, "clicked", G_CALLBACK(on_reload_button_clicked), view, G_CONNECT_DEFAULT);
 }
 
+// A tab's content (its web view) is shared by the windows of a profile and
+// shown in the active one; activating a window moves it there. Content that
+// no window shows yet goes to this window even if it is not active: a window
+// can stay inactive for good (no keyboard on the seat, or focus-stealing
+// prevention on a cold start), and its tabs would stay blank.
+static bool
+orion_webview_tab_view_should_show_content(GtkWidget* widget, OrionWebviewTabContent* content)
+{
+    GtkRoot* root = gtk_widget_get_root(widget);
+    if(GTK_IS_WINDOW(root) && gtk_window_is_active(GTK_WINDOW(root))) return true;
+    return !gtk_widget_get_parent(GTK_WIDGET(content));
+}
+
 static AdwTabPage*
 orion_webview_tab_view_insert_page(OrionWebviewTabView* view, const orion::TabDto& tab)
 {
@@ -1088,10 +1101,9 @@ orion_webview_tab_view_insert_page(OrionWebviewTabView* view, const orion::TabDt
             OrionApp* app = ORION_APP(g_application_get_default());
             OrionWebviewTabContent* content = orion_app_get_shared_tab(app, tab.id);
 
-            bool window_is_active = gtk_window_is_active(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(container))));
             if(content)
             {
-                if(window_is_active)
+                if(orion_webview_tab_view_should_show_content(GTK_WIDGET(container), content))
                 {
                     orion_webview_tab_container_set_child_content(container, content);
                 }
@@ -1101,7 +1113,7 @@ orion_webview_tab_view_insert_page(OrionWebviewTabView* view, const orion::TabDt
                 content = g_object_ref_sink(orion_webview_tab_content_new_from_dto(tab, reply.entries));
                 defer([content]{ g_object_unref(content); });
                 orion_app_add_shared_pinned_tab(app, content);
-                if(window_is_active)
+                if(orion_webview_tab_view_should_show_content(GTK_WIDGET(container), content))
                 {
                     orion_webview_tab_container_set_child_content(container, content);
                 }
@@ -1110,7 +1122,7 @@ orion_webview_tab_view_insert_page(OrionWebviewTabView* view, const orion::TabDt
     }
     else
     {
-        if(gtk_window_is_active(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)))))
+        if(orion_webview_tab_view_should_show_content(GTK_WIDGET(view), content))
         {
             orion_webview_tab_container_set_child_content(container, content);
         }
