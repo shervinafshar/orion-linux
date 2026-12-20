@@ -457,6 +457,7 @@ CI builds the app and runs the tests on every pull request.
 
 - [Development.md](Development.md): build variants, dependencies and developing on macOS through a VM
 - [docs/ui_design_system.md](docs/ui_design_system.md): the 0.6 sidebar layout and design system
+- [docs/decisions.md](docs/decisions.md): dated record of why we chose what we chose
 - [docs/mainpage.md](docs/mainpage.md): Doxygen landing page with an architecture overview
 - [NewDialog.md](NewDialog.md): how to add a new dialog with Blueprint
 - [app/src/core_module/BUILDING.md](app/src/core_module/BUILDING.md): core library build details
