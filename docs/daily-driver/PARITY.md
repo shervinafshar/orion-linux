@@ -85,7 +85,7 @@ Not possible on Linux: Picture-in-Picture and Float on Top (WebKitGTK and Waylan
 
 Deferred: cross-device sync.
 
-Needs Shervin's machine: Wayland GPU check, camera and microphone, Bitwarden login, 1Password signed-in test, dogfooding.
+Needs Shervin's machine: a real Wayland desktop (GPU and focus), a real webcam, Bitwarden and 1Password logins and autofill, video and audio playback, dogfooding. The VM tests of 2026-12-19/20 are in "VM tests" in [PLAN.md](PLAN.md). Known platform gaps: no WebRTC in Ubuntu's WebKitGTK, v4l2 cameras give no frames (WebKit bug), no camera or mic indicator.
 
 Open extension gaps: see "Extension gaps" in [FIXES.md](FIXES.md).
 

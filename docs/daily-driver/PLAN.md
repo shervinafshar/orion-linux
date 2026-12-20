@@ -159,7 +159,29 @@ Leftovers:
 - A partial extension download can be reused.
 - Bookmark export (now `&amp;`, `&quot;`, `&#10;`) has not been imported into real Firefox or Chrome.
 
-Blocked on Shervin's machine: Wayland GPU check, camera and microphone, Bitwarden login, 1Password signed-in test, dogfooding.
+### VM tests (2026-12-19/20)
+
+Test VM: Ubuntu 26.04.1 on Parallels, 4 cores, 7 GB, no GPU. The CI `daily` binary needs 26.04 (glibc, libstdc++ 15, libadwaita 1.8, WebKitGTK 2.52). It does not run on 24.04. Headless Wayland (weston, sway) and Xvfb were used. Evidence and scripts are on the agent host in `~/vm-work/{pages,media,pm,pr3,uifix,wayland}/`.
+
+| Area | Result |
+|---|---|
+| Pages (X11) | example.com, Wikipedia, GitHub, Hacker News, Excalidraw, BBC render. Bad-cert page, PDF, tabs, find, zoom, Web Inspector (Ctrl+Shift+I), History (Ctrl+Y) work. F12 and Ctrl+H do nothing. |
+| Wayland cold start with a URL | Blank tabs. Cause: `insert_page` waits for `notify::is-active`, and a headless seat has no keyboard, so the window is never active. Fixed in PR #6. A real desktop probably does not hit it. |
+| Wayland, sway headless | Default output reports 0 Hz and WebKitGTK 2.52.6 crashes (SIGFPE in `webkit_web_view_load_uri`). WebKit bug. Use `mode 1280x800@60Hz`. |
+| Camera and mic prompt | Camera Always plus mic Never still gave a live mic on a combined request. Fixed in PR #3 (one combined prompt, a stored Never denies the whole request). Verified on the VM, 6 of 6 cases. |
+| Camera video | v4l2 cameras give no frames: WebKit 2.52.6 asks PipeWire 1.6 for a DMA-BUF format without a matching memory type. Upstream WebKit bug. A system-memory PipeWire source works (640x480). Real webcam not tested. |
+| Microphone | Works (440 Hz tone, level meter). |
+| WebRTC | `RTCPeerConnection` is undefined. Ubuntu's WebKitGTK is built without GStreamer WebRTC. MiniBrowser behaves the same. |
+| Camera and mic indicator | Orion shows none while capturing. Not done. |
+| Portal timeout ("Timeout was reached" on a second request) | Same in MiniBrowser, so not Orion. Not fully explained. |
+| Address bar | Error badge, RSS icon and zoom % covered the URL. Fixed in PRs #4 and #7. |
+| PDF tabs | No title, and two History entries. Fixed in PRs #5 and #7. |
+| Bitwarden and 1Password | Both install and reach their login screens, popup renders. Not logged in. No native messaging host, no 1Password desktop app, so desktop unlock is untested. |
+| Second Orion in the same D-Bus session | Exits at once (the app id is owned by the first). Use `dbus-run-session` for tests. |
+
+Other leftovers from the VM tests: the download "Allow?" prompt is asked again on the same site and one try saved no file. The Downloads panel shows a cancelled download with no name. After Enter in the address bar the focus stays there, so Page Down does nothing until the page is clicked.
+
+Blocked on Shervin's machine: a real Wayland desktop (GPU and focus), a real webcam, Bitwarden and 1Password logins and autofill, video and audio playback, dogfooding.
 
 Deferred: sync.
 

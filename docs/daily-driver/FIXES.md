@@ -708,3 +708,35 @@ The libsoup queue fix in PR 5 could go alone. The smoke test depends on the exte
 - Test harness only: WebKit's web-process sandbox (bwrap) cannot start inside
   the agent sandbox, so test runs set `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
   Real use must not.
+
+## Fixes from the VM tests (2026-12-20)
+
+All four were tested on the Ubuntu 26.04 VM with the CI binary of the branch.
+
+### fix/combined-camera-mic-prompt (PR #3, merged into daily)
+- Bug: a combined camera and mic request used only the camera prompt and setting. Camera Always with mic Never still gave a live mic track.
+- Fix: one combined prompt. A stored Never on either kind denies the whole request. Both Always allows with no prompt. Anything else shows one prompt. An unreadable setting counts as Ask. Always Allow and Never store both settings. Decision logic is in `core/user_media_decision.h`, with unit tests.
+- Tested: VM, 6 of 6 cases (both unset, camera Always and mic Never, camera Never and mic Always, both Always, Always Allow then restart, single-kind requests).
+- Not done: a camera and mic in-use indicator. The Websites settings page was not checked.
+
+### fix/wayland-cold-start-url (PR #6, merged into daily)
+- Bug: `oriongtk <url>` on headless Wayland leaves every tab blank. `insert_page` waits for `notify::is-active`, and a seat without a keyboard never activates the window.
+- Fix: a web view that no window shows yet is attached even when the window is inactive. Activating another window still moves shared tabs there.
+- Tested: VM, weston and sway at 60 Hz: the page loads, daily stays blank. X11 unchanged.
+- Separate WebKit bug: a 0 Hz headless output crashes WebKitGTK 2.52.6 with SIGFPE. Not Orion's.
+
+### fix/addressbar-icon-overlap (PR #4, merged into daily through PR #7)
+- Bug: the zoom label, error badge and RSS icon were drawn over the URL text.
+- Fix: the entry gets padding equal to the measured width of the visible buttons on each side. Hover-only buttons are not counted. The math is in `core/address_bar_layout.h`, with unit tests.
+- Tested: VM, BBC and Hacker News at 125% zoom, focused and unfocused. The error badge and RSS icon were not on screen in the runs.
+
+### fix/pdf-tab-title (PR #5, merged into daily through PR #7)
+- Bug: PDF tabs had no title in the tab row, window title or History, and the PDF was recorded twice.
+- Fix: the file name is the fallback title (pdf.js gives none). The second load-finished for the same PDF adds no History entry. Logic is in `core/document_title.h`, with unit tests.
+- Tested: VM, `dummy.pdf` shows as tab and window title with one History entry.
+
+### Not fixed (found on the VM)
+- Downloads: the "Allow?" prompt returns on the same site, one try saved no file, and a cancelled entry has no file name in the panel.
+- The address bar keeps focus after Enter.
+- F12 and Ctrl+H do nothing.
+- A second Orion in one D-Bus session exits at once.
