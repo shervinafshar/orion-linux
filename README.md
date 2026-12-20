@@ -62,6 +62,7 @@ A WebKit web browser for Linux with a native GTK4 and libadwaita interface.<br>
 - [Project layout](#project-layout)
 - [Development documentation](#development-documentation)
 - [Getting help](#getting-help)
+- [Support policy](#support-policy)
 - [License and trademarks](#license-and-trademarks)
 - [Credits](#credits)
 
@@ -476,6 +477,7 @@ CI builds the app and runs the tests on every pull request.
 
 - [Development.md](Development.md): build variants, dependencies and developing on macOS through a VM
 - [docs/ui_design_system.md](docs/ui_design_system.md): the 0.6 sidebar layout and design system
+- [docs/decisions.md](docs/decisions.md): dated record of why we chose what we chose
 - [docs/mainpage.md](docs/mainpage.md): Doxygen landing page with an architecture overview
 - [NewDialog.md](NewDialog.md): how to add a new dialog with Blueprint
 - [app/src/core_module/BUILDING.md](app/src/core_module/BUILDING.md): core library build details
@@ -490,6 +492,14 @@ CI builds the app and runs the tests on every pull request.
 | Questions | [Discussions → Q&A](https://github.com/DoublOne-Studios/orion-linux/discussions/categories/q-a) |
 | Orion for Windows | [DoublOne-Studios/orion-windows](https://github.com/DoublOne-Studios/orion-windows) |
 | Kagi accounts, billing, Kagi Search, Orion+, Orion for macOS and iOS | Kagi support at [help.kagi.com](https://help.kagi.com/) |
+
+## Support policy
+
+Orion for Linux is in beta. Only the latest release receives bug fixes and
+security fixes; older betas are not patched. There is no fixed support window
+yet. We will set one when the project leaves beta. WebKitGTK security fixes
+come from your WebKitGTK package or the Flatpak runtime, so keep those up to
+date. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License and trademarks
 
