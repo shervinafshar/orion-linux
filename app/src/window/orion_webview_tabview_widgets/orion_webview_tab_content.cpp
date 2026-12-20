@@ -3227,37 +3227,6 @@ on_handle_certificate_warning_allow_once(VisitUnsecureWebsiteDialog* dialog, gpo
 }
 
 static void
-on_handle_certificate_warning_allow_always(VisitUnsecureWebsiteDialog* dialog, gpointer user_data)
-{
-    orion::log_debug("%s", __func__);
-    OrionWebviewTabContent* tab_content = ORION_WEBVIEW_TAB_CONTENT(user_data);
-    MainWindow* win = orion::gtk::get_root_main_window(GTK_WIDGET(tab_content));
-    if (!win) {
-        orion::log_warning("%s: could not get root main window", __func__);
-        return;
-    }
-    orion::ProfileId profile_id = main_window_get_current_profile_id(win);
-    std::string website = orion_webkit_webview_get_current_website(ORION_WEBKIT_WEBVIEW(tab_content->content_webview));
-    orion::gtk::WeakRefWrapper webview_weak(tab_content->content_webview);
-
-    global_core_api->set_setting(
-        profile_id,
-        WEBSITE_SETTING(ssl_certificate_validation_setting, website),
-        orion::settings::SslCertificateValidationWebsiteSetting::ignore,
-        [website,webview_weak](orion::SetSettingReply<orion::settings::SslCertificateValidationWebsiteSetting> reply){
-            orion::log_debug(
-                "set ssl_certificate_validation_setting to ignore for website %s", website.c_str());
-
-            auto webview_strong = webview_weak.lock();
-            if (!webview_strong) return;
-            OrionWebkitWebview* webview = ORION_WEBKIT_WEBVIEW(webview_strong.get());
-
-            // Automatically reload the page
-            webkit_web_view_reload(WEBKIT_WEB_VIEW(webview));
-        });
-}
-
-static void
 handle_certificate_warning_received(OrionWebviewTabContent* self, JSCValue* val)
 {    
     if (!jsc_value_is_string(val)) {
@@ -3281,7 +3250,6 @@ handle_certificate_warning_received(OrionWebviewTabContent* self, JSCValue* val)
     } else if (0 == g_strcmp0("skipCertificateWarning", action_type)) {
         AdwDialog* dialog = visit_unsecure_website_dialog_new();
         g_signal_connect(dialog, "allow-once", G_CALLBACK(on_handle_certificate_warning_allow_once), self);
-        g_signal_connect(dialog, "always-allow-for-this-site", G_CALLBACK(on_handle_certificate_warning_allow_always), self);
         adw_dialog_present(ADW_DIALOG(dialog), GTK_WIDGET(win));
     } else {
         orion::log_warning("handle_certificate_warning_received: received unknown action type: %s", action_type);
