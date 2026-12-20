@@ -1924,8 +1924,8 @@ orion_webkit_webview_permission_request(WebKitWebView* web_view, WebKitPermissio
     //orion::gtk::WeakRefWrapper weak_request(request);
     orion::gtk::WeakRefWrapper weak_web_view(web_view);
 
-    handler->start_request(website, request_shared_unique_ptr,
-        [&handler, website, request_shared_unique_ptr, weak_web_view](bool handled){
+    handler->start_request(website, profile_id, request_shared_unique_ptr,
+        [handler, website, profile_id, request_shared_unique_ptr, weak_web_view](bool handled){
             if (handled) {
                 orion::log_debug("Permission request was autoresolved");
             } else {
@@ -1937,11 +1937,11 @@ orion_webkit_webview_permission_request(WebKitWebView* web_view, WebKitPermissio
                 case PermissionHandler::TypeOfDialog::binary:
                     orion::log_debug("Displaying binary dialog");
 
-                    dialog = permissions_request_binary_dialog_new(handler, website, request_shared_unique_ptr);
+                    dialog = permissions_request_binary_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     break;
                 case PermissionHandler::TypeOfDialog::quadruplet:
                     orion::log_debug("Displaying quadruple dialog");
-                    dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                    dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     break;
                 }
 
@@ -2632,7 +2632,7 @@ orion_webkit_webview_user_media_request_permission_handler(const UserMediaPermis
                 auto request_shared_unique_ptr = std::make_shared<orion::gtk::GObjectPtr>(
                     (GObject*)g_object_ref(request)
                 );
-                AdwDialog* dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                AdwDialog* dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                 adw_dialog_present(dialog, GTK_WIDGET(win));
                 break;
             }
@@ -2786,7 +2786,7 @@ orion_webkit_webview_camera_and_microphone_request_handler(
                     auto request_shared_unique_ptr = std::make_shared<orion::gtk::GObjectPtr>(
                         (GObject*)g_object_ref(request)
                     );
-                    AdwDialog* dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                    AdwDialog* dialog = permissions_request_dialog_new(handler, website, profile_id, request_shared_unique_ptr);
                     adw_dialog_present(dialog, GTK_WIDGET(win));
                     break;
                 }
@@ -2860,10 +2860,10 @@ orion_webkit_webview_permission_request_signal_handler(
         }
         return TRUE;
     }
-    if (WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request)) {
-        return orion_webkit_webview_permission_request(webview, request);
-    }
-    return TRUE;
+    // Every other type (geolocation, clipboard, device info, media key system, pointer lock,
+    // website data access, notifications) goes through PermissionHandler. Unknown types are
+    // denied there.
+    return orion_webkit_webview_permission_request(webview, request);
 }
 
 static void

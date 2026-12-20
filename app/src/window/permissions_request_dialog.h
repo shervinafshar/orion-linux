@@ -9,4 +9,4 @@
 
 G_DECLARE_FINAL_TYPE(PermissionsRequestDialog, permissions_request_dialog, PERMISSIONS_REQUEST, DIALOG, AdwDialog)
 
-AdwDialog* permissions_request_dialog_new(PermissionHandler* handler, const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr);
+AdwDialog* permissions_request_dialog_new(PermissionHandler* handler, const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr);

@@ -13,6 +13,7 @@ namespace //force internal linkage to avoid potential ODR violations
     struct PermissionReqestBinaryDialogCppWrapper
     {
         std::string website;
+        orion::ProfileId profile_id{};
         std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr;
     };
 }
@@ -31,7 +32,7 @@ struct _PermissionsRequestBinaryDialog
 G_DEFINE_TYPE(PermissionsRequestBinaryDialog, permissions_request_binary_dialog, ADW_TYPE_DIALOG)
 
 AdwDialog*
-permissions_request_binary_dialog_new(PermissionHandler* handler, const std::string& website, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr)
+permissions_request_binary_dialog_new(PermissionHandler* handler, const std::string& website, orion::ProfileId profile_id, std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr)
 {
     orion::log_debug("Display permissions request dialog.");
     PermissionsRequestBinaryDialog* dialog = PERMISSIONS_REQUEST_BINARY_DIALOG(g_object_new(PERMISSIONS_REQUEST_BINARYY_DIALOG_TYPE, NULL));
@@ -40,6 +41,7 @@ permissions_request_binary_dialog_new(PermissionHandler* handler, const std::str
 
     dialog->handler = handler;
     dialog->cpp_wrapper.website = website;
+    dialog->cpp_wrapper.profile_id = profile_id;
 
     gtk_label_set_text(dialog->perm_label, handler->primary_description(dialog->cpp_wrapper.website).c_str());
     gtk_label_set_text(dialog->change_label, handler->secondary_description().c_str());
@@ -55,9 +57,9 @@ resolve_request(gpointer user_data , gboolean allow, gboolean rememberChoice){
     allow ? webkit_permission_request_allow(request) : webkit_permission_request_deny(request);
 
     if (allow) {
-        dialog->handler->allow_persistently(dialog->cpp_wrapper.website);
+        dialog->handler->allow_persistently(dialog->cpp_wrapper.website, dialog->cpp_wrapper.profile_id);
     } else {
-        dialog->handler->deny_persistently(dialog->cpp_wrapper.website);
+        dialog->handler->deny_persistently(dialog->cpp_wrapper.website, dialog->cpp_wrapper.profile_id);
     }
 
     orion::log_debug("Users choice: permission is granted: %s. Choice is remembered: %s", allow ? "TRUE" : "FALSE", rememberChoice ?  "TRUE" : "FALSE");
