@@ -3107,7 +3107,7 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
     orion::AddressBarInsets insets = orion::address_bar_insets(
         group_width(GTK_WIDGET(self->address_start_box)),
         group_width(GTK_WIDGET(self->address_end_box)),
-        gap, gtk_widget_get_width(widget), 60);
+        gap, gtk_widget_get_width(GTK_WIDGET(self->address_entry_overlay)), 60); // overlay width: the entry width changes with its own padding
     // Margins on the inner GtkText were ignored by GtkEntry, so reserve the room as CSS padding.
     static GtkCssProvider* provider = nullptr;
     static int applied_start = -1, applied_end = -1;
@@ -3117,8 +3117,6 @@ address_entry_insets_tick(GtkWidget* widget, GdkFrameClock*, gpointer user_data)
         gtk_style_context_add_provider_for_display(
             gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
     }
-    g_printerr("orion-addr-insets: start=%d end=%d sw=%d ew=%d entry=%d\n", insets.start, insets.end,
-        group_width(GTK_WIDGET(self->address_start_box)), group_width(GTK_WIDGET(self->address_end_box)), gtk_widget_get_width(widget));
     applied_start = insets.start;
     applied_end = insets.end;
     char css[512];
