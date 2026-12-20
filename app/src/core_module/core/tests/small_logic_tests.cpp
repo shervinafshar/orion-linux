@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <core/address_bar_layout.h>
+#include <core/document_title.h>
 #include <core/dto/programmable_button_dto.h>
 #include <core/dto/settings_dto.h>
 #include <core/dto/toolbar_item_dto.h>
@@ -469,4 +471,53 @@ TEST(user_media_always_and_never_store_only_the_requested_kind_for_a_single_requ
     UserMediaPersistTargets mic = user_media_persist_targets(false, true);
     CHECK(!mic.camera);
     CHECK(mic.microphone);
+}
+
+// ---- address bar layout ------------------------------------------------------------------------
+
+TEST(address_bar_insets_reserve_space_for_visible_groups)
+{
+    auto i = address_bar_insets(52, 80, 4, 400, 100);
+    CHECK_EQ(i.start, 56);
+    CHECK_EQ(i.end, 84);
+}
+
+TEST(address_bar_insets_are_zero_for_empty_groups)
+{
+    auto i = address_bar_insets(0, 0, 4, 400, 100);
+    CHECK_EQ(i.start, 0);
+    CHECK_EQ(i.end, 0);
+}
+
+TEST(address_bar_insets_keep_minimum_text_width)
+{
+    auto i = address_bar_insets(100, 200, 4, 300, 100);
+    CHECK_EQ(i.start, 104);
+    CHECK_EQ(i.end, 96);
+    CHECK(i.start + i.end <= 200);
+    auto narrow = address_bar_insets(100, 200, 4, 50, 100);
+    CHECK_EQ(narrow.start, 0);
+    CHECK_EQ(narrow.end, 0);
+}
+
+// ---- document title ----------------------------------------------------------------------------
+
+TEST(pdf_file_name_from_plain_and_viewer_uris)
+{
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/a/dummy.pdf"), std::string("dummy.pdf"));
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/a/My%20Doc.PDF?x=1#p2"), std::string("My Doc.PDF"));
+    CHECK_EQ(pdf_file_name_from_uri("webkit-pdfjs-viewer://pdfjs/web/viewer.html?file=https%3A%2F%2Fe.org%2Fx%2Fr.pdf"),
+        std::string("r.pdf"));
+    CHECK_EQ(pdf_file_name_from_uri("https://example.org/page.html"), std::string());
+    CHECK_EQ(pdf_file_name_from_uri(".pdf"), std::string());
+    CHECK_EQ(pdf_file_name_from_uri("webkit-pdfjs-viewer://pdfjs/web/viewer.html"), std::string());
+}
+
+TEST(effective_document_title_prefers_page_title)
+{
+    CHECK_EQ(effective_document_title("Real Title", "https://e.org/a.pdf"), std::string("Real Title"));
+    CHECK_EQ(effective_document_title("", "https://e.org/a.pdf"), std::string("a.pdf"));
+    CHECK_EQ(effective_document_title(nullptr, "https://e.org/a.pdf"), std::string("a.pdf"));
+    CHECK_EQ(effective_document_title(nullptr, nullptr), std::string());
+    CHECK_EQ(effective_document_title("", "https://e.org/"), std::string());
 }

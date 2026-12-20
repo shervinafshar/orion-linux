@@ -3,6 +3,7 @@
 #include <common/src/log.h>
 #include <common/src/string_util.h>
 #include <common/src/defer.h>
+#include <core/address_bar_layout.h>
 #include <core/settings.h>
 #include <core/core_api.h>
 #include <core/webextensions/extension.h>
@@ -67,6 +68,8 @@ struct _HeaderBar
     GtkBox* page_tweaks_box;
     GtkBox* website_settings_box;
     GtkOverlay* address_entry_overlay;
+    GtkBox* address_start_box;
+    GtkBox* address_end_box;
     GtkBox* add_page_to_box;
     GtkBox* new_tab_box;
     GtkBox* downloads_box;
@@ -3085,6 +3088,78 @@ header_bar_finalize(GObject* gobject)
     G_OBJECT_CLASS(header_bar_parent_class)->finalize(gobject);
 }
 
+// The buttons over the address entry (certificate, console errors, RSS, zoom, reload, ...) are
+// overlays, so reserve their measured width as padding on the entry. The URL
+// then shrinks and the buttons sit beside it instead of covering it.
+static gboolean
+address_entry_update_insets(gpointer user_data)
+{
+    HeaderBar* self = static_cast<HeaderBar*>(user_data);
+    g_object_set_data(G_OBJECT(self), "orion-insets-idle", nullptr);
+    if(!self->address_start_box || !self->address_end_box || !self->address_entry) return G_SOURCE_REMOVE;
+    GtkWidget* widget = GTK_WIDGET(self->address_entry);
+
+    // Hover-only buttons (.hidden-button) are left out so the URL does not shift on hover.
+    auto group_width = [](GtkWidget* box) {
+        if(!gtk_widget_get_visible(box)) return 0;
+        int total = 0, count = 0;
+        for(GtkWidget* c = gtk_widget_get_first_child(box); c; c = gtk_widget_get_next_sibling(c)) {
+            if(!gtk_widget_get_visible(c) || gtk_widget_has_css_class(c, "hidden-button")) continue;
+            int min = 0;
+            gtk_widget_measure(c, GTK_ORIENTATION_HORIZONTAL, -1, &min, nullptr, nullptr, nullptr);
+            total += min + gtk_widget_get_margin_start(c) + gtk_widget_get_margin_end(c);
+            count++;
+        }
+        if(count > 1 && GTK_IS_BOX(box)) total += (count - 1) * gtk_box_get_spacing(GTK_BOX(box));
+        return total;
+    };
+    const int gap = 10; // the boxes' own 5px side margins
+    orion::AddressBarInsets insets = orion::address_bar_insets(
+        group_width(GTK_WIDGET(self->address_start_box)),
+        group_width(GTK_WIDGET(self->address_end_box)),
+        gap, gtk_widget_get_width(GTK_WIDGET(self->address_entry_overlay)), 60); // overlay width: the entry width changes with its own padding
+    // One provider and one CSS class per address entry, so windows with different buttons do not fight.
+    static guint next_id = 0;
+    GtkCssProvider* provider = GTK_CSS_PROVIDER(g_object_get_data(G_OBJECT(widget), "orion-insets-provider"));
+    if(!provider) {
+        provider = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_display(
+            gtk_widget_get_display(widget), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
+        g_object_set_data_full(G_OBJECT(widget), "orion-insets-provider", provider, [](gpointer p) {
+            gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(p));
+            g_object_unref(p);
+        });
+        g_autofree char* cls = g_strdup_printf("orion-addr-insets-%u", ++next_id);
+        gtk_widget_add_css_class(widget, cls);
+        g_object_set_data_full(G_OBJECT(widget), "orion-insets-class", g_strdup(cls), g_free);
+        g_object_set_data(G_OBJECT(widget), "orion-insets-applied", GINT_TO_POINTER(-1));
+    }
+    // Pack both insets into one int to skip reloading the CSS when nothing changed.
+    int packed = (insets.start << 16) | insets.end;
+    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "orion-insets-applied")) == packed) return G_SOURCE_REMOVE;
+    g_object_set_data(G_OBJECT(widget), "orion-insets-applied", GINT_TO_POINTER(packed));
+    const char* cls = static_cast<const char*>(g_object_get_data(G_OBJECT(widget), "orion-insets-class"));
+    // Padding goes on the entry itself: GtkText draws scrolled text inside its own padding.
+    g_autofree char* css = g_strdup_printf(
+        "#main-window #address-entry.%s text { padding-left: 0; padding-right: 0; }"
+        "#main-window #address-entry.%s { padding-left: %dpx; padding-right: %dpx; }",
+        cls, cls, insets.start, insets.end);
+    gtk_css_provider_load_from_string(provider, css);
+    return G_SOURCE_REMOVE;
+}
+
+// Runs whenever the overlay places its buttons (on any size or visibility change). The CSS update is
+// deferred to an idle because changing styles inside size_allocate is not allowed.
+static gboolean
+on_address_overlay_get_child_position(GtkOverlay*, GtkWidget*, GdkRectangle*, HeaderBar* self)
+{
+    if(!g_object_get_data(G_OBJECT(self), "orion-insets-idle")) {
+        g_object_set_data(G_OBJECT(self), "orion-insets-idle", GINT_TO_POINTER(1));
+        g_idle_add_full(G_PRIORITY_HIGH_IDLE, address_entry_update_insets, g_object_ref(self), g_object_unref);
+    }
+    return FALSE; // let GtkOverlay place the child as usual
+}
+
 static void
 header_bar_init(HeaderBar* self)
 {
@@ -3095,6 +3170,8 @@ header_bar_init(HeaderBar* self)
     g_type_ensure(APP_DOWNLOADS_BUTTON_CONTENT_TYPE);
 
     gtk_widget_init_template(GTK_WIDGET(self));
+    g_signal_connect(self->address_entry_overlay, "get-child-position",
+        G_CALLBACK(on_address_overlay_get_child_position), self);
     // Privacy Report badge: known trackers on the current page.
     orion::privacy::attach_badge(self->privacy_button);
 
@@ -3289,6 +3366,8 @@ header_bar_class_init(HeaderBarClass* klass)
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, end_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, sidebar_button_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_entry_overlay);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_start_box);
+    gtk_widget_class_bind_template_child(widget_class, HeaderBar, address_end_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, tab_groups_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, back_forward_box);
     gtk_widget_class_bind_template_child(widget_class, HeaderBar, privacy_box);
