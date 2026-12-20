@@ -740,6 +740,75 @@ private:
     orion::ProfileId m_profile_id{};
 };
 
+// One prompt for a getUserMedia request that asks for camera and microphone together.
+// "Always Allow" and "Never" store both the camera and the microphone setting.
+class CameraMicrophonePermissionHandler : public PermissionHandler {
+private:
+    CameraMicrophonePermissionHandler(orion::ProfileId profile_id)
+        : m_camera(CameraPermissionHandler::create(profile_id))
+        , m_microphone(MicrophonePermissionHandler::create(profile_id))
+    {
+    }
+
+public:
+    static std::unique_ptr<PermissionHandler>
+    create(orion::ProfileId profile_id)
+    {
+        // Use 'new' to access the private constructor
+        return std::unique_ptr<CameraMicrophonePermissionHandler>(new CameraMicrophonePermissionHandler(profile_id));
+    }
+
+    std::string
+    primary_description(std::string website) override
+    {
+        return orion::text::translatef("Allow %s to use your camera and microphone?", website.c_str());
+    }
+
+    std::string
+    secondary_description() override
+    {
+        return _("You can change this setting in Orion Websites preferences.");
+    }
+
+    TypeOfDialog
+    get_type_of_dialog() override
+    {
+        return TypeOfDialog::quadruplet;
+    }
+
+    bool
+    is_auto_deny_on_http() override
+    {
+        return true;
+    }
+
+    void
+    allow_persistently(const std::string& website) override
+    {
+        m_camera->allow_persistently(website);
+        m_microphone->allow_persistently(website);
+    }
+
+    void
+    deny_persistently(const std::string& website) override
+    {
+        m_camera->deny_persistently(website);
+        m_microphone->deny_persistently(website);
+    }
+
+    void
+    start_request(
+        const std::string& website,
+        std::shared_ptr<orion::gtk::GObjectPtr> request_ultra_ptr,
+        std::function<void(bool)> callback) override
+    {
+    }
+
+private:
+    std::unique_ptr<PermissionHandler> m_camera;
+    std::unique_ptr<PermissionHandler> m_microphone;
+};
+
 class ScreenSharingPermissionHandler : public PermissionHandler {
 private:
     ScreenSharingPermissionHandler(orion::ProfileId profile_id)
@@ -1010,6 +1079,12 @@ create_microphone_permission_handler(orion::ProfileId profile_id)
 }
 
 std::unique_ptr<PermissionHandler>
+create_camera_microphone_permission_handler(orion::ProfileId profile_id)
+{
+    return CameraMicrophonePermissionHandler::create(profile_id);
+}
+
+std::unique_ptr<PermissionHandler>
 create_screen_sharing_permission_handler(orion::ProfileId profile_id)
 {
     return ScreenSharingPermissionHandler::create(profile_id);
@@ -1044,7 +1119,12 @@ PermissionHandler::get_static_permission_handler_for(WebKitPermissionRequest* re
         return instance.get();
     } else if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request)) {
         WebKitUserMediaPermissionRequest* user_media_request = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(request);
-        if (webkit_user_media_permission_is_for_video_device(user_media_request)) {
+        if (webkit_user_media_permission_is_for_video_device(user_media_request)
+            && webkit_user_media_permission_is_for_audio_device(user_media_request)) {
+            // Combined camera and microphone permission request
+            static auto instance = create_camera_microphone_permission_handler(profile_id);
+            return instance.get();
+        } else if (webkit_user_media_permission_is_for_video_device(user_media_request)) {
             // Camera permission request
             static auto instance = create_camera_permission_handler(profile_id);
             return instance.get();

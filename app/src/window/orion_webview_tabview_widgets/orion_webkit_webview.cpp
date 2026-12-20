@@ -20,6 +20,7 @@
 #include <common/src/defer.h>
 #include <core/downloader.h>
 #include <core/settings.h>
+#include <core/user_media_decision.h>
 #include <map>
 #include <set>
 #include <common/src/uuid.h>
@@ -2761,6 +2762,101 @@ orion_webkit_webview_microphone_request_handler(OrionWebkitWebview* self, WebKit
     });
 }
 
+// A request for camera and microphone in one getUserMedia call. Both stored settings count:
+// a stored deny for either one denies the whole request (WebKit cannot grant one track of
+// a request), both stored as allow grants it, anything else shows one combined prompt.
+static void
+orion_webkit_webview_camera_and_microphone_request_handler(
+    OrionWebkitWebview* self, WebKitUserMediaPermissionRequest* request)
+{
+    orion::gtk::StrongRefWrapper request_strong(request); // calls g_object_ref to keep the request alive
+
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(self));
+    if (!root || !MAIN_IS_WINDOW(root)) {
+        orion::log_error("camera and microphone request: no main window found");
+        webkit_permission_request_deny(WEBKIT_PERMISSION_REQUEST(request));
+        return;
+    }
+
+    OrionWindow* win = ORION_WINDOW(root);
+    orion::ProfileId profile_id = orion_window_get_profile_id(win);
+    std::string website = orion_webkit_webview_get_current_website(self);
+    auto win_weak = orion::gtk::WeakRefWrapper(win);
+
+    orion::GetSettingForWebsiteOrDefaultQuery camera_query{
+        .profile_id = profile_id,
+        .website = website,
+        .key_name = "camera_default_setting",
+    };
+    orion::GetSettingForWebsiteOrDefaultQuery microphone_query{
+        .profile_id = profile_id,
+        .website = website,
+        .key_name = "microphone_default_setting",
+    };
+
+    global_core_api->get_setting_for_website_or_default(camera_query,
+    [request_strong,website,win_weak,profile_id,microphone_query](orion::GetSettingForWebsiteOrDefaultReply camera_reply){
+        VERIFY_LOG(camera_reply.err);
+
+        global_core_api->get_setting_for_website_or_default(microphone_query,
+        [request_strong,website,win_weak,profile_id,camera_reply](orion::GetSettingForWebsiteOrDefaultReply microphone_reply){
+            VERIFY_LOG(microphone_reply.err);
+
+            auto win_strong = win_weak.lock();
+            if (!win_strong) return;
+            OrionWindow* win = ORION_WINDOW(win_strong.get());
+            WebKitPermissionRequest* request = WEBKIT_PERMISSION_REQUEST(request_strong.get());
+
+            // A setting that cannot be read counts as "ask", never as "allow".
+            auto camera_setting = orion::settings::CameraWebsiteSetting::ask;
+            auto microphone_setting = orion::settings::MicrophoneWebsiteSetting::ask;
+            int64_t value{};
+            if (!orion::settings::unmarshal_value(camera_reply.value, &value)) {
+                camera_setting = static_cast<orion::settings::CameraWebsiteSetting>(value);
+            }
+            if (!orion::settings::unmarshal_value(microphone_reply.value, &value)) {
+                microphone_setting = static_cast<orion::settings::MicrophoneWebsiteSetting>(value);
+            }
+
+            orion::UserMediaDecision decision =
+                orion::decide_user_media_request(true, true, camera_setting, microphone_setting);
+
+            orion::log_debug(
+                "camera and microphone request: website=%s camera=%lld microphone=%lld decision=%lld",
+                website.c_str(), static_cast<int64_t>(camera_setting),
+                static_cast<int64_t>(microphone_setting), static_cast<int64_t>(decision)
+            );
+
+            switch (decision) {
+                case orion::UserMediaDecision::allow:
+                    orion::log_info("allowing camera and microphone request for website '%s' automatically",
+                        website.c_str());
+                    webkit_permission_request_allow(request);
+                    break;
+                case orion::UserMediaDecision::deny:
+                    orion::log_info("denying camera and microphone request for website '%s' automatically",
+                        website.c_str());
+                    webkit_permission_request_deny(request);
+                    break;
+                default: {
+                    PermissionHandler* handler = PermissionHandler::get_static_permission_handler_for(request, profile_id);
+                    if (!handler) {
+                        orion::log_error("no permission handler found for request type: %s", G_OBJECT_TYPE_NAME(request));
+                        webkit_permission_request_deny(request);
+                        return;
+                    }
+                    auto request_shared_unique_ptr = std::make_shared<orion::gtk::GObjectPtr>(
+                        (GObject*)g_object_ref(request)
+                    );
+                    AdwDialog* dialog = permissions_request_dialog_new(handler, website, request_shared_unique_ptr);
+                    adw_dialog_present(dialog, GTK_WIDGET(win));
+                    break;
+                }
+            }
+        });
+    });
+}
+
 static void
 orion_webkit_webview_screen_sharing_request_handler(OrionWebkitWebview* self, WebKitUserMediaPermissionRequest* request)
 {
@@ -2815,7 +2911,9 @@ orion_webkit_webview_permission_request_signal_handler(
             is_video, is_audio, is_display
         );
 
-        if (is_video) {
+        if (is_video && is_audio) {
+            orion_webkit_webview_camera_and_microphone_request_handler(ORION_WEBKIT_WEBVIEW(webview), media_request);
+        } else if (is_video) {
             orion_webkit_webview_camera_request_handler(ORION_WEBKIT_WEBVIEW(webview), media_request);
         } else if (is_audio) {
             orion_webkit_webview_microphone_request_handler(ORION_WEBKIT_WEBVIEW(webview), media_request);
