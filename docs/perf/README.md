@@ -26,6 +26,9 @@ filter lists, and `warm` is the second launch.
 
 - `peak_rss_mb` on `warm` rows is a start-up peak, not a steady value.
 - `cold` idle ticks include the filter compile, which still runs at 10 to 20 s on the VM.
+- The Daily binary workflow runs the benchmark after packaging (2 runs). Rows go to the job
+  summary and to the `perf-results` artifact (kept 90 days). CI runner machines change between
+  runs, so only compare rows with the same `machine` value. The step never fails the build.
 - Rows for `8f5866b` and `fdb7dcc` were measured on the same VM (4 cores, headless weston with
   the pixman renderer) on 2026-12-23. `fdb7dcc` adds PR #52 (one list at a time, compile thread at
   nice 10).

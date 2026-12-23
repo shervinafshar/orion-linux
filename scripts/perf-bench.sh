@@ -41,7 +41,11 @@ one_launch() { # $1 profile dir, $2 mode
   sleep 1
   local P peak=0 t10=0 t20=0 at10=0 at20=0 nice=NA kids=0
   P=$(pgrep -P "$(cat "$R/pid")" | head -1)
-  [ -n "$P" ] || { echo "perf-bench: the app did not start, see $R/log" >&2; return 1; }
+  if [ -z "$P" ]; then
+    echo "perf-bench: the app did not start, last log lines:" >&2
+    tail -n 20 "$R/log" >&2
+    return 1
+  fi
   # Sampling is slow on a busy machine, so checkpoints use elapsed seconds, not loop counts.
   local start=$SECONDS el
   while [ $((SECONDS - start)) -lt 24 ]; do
@@ -74,6 +78,11 @@ one_launch() { # $1 profile dir, $2 mode
   # The app ends at timeout's deadline. Wait until it and its helpers are gone.
   wait
   for _ in $(seq 1 20); do pgrep -f "^$BIN|webkitgtk-6.0" >/dev/null || break; sleep 1; done
+  if [ "$peak" -eq 0 ]; then
+    echo "perf-bench: the app was gone before the first sample, last log lines:" >&2
+    tail -n 20 "$R/log" >&2
+    return 1
+  fi
   local idle=0
   [ "$at20" -gt "$at10" ] && idle=$(((t20 - t10) * 10 / (at20 - at10)))
   echo "$(date +%F),$LABEL,$MACHINE,$mode,$((peak / 1024)),$((t10 / HZ)),$idle,$nice,$kids"
