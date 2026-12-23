@@ -357,13 +357,29 @@ perform_job_or_enqueue_on_thread(RunLoop* run_loop, std::shared_ptr<Job> job)
 }
 
 // Baton pattern: https://docs.libuv.org/en/v1.x/guide/utilities.html#baton
+static thread_local bool t_ui_iteration_active = false;
+
+// Idle UI polling backs off from the configured period up to this value.
+// Worst case it adds this much latency to the first event after an idle period.
+static constexpr int k_ui_idle_poll_ms = 4;
+// Empty iterations needed before backing off, so bursts of events stay at full speed.
+static constexpr int k_ui_idle_after_empty = 50;
+
 struct UiTimer {
+    int empty_iterations = 0;
+    bool backed_off = false;
     IterationCb iteration_cb;
     void* iteration_cb_user_data = nullptr;
     std::chrono::milliseconds iteration_period;
     uv_loop_t* loop = nullptr;
     RunLoop* run_loop = nullptr;
 };
+
+void
+ui_iteration_report_activity()
+{
+    t_ui_iteration_active = true;
+}
 
 void
 ui_timer_cb(uv_timer_t* ui_timer)
@@ -376,7 +392,23 @@ ui_timer_cb(uv_timer_t* ui_timer)
         return; // no iteration callback set, nothing to do
     }
 
-    if (!arg->iteration_cb(arg->iteration_cb_user_data)) {
+    t_ui_iteration_active = false;
+    const bool keep_running = arg->iteration_cb(arg->iteration_cb_user_data);
+
+    if (t_ui_iteration_active) {
+        arg->empty_iterations = 0;
+        if (arg->backed_off) {
+            arg->backed_off = false;
+            uv_timer_set_repeat(ui_timer, arg->run_loop->m_iteration_period.count());
+            uv_timer_again(ui_timer);
+        }
+    } else if (!arg->backed_off && ++arg->empty_iterations >= k_ui_idle_after_empty) {
+        arg->backed_off = true;
+        uv_timer_set_repeat(ui_timer, k_ui_idle_poll_ms);
+        uv_timer_again(ui_timer);
+    }
+
+    if (!keep_running) {
         // ignore the return value of the iteration callback at the moment,
         // in the future, this can be used to signal the run loop to stop
         log_verbose("ui_timer_cb(): ui iteration cb returned 0");

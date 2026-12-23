@@ -22,6 +22,12 @@ extern std::atomic<int> global_run_loop_count;
 // referenced objects never being destroyed).
 typedef bool (*IterationCb)(void* user_data);
 
+// An iteration callback calls this when it did real work (e.g. it dispatched UI events).
+// The run loop polls the UI at the configured period while work keeps coming and backs off
+// to a longer period when iterations stay empty, which removes ~1000 idle wakeups per second.
+// Must be called from the thread that runs the iteration callback.
+void ui_iteration_report_activity();
+
 class Job;
 class RunLoop;
 
