@@ -74,6 +74,11 @@ one_launch() { # $1 profile dir, $2 mode
   # The app ends at timeout's deadline. Wait until it and its helpers are gone.
   wait
   for _ in $(seq 1 20); do pgrep -f "^$BIN|webkitgtk-6.0" >/dev/null || break; sleep 1; done
+  if [ "$peak" -eq 0 ]; then
+    echo "perf-bench: the app was gone before the first sample, last log lines:" >&2
+    tail -n 20 "$R/log" >&2
+    return 1
+  fi
   local idle=0
   [ "$at20" -gt "$at10" ] && idle=$(((t20 - t10) * 10 / (at20 - at10)))
   echo "$(date +%F),$LABEL,$MACHINE,$mode,$((peak / 1024)),$((t10 / HZ)),$idle,$nice,$kids"
