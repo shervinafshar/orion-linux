@@ -41,7 +41,11 @@ one_launch() { # $1 profile dir, $2 mode
   sleep 1
   local P peak=0 t10=0 t20=0 at10=0 at20=0 nice=NA kids=0
   P=$(pgrep -P "$(cat "$R/pid")" | head -1)
-  [ -n "$P" ] || { echo "perf-bench: the app did not start, see $R/log" >&2; return 1; }
+  if [ -z "$P" ]; then
+    echo "perf-bench: the app did not start, last log lines:" >&2
+    tail -n 20 "$R/log" >&2
+    return 1
+  fi
   # Sampling is slow on a busy machine, so checkpoints use elapsed seconds, not loop counts.
   local start=$SECONDS el
   while [ $((SECONDS - start)) -lt 24 ]; do

@@ -88,6 +88,8 @@ jobs:
       timeout-minutes: 10
       run: |
         sudo apt-get install -y weston
+        # Ubuntu blocks unprivileged user namespaces, which the WebKit sandbox (bwrap) needs.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
         SHA=$(git rev-parse --short HEAD)
         export PERF_BENCH_CSV="$PWD/perf-results.csv"
         scripts/perf-bench.sh "$PWD/orion-daily-linux-x86_64/oriongtk" "$SHA" 2
