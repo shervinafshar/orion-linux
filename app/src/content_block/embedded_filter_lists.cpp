@@ -14,7 +14,11 @@
 #include <common/src/uuid.h>
 #include <core/downloader.h>
 
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sys/resource.h>
 
 #include "util/ref_util.h"
 #include "util/file_util.h"
@@ -501,6 +505,40 @@ namespace {
         std::string content_hash;
         std::function<void()> completion{};
     };
+}
+
+// WebKit compiles content filters on its own thread, named "ListStore Queue", which is busy at
+// 100% of one core for several seconds on the first launch of a profile. Give that thread a low
+// priority so the UI, web processes and other apps win when cores are scarce. Thread priority on
+// Linux is per thread id, so the thread is found by name in /proc/self/task.
+static gboolean
+lower_filter_compile_thread_priority_cb(gpointer)
+{
+    constexpr int kNiceValue = 10;
+    bool found = false;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task", ec)) {
+        std::ifstream comm(entry.path() / "comm");
+        std::string name;
+        std::getline(comm, name);
+        if (name != "ListStore Queue") continue;
+        found = true;
+        const auto tid = static_cast<id_t>(std::strtol(entry.path().filename().c_str(), nullptr, 10));
+        if (tid > 0 && setpriority(PRIO_PROCESS, tid, kNiceValue) != 0) {
+            orion::log_debug("filter_lists: could not lower the filter compile thread priority: errno=%d", errno);
+        }
+    }
+    return found ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+}
+
+static void
+lower_filter_compile_thread_priority()
+{
+    static bool scheduled = false;
+    if (scheduled) return;
+    scheduled = true;
+    // WebKit creates the thread on first use. Retry every 200 ms until it exists.
+    g_timeout_add(200, lower_filter_compile_thread_priority_cb, nullptr);
 }
 
 // Called when WebKit filter store save operation is completed
@@ -1282,6 +1320,51 @@ filter_list_process_metadata(const ProcessMetadataQuery& query)
             filter_store_save_ready_cb, // ready callback
             save_data // user_data
         );
+        lower_filter_compile_thread_priority();
+    });
+}
+
+namespace {
+struct SerialFilterListsRun {
+    std::weak_ptr<orion::bridge::ProfileWorld> profile_world{};
+    std::vector<FilterListMetadata> lists{};
+    std::map<std::string, orion::FilterListDto> db_filter_lists{};
+    std::vector<std::string> saved_ids{};
+    std::shared_ptr<SetupFilterListsState> state{};
+    bool force_update{};
+};
+}
+
+// WebKit compiles saved content filters one at a time on a single thread. Starting every list at
+// once only parks the parsed rules and JSON of the later lists in memory while they wait, so each
+// list is parsed and saved only after the previous one is finished.
+static void
+process_filter_lists_serially(std::shared_ptr<SerialFilterListsRun> run, size_t index)
+{
+    if (index >= run->lists.size()) return;
+
+    auto world = run->profile_world.lock();
+    auto factory_owner = world ? web_view_factory_for(*world) : nullptr;
+    auto* webview_factory = factory_owner.get();
+    if (!webview_factory || webview_factory->filter_store()->is_cancelling()) {
+        run->state->finish_all();
+        return;
+    }
+
+    auto item_state = std::make_shared<SetupFilterListsState>(SetupFilterListsState{
+        .remaining = 1,
+        .completion = [run, index] {
+            run->state->finish_one();
+            process_filter_lists_serially(run, index + 1);
+        },
+    });
+    filter_list_process_metadata({
+        .metadata = run->lists[index],
+        .db_filter_lists = run->db_filter_lists,
+        .state = item_state,
+        .force_update = run->force_update,
+        .webview_factory = webview_factory,
+        .saved_ids = run->saved_ids,
     });
 }
 
@@ -1418,16 +1501,14 @@ setup_filter_lists_impl(
             }
             remove_unknown_or_disabled_webkit_filters(webview_factory, saved_ids, known_enabled_db_filter_ids);
 
-            for (const FilterListMetadata& metadata : filter_lists_to_process) {
-                filter_list_process_metadata({
-                    .metadata = metadata,
-                    .db_filter_lists = db_filter_lists,
-                    .state = state,
-                    .force_update = force_update,
-                    .webview_factory = webview_factory,
-                    .saved_ids = saved_ids,
-                });
-            }
+            process_filter_lists_serially(std::make_shared<SerialFilterListsRun>(SerialFilterListsRun{
+                .profile_world = profile_world,
+                .lists = filter_lists_to_process,
+                .db_filter_lists = db_filter_lists,
+                .saved_ids = saved_ids,
+                .state = state,
+                .force_update = force_update,
+            }), 0);
         });
     });
 }
