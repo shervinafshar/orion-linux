@@ -7,6 +7,17 @@ on:
   push:
     branches: [daily]
   workflow_dispatch:
+    inputs:
+      history_branch:
+        description: >
+          Test hook: also store the benchmark rows on this throwaway branch (not perf-history).
+          Leave empty for normal runs. Runs on daily always store to perf-history.
+        required: false
+        default: ''
+
+# Only the history step writes, and only to the perf-history branch (or a test branch).
+permissions:
+  contents: write
 
 concurrency:
   group: daily-binary-${{ github.ref }}
@@ -103,6 +114,52 @@ jobs:
           echo "|---|---|---|---|---|---|---|---|---|"
           sed 's/,/ | /g; s/^/| /; s/$/ |/' perf-results.csv
         } >> "$GITHUB_STEP_SUMMARY"
+
+    # Keeps every benchmark row, with the machine context, in perf-history.csv on the
+    # perf-history branch (see docs/perf/README.md). Runs for pushes to daily, and for a dispatch
+    # that names a test branch in history_branch. Never touches daily.
+    - name: Store perf history
+      if: >
+        always() && hashFiles('perf-results.csv') != '' && (github.ref == 'refs/heads/daily' ||
+        (github.event_name == 'workflow_dispatch' && inputs.history_branch != '' &&
+        inputs.history_branch != 'perf-history' && inputs.history_branch != 'daily'))
+      continue-on-error: true
+      timeout-minutes: 5
+      env:
+        TEST_BRANCH: ${{ inputs.history_branch }}
+        RUNNER_LABEL: nscloud-ubuntu-26.04-amd64-8x16
+      run: |
+        BRANCH=perf-history
+        if [ "$GITHUB_REF" != refs/heads/daily ]; then BRANCH=$TEST_BRANCH; fi
+        if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]*$'; then
+          echo "bad history branch name" >&2
+          exit 1
+        fi
+        # One line of text, no commas, so the CSV stays simple.
+        clean() { tr -s ',\n' '  ' | sed 's/^ *//; s/ *$//'; }
+        CPU=$(awk -F: '/^model name/{print $2; exit}' /proc/cpuinfo | clean)
+        CORES=$(nproc)
+        MEM=$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)
+        KERNEL=$(uname -r | clean)
+        WEBKIT=$(pkg-config --modversion webkitgtk-6.0 2>/dev/null || dpkg-query -W -f '${Version}' libwebkitgtk-6.0-4 2>/dev/null || echo unknown)
+        WESTON=$(weston --version 2>/dev/null | awk '{print $2; exit}')
+        WESTON=${WESTON:-$(dpkg-query -W -f '${Version}' weston 2>/dev/null || echo unknown)}
+        # The benchmark runs the app with the default WebKit sandbox, which needs bwrap to work.
+        if [ -n "${WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS:-}" ]; then
+          SANDBOX=disabled
+        elif bwrap --unshare-user --ro-bind / / true 2>/dev/null; then
+          SANDBOX=bwrap-ok
+        else
+          SANDBOX=bwrap-failed
+        fi
+        TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        SHA=$(git rev-parse --short HEAD)
+        CTX="$TS,$SHA,$GITHUB_RUN_ID,$GITHUB_RUN_ATTEMPT,$GITHUB_REF_NAME,$RUNNER_LABEL,$CPU,$CORES,$MEM,$KERNEL,$WEBKIT,$WESTON,$SANDBOX"
+        # perf-results.csv columns: date,label,machine,mode,... Keep machine and the rest.
+        awk -F, -v ctx="$CTX" '{ printf "%s", ctx; for (i = 3; i <= NF; i++) printf ",%s", $i; print "" }' \
+          perf-results.csv > perf-history-rows.csv
+        cat perf-history-rows.csv
+        scripts/perf-history-append.sh perf-history-rows.csv "$BRANCH"
 
     - uses: actions/upload-artifact@v4
       if: always() && hashFiles('perf-results.csv') != ''

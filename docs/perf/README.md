@@ -32,3 +32,47 @@ filter lists, and `warm` is the second launch.
 - Rows for `8f5866b` and `fdb7dcc` were measured on the same VM (4 cores, headless weston with
   the pixman renderer) on 2026-12-23. `fdb7dcc` adds PR #52 (one list at a time, compile thread at
   nice 10).
+
+## CI history (`perf-history` branch)
+
+Every CI benchmark row is kept for good in `perf-history.csv` on the `perf-history` branch.
+Each push to `daily` runs the benchmark and the "Store perf history" step appends its rows with
+`scripts/perf-history-append.sh`. The commit is made by `github-actions[bot]`, carries
+`[skip ci]`, and lands only on `perf-history`, never on `daily`. PR runs and dispatches from
+feature branches store nothing. Parallel runs retry with a fresh fetch, up to 6 times. The step
+is `continue-on-error`, so a failed push never fails the build.
+
+Read it with `git fetch origin perf-history` and then
+`git show origin/perf-history:perf-history.csv`.
+
+Columns, in order:
+
+| Column | Meaning |
+|---|---|
+| `ts_utc` | Date and time (UTC) of the append. Seed rows from the VM have a date only |
+| `sha` | Short commit sha of the benchmarked build |
+| `run_id`, `run_attempt` | Workflow run id and attempt number |
+| `branch` | Branch the run was on |
+| `runner` | Runner label (the shape, for example 8x16) |
+| `cpu_model`, `cpu_cores`, `mem_mb` | From `/proc/cpuinfo`, `nproc` and `/proc/meminfo` |
+| `kernel`, `webkitgtk`, `weston` | `uname -r`, `pkg-config --modversion webkitgtk-6.0` (dpkg as fallback), `weston --version` |
+| `sandbox` | `bwrap-ok` when bubblewrap can create namespaces, `bwrap-failed` when not, `disabled` when the WebKit sandbox is switched off |
+| `machine` and the rest | The columns of `perf-bench.sh`, as in the table above |
+
+`unknown` means the value was not recorded. The first 20 rows are seed rows: the 12 VM rows from
+`results.csv` (machine `ubuntu-on-parallels`, 4 cores, headless weston with pixman, no other
+context kept; `ts_utc` is the date only) and the 8 CI rows from runs 51377043256 and 51382838142
+(runner shape 8x16, CPU and versions not recorded, `ts_utc` is the run start time).
+
+Compare runs only when `cpu_model` and `cpu_cores` match. To print the median per commit and mode
+for one CPU model:
+
+```bash
+git show origin/perf-history:perf-history.csv | scripts/perf-history-summary.sh "EPYC"
+```
+
+The filter is a case-insensitive part of the `cpu_model` text; leave it out or use `-` for all rows.
+The columns are `n` (rows in the median), RSS in MB, CPU seconds at 10 s and idle ticks per 10 s.
+
+To test the append path from a feature branch, dispatch "Daily binary" with `history_branch` set
+to a throwaway name, then delete that branch. Setting it to `perf-history` or `daily` is ignored.
