@@ -161,6 +161,7 @@ private:
     std::atomic<bool> m_pump_stopped{false}; // set in async_cb before uv_stop() on main loop
     std::atomic<ThreadType> m_thread_type;
     uv_timer_t m_ui_timer;                        // only relevant for the main run loop
+    bool m_ui_timer_initialized = false;          // false when a GLib source drives the loop instead
     bool m_stop_queue = false;                    // used to stop the run loop when all queues are empty
     std::function<void()> m_on_stop_main_loop_cb; // callback to be called when the main loop stops
     std::function<void()> m_wakeup_hook;           // optional; called inside wakeup() when not stopped
