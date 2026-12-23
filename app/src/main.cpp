@@ -56,6 +56,62 @@ iteration_cb(void* user_data)
     return orion_app_is_running(ORION_APP(data->app));
 }
 
+// GSource that lets the GTK main context drive the core run loop (libuv) instead of a libuv
+// timer polling GLib. The libuv backend fd and its next timer deadline are handed to GLib, so
+// the main thread blocks in poll() until a GTK event, a libuv timer, or a job posted from
+// another thread (uv_async_send writes to the backend fd's eventfd) needs attention.
+struct UvSource {
+    GSource base;
+    orion::RunLoop* loop;
+    gpointer fd_tag;
+    bool stopped;
+};
+
+static gboolean
+uv_source_prepare(GSource* source, gint* timeout)
+{
+    *timeout = static_cast<UvSource*>(static_cast<void*>(source))->loop->backend_timeout_ms();
+    return *timeout == 0;
+}
+
+static gboolean
+uv_source_check(GSource* source)
+{
+    auto self = static_cast<UvSource*>(static_cast<void*>(source));
+    return g_source_query_unix_fd(source, self->fd_tag) != 0 || self->loop->backend_timeout_ms() == 0;
+}
+
+static gboolean
+uv_source_dispatch(GSource* source, GSourceFunc, gpointer)
+{
+    auto self = static_cast<UvSource*>(static_cast<void*>(source));
+    if (!self->loop->pump()) {
+        self->stopped = true; // run loop stopped, its on-stop callback has already run
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static GSourceFuncs uv_source_funcs = { uv_source_prepare, uv_source_check, uv_source_dispatch, nullptr, nullptr, nullptr };
+
+// Blocks in the GTK main context until the core run loop has stopped.
+static void
+run_gtk_driven_run_loop(GMainContext* context)
+{
+    auto source = static_cast<GSource*>(g_source_new(&uv_source_funcs, sizeof(UvSource)));
+    auto self = static_cast<UvSource*>(static_cast<void*>(source));
+    self->loop = orion::tls_run_loop();
+    self->stopped = false;
+    self->fd_tag = g_source_add_unix_fd(source, self->loop->backend_fd(), G_IO_IN);
+    g_source_attach(source, context);
+
+    while (!self->stopped) {
+        g_main_context_iteration(context, true);
+    }
+
+    g_source_destroy(source);
+    g_source_unref(source);
+}
+
 static orion::Error
 init(int argc, char** argv, char** envp, int* exit_status)
 {
@@ -270,7 +326,10 @@ init(int argc, char** argv, char** envp, int* exit_status)
         data.app = app;
 
         core_api->set_iteration(iteration_cb, &data, std::chrono::milliseconds{1});
-        core_api->start_run_loop();
+        // The iteration callback is still registered because orion_app_quit() runs it one last time,
+        // but the loop is driven by GLib (see UvSource), not polled by a libuv timer.
+        core_api->prepare_run_loop();
+        run_gtk_driven_run_loop(context);
 
         orion_app_cleanup(ORION_APP(app));
     }

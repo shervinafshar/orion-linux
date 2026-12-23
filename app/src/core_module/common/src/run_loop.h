@@ -115,6 +115,13 @@ public:
     // after which the on-stop callback has already fired — do not pump again.
     bool pump();
 
+    // For embedding the loop in a foreign event loop (e.g. GLib) instead of polling pump():
+    // poll backend_fd() for readability and wake up after backend_timeout_ms() milliseconds
+    // (-1 = no timeout, 0 = work is pending now), then call pump().
+    // Both are only meaningful on the thread that owns the loop.
+    int backend_fd() const { return uv_backend_fd(&m_loop); }
+    int backend_timeout_ms() const { return uv_backend_timeout(&m_loop); }
+
     Error request_stop_main(std::function<void()> cb);
 
     void dispatch(std::shared_ptr<Job> job);
