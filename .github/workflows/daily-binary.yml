@@ -13,7 +13,7 @@ on:
         default: linux-system-webkit-release
 
 concurrency:
-  group: daily-binary-${{ github.ref }}
+  group: daily-binary-${{ github.ref }}-${{ inputs.preset }}
   cancel-in-progress: true
 
 jobs:
