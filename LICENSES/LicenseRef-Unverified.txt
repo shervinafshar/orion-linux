@@ -1,0 +1,6 @@
+Placeholder: licence not verified.
+
+Files marked LicenseRef-Unverified are bundled assets whose origin and licence
+have not been confirmed. This is not a licence grant. Do not assume any terms
+for these files. Replace this marker with the real SPDX identifier once the
+source is known.
