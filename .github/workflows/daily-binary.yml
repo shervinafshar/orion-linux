@@ -7,6 +7,10 @@ on:
   push:
     branches: [daily]
   workflow_dispatch:
+    inputs:
+      preset:
+        description: CMake preset to build
+        default: linux-system-webkit-release
 
 concurrency:
   group: daily-binary-${{ github.ref }}
@@ -21,6 +25,7 @@ jobs:
       # Without a UTF-8 locale CMake fails to extract the Go toolchain archive
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
+      PRESET: ${{ inputs.preset || 'linux-system-webkit-release' }}
 
     steps:
     - name: Install dependencies
@@ -39,22 +44,22 @@ jobs:
         submodules: recursive
 
     - name: Configure
-      run: cmake --preset linux-system-webkit-release
+      run: cmake --preset $PRESET
 
     # 6 jobs, not the default 10: the generated webkit_bridge_v2_impl.cpp
     # needs several GB at -O3 and the 16 GB runner ran out of memory.
     - name: Build
-      run: cmake --build --preset linux-system-webkit-release --parallel 6
+      run: cmake --build --preset $PRESET --parallel 6
 
     - name: Test
-      run: ctest --test-dir build/linux-system-webkit-release --output-on-failure
+      run: ctest --test-dir build/$PRESET --output-on-failure
 
     # A folder that runs from anywhere: the app plus its own shared
     # libraries, with RUNPATH pointing next to the binary. System libraries
     # (GTK, libadwaita, WebKitGTK) come from the machine it runs on.
     - name: Package
       run: |
-        B=build/linux-system-webkit-release
+        B=build/$PRESET
         OUT=orion-daily-linux-x86_64
         mkdir -p "$OUT/lib"
         cp "$B/app/oriongtk" "$OUT/"
@@ -74,6 +79,6 @@ jobs:
 
     - uses: actions/upload-artifact@v4
       with:
-        name: orion-daily-linux-x86_64
+        name: orion-daily-linux-x86_64${{ inputs.preset && format('-{0}', inputs.preset) || '' }}
         path: orion-daily-linux-x86_64.tar.gz
         retention-days: 14

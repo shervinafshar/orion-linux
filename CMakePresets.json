@@ -164,6 +164,19 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "ORION_SYSTEM_WEBKIT": "ON"
             }
+        },
+        {
+            "name": "linux-system-webkit-release-lto",
+            "inherits": [
+                "linux-system-webkit-release"
+            ],
+            "displayName": "System WebKitGTK Release (LTO, smaller binaries)",
+            "cacheVariables": {
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+                "CMAKE_CXX_FLAGS": "-ffunction-sections -fdata-sections -fvisibility-inlines-hidden",
+                "CMAKE_EXE_LINKER_FLAGS": "-Wl,--as-needed -Wl,--gc-sections -Wl,-O1",
+                "CMAKE_SHARED_LINKER_FLAGS": "-Wl,--as-needed -Wl,--gc-sections -Wl,-O1"
+            }
         }
     ],
     "buildPresets": [
@@ -275,6 +288,14 @@
             "name": "linux-system-webkit-release",
             "configurePreset": "linux-system-webkit-release",
             "displayName": "System WebKitGTK Release"
+        },
+        {
+            "inherits": [
+                "main"
+            ],
+            "name": "linux-system-webkit-release-lto",
+            "configurePreset": "linux-system-webkit-release-lto",
+            "displayName": "System WebKitGTK Release (LTO)"
         }
     ]
 }
