@@ -267,6 +267,7 @@ add_executable(${APPLICATION_COMMAND}
   src/window/scaled_container/popover_listview_container.cpp
   src/content_block/embedded_filter_lists.cpp
   src/content_block/filter_store.cpp
+  src/content_block/first_window_gate.cpp
   src/global_core_api.cpp
 )
 

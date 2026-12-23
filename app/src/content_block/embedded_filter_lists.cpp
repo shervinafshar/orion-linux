@@ -23,6 +23,7 @@
 #include "util/ref_util.h"
 #include "util/file_util.h"
 #include "content_block/filter_store.h"
+#include "content_block/first_window_gate.h"
 #include "webextensions/webview_factory_host.h"
 #include "app.h"
 #include <core_module/core/settings.h>
@@ -1186,6 +1187,22 @@ filter_list_process_metadata(const ProcessMetadataQuery& query)
         metadata.name.c_str(),
         metadata.is_website_specific);
 
+    // Parsing and compiling are CPU heavy and only needed from here on, so on a fresh profile they
+    // wait until the first window is on screen (or a short timeout). Nothing is pending in the
+    // filter store while waiting, so teardown does not have to cancel anything: the profile world
+    // and the cancelling flag are checked again when the work starts. Pages opened in the meantime
+    // get the filter when it is saved (filter_store_save_ready_cb reloads it in all open webviews).
+    run_after_first_window(
+    [metadata=metadata,filter_list,data_to_parse,content_version,content_hash,profile_world,started_at,
+     state=query.state]{
+    auto start_world = profile_world.lock();
+    auto start_factory_owner = start_world ? web_view_factory_for(*start_world) : nullptr;
+    auto* webview_factory = start_factory_owner.get();
+    if (!webview_factory || webview_factory->filter_store()->is_cancelling()) {
+        state->finish_one();
+        return;
+    }
+
     std::shared_ptr<orion::StopCancellable> stop_cancellable
         = get_filter_store_cancellable(webview_factory);
 
@@ -1201,7 +1218,7 @@ filter_list_process_metadata(const ProcessMetadataQuery& query)
     // Load must not be called on main thread, it is slow (and CPU-bound)
     global_core_api->parse_filter_list(load_query,
     // copy metadata to avoid overriding it in the loop before callback is called
-    [metadata=metadata,content_version,content_hash,profile_world,started_at,state=query.state]
+    [metadata=metadata,content_version,content_hash,profile_world,started_at,state]
     (orion::LoadFilterListReply reply){
         auto world = profile_world.lock();
         if (!world) {
@@ -1321,6 +1338,7 @@ filter_list_process_metadata(const ProcessMetadataQuery& query)
             save_data // user_data
         );
         lower_filter_compile_thread_priority();
+    });
     });
 }
 
