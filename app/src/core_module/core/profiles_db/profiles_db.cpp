@@ -35,6 +35,12 @@ ProfilesDb::open(const std::string& path)
 {
     VERIFY(ensure_parent_directories(path));
     VERIFY(m_db->open(path));
+    // profiles.db takes a commit for every history visit, title change, favicon link and tab state
+    // change (about 6.5 per page visit). NORMAL in WAL mode removes the fsync from each of those
+    // commits. An app crash loses nothing; a power cut can lose the last few commits but never
+    // corrupts the file. Passwords are not stored here (they live in the system secret store;
+    // password_items only holds ids and order).
+    VERIFY(m_db->set_synchronous(Db::Synchronous::normal));
     VERIFY(m_extension_session_storage_db->open(":memory:"));
     VERIFY(m_extension_session_storage_db->exec(R"(
         CREATE TABLE extension_storage_areas (

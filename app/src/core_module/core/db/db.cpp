@@ -17,6 +17,15 @@ Db::create()
 }
 
 Error
+Db::set_synchronous(Synchronous mode)
+{
+    // Cannot be changed inside a transaction; SQLite silently ignores it there.
+    VERIFY(exec(mode == Synchronous::normal ? "PRAGMA synchronous = NORMAL;" : "PRAGMA synchronous = FULL;"));
+    m_synchronous = mode;
+    SUCCEED();
+}
+
+Error
 Db::open(const std::string& path)
 {
     VERIFY(open(path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE));
@@ -46,8 +55,8 @@ Db::open(const std::string& path, int flags)
     VERIFY(exec("PRAGMA journal_mode = WAL;"));   // better concurrency and performance (can still DROP/CREATE indexes mid-TX so DELETE mode not needed)
     //VERIFY(exec("PRAGMA journal_mode = DELETE;"));   // can DROP/CREATE indexes mid-TX, but less performant than WAL mode
     
-    VERIFY(exec("PRAGMA synchronous = FULL;"));   // slower, but very durable and safe
-    //VERIFY(exec("PRAGMA synchronous = NORMAL;")); // faster but less durable than FULL mode
+    // FULL by default: slower, but very durable and safe. Callers may lower it with set_synchronous().
+    VERIFY(set_synchronous(Synchronous::full));
     //VERIFY(exec("PRAGMA synchronous = OFF;")); // fastest, but not durable (can lose data on crash)
 
     VERIFY(exec("PRAGMA temp_store = MEMORY;"));  // faster temp tables (used for sorting, etc.), uses RAM

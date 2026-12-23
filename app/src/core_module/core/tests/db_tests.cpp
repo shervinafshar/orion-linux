@@ -888,6 +888,38 @@ applied_migrations(const std::shared_ptr<Db>& db)
 }
 
 std::string
+test_db_set_synchronous_and_migrator_restores_it()
+{
+    TempDir dir;
+    auto db = Db::create();
+    CHECK_OK(db->open((dir.path / "sync.db").string()));
+    CHECK(db->synchronous() == Db::Synchronous::full);
+
+    CHECK_OK(db->set_synchronous(Db::Synchronous::normal));
+    int64_t sync = -1;
+    CHECK_OK(db->query_integer("PRAGMA synchronous;", {}, &sync));
+    CHECK(sync == 1); // NORMAL
+    CHECK(db->synchronous() == Db::Synchronous::normal);
+
+    // The migrator lowers it while it runs and must restore the owner's mode, not FULL.
+    {
+        DbMigrator migrator(db, sample_migrations());
+        CHECK_OK(migrator.migrate_to_latest());
+    }
+    CHECK_OK(db->query_integer("PRAGMA synchronous;", {}, &sync));
+    CHECK(sync == 1);
+
+    CHECK_OK(db->set_synchronous(Db::Synchronous::full));
+    {
+        DbMigrator migrator(db, sample_migrations());
+        CHECK_OK(migrator.migrate_to_latest());
+    }
+    CHECK_OK(db->query_integer("PRAGMA synchronous;", {}, &sync));
+    CHECK(sync == 2); // FULL
+    return {};
+}
+
+std::string
 test_migrator_applies_all_and_records_them()
 {
     auto db = open_memory_db();
@@ -1077,6 +1109,7 @@ main(int argc, char** argv)
         {"db_open_failure", test_db_open_failure},
         {"db_is_not_open_after_failed_open", test_db_is_not_open_after_failed_open},
         {"db_open_sets_pragmas", test_db_open_sets_pragmas},
+        {"db_set_synchronous_and_migrator_restores_it", test_db_set_synchronous_and_migrator_restores_it},
         {"db_data_persists_across_reopen", test_db_data_persists_across_reopen},
         {"db_exec_multiple_statements_and_rows_affected", test_db_exec_multiple_statements_and_rows_affected},
         {"db_exec_empty_and_whitespace_sql", test_db_exec_empty_and_whitespace_sql},

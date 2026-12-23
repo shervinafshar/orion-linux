@@ -125,6 +125,22 @@ test_open_creates_parent_directories_and_migrate_is_idempotent()
     return {};
 }
 
+// profiles.db runs with synchronous = NORMAL, also after the migrations ran (they set NORMAL
+// themselves and restore the owner's mode).
+std::string
+test_profiles_db_uses_synchronous_normal_after_migrate()
+{
+    TempDir dir;
+    Error err;
+    auto db = open_migrated(dir, &err);
+    CHECK_OK(err);
+    int64_t sync = -1;
+    CHECK_OK(db->db()->query_integer("PRAGMA synchronous;", {}, &sync));
+    CHECK(sync == 1); // NORMAL
+    CHECK(db->db()->synchronous() == Db::Synchronous::normal);
+    return {};
+}
+
 std::string
 test_reopen_existing_database()
 {
@@ -240,6 +256,7 @@ main()
     const std::vector<TestCase> tests = {
         {"migration_list_is_well_formed", test_migration_list_is_well_formed},
         {"open_creates_parent_directories_and_migrate_is_idempotent", test_open_creates_parent_directories_and_migrate_is_idempotent},
+        {"profiles_db_uses_synchronous_normal_after_migrate", test_profiles_db_uses_synchronous_normal_after_migrate},
         {"reopen_existing_database", test_reopen_existing_database},
         {"window_and_tab_id_allocation_is_monotonic", test_window_and_tab_id_allocation_starts_at_one_and_increments},
         {"fix_old_migrations_renames_known_ids", test_fix_old_migrations_renames_known_ids},
