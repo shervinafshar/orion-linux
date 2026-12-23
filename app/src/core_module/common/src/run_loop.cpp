@@ -557,6 +557,7 @@ RunLoop::start_main(RunLoop* run_loop)
     if (run_loop->m_iteration_cb) {
         // UI (for example GLib + GTK)
         uv_timer_init(&run_loop->m_loop, &run_loop->m_ui_timer);
+        run_loop->m_ui_timer_initialized = true;
         arg.loop = &run_loop->m_loop;
         arg.iteration_cb = run_loop->m_iteration_cb;
         arg.iteration_cb_user_data = run_loop->m_iteration_cb_user_data;
@@ -632,10 +633,12 @@ RunLoop::stop()
             uv_thread_join(&thread);
         }
 
-        if (m_iteration_cb) {
-            // stop the UI timer
+        // The UI timer exists only when start_main() polled the UI. When a GLib source drives the
+        // loop through pump(), the timer was never initialized and must not be touched.
+        if (m_iteration_cb && m_ui_timer_initialized) {
             uv_timer_stop(&m_ui_timer);
             uv_close((uv_handle_t*)&m_ui_timer, NULL);
+            m_ui_timer_initialized = false;
         }
     }
 

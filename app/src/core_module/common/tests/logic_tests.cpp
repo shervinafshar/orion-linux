@@ -14,6 +14,10 @@
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#ifndef _WIN32
+#include <poll.h>
+#endif
 #include <vector>
 
 #include <src/coalesce.h>
@@ -822,6 +826,34 @@ test_observable_notify_delivers_args_and_filters()
     return {};
 }
 
+#ifndef _WIN32
+// A foreign event loop (GLib) blocks on backend_fd(); a wakeup from another thread must make it
+// readable, and pump() must drain it so an idle loop does not spin.
+std::string
+test_run_loop_backend_fd_wakes_on_cross_thread_wakeup()
+{
+    auto& loop = orion::RunLoop::current();
+    for (int i = 0; i < 10; ++i) {
+        loop.pump();
+    }
+    const int fd = loop.backend_fd();
+    CHECK_TRUE(fd >= 0);
+    CHECK_TRUE(loop.backend_timeout_ms() >= -1);
+    pollfd pfd{fd, POLLIN, 0};
+    CHECK_EQ(poll(&pfd, 1, 0), 0);
+
+    std::thread([&loop] { loop.wakeup(); }).join();
+    pfd.revents = 0;
+    CHECK_EQ(poll(&pfd, 1, 2000), 1);
+    CHECK_TRUE((pfd.revents & POLLIN) != 0);
+
+    loop.pump();
+    pfd.revents = 0;
+    CHECK_EQ(poll(&pfd, 1, 0), 0);
+    return {};
+}
+#endif
+
 std::string
 test_observable_notify_without_observers_and_void_args()
 {
@@ -1014,6 +1046,9 @@ main()
         {"observable_registration", test_observable_registration},
         {"observable_notify_delivers_args_and_filters", test_observable_notify_delivers_args_and_filters},
         {"observable_notify_without_observers_and_void_args", test_observable_notify_without_observers_and_void_args},
+#ifndef _WIN32
+        {"run_loop_backend_fd_wakes_on_cross_thread_wakeup", test_run_loop_backend_fd_wakes_on_cross_thread_wakeup},
+#endif
         {"json_unescape_char_resets_state_after_escape", test_json_unescape_char_resets_state_after_escape},
         {"json_array_to_csv_escaped_newline_then_b", test_json_array_to_csv_escaped_newline_then_b},
         {"json_unescape_char_unicode_escape", test_json_unescape_char_unicode_escape},
