@@ -15,7 +15,10 @@ concurrency:
 jobs:
   build:
     # Ubuntu 26.04 ships GTK >= 4.18, libadwaita >= 1.7 and WebKitGTK 6.0.
-    runs-on: nscloud-ubuntu-26.04-amd64-8x16
+    # Privileged, so the WebKit sandbox (bwrap) can set up its namespaces in the benchmark step.
+    runs-on:
+      - nscloud-ubuntu-26.04-amd64-8x16-with-features
+      - namespace-features:container.privileged=true
     env:
       DEBIAN_FRONTEND: noninteractive
       # Without a UTF-8 locale CMake fails to extract the Go toolchain archive
@@ -90,9 +93,7 @@ jobs:
         sudo apt-get install -y weston
         SHA=$(git rev-parse --short HEAD)
         export PERF_BENCH_CSV="$PWD/perf-results.csv"
-        # The runner container refuses bwrap (pivot_root), so the WebKit sandbox is off here, as in
-        # the extension smoke test. This changes the child process count, not the compile cost.
-        export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+        # No GPU on the runner.
         export LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo WEBKIT_DISABLE_DMABUF_RENDERER=1
         dbus-run-session -- scripts/perf-bench.sh "$PWD/orion-daily-linux-x86_64/oriongtk" "$SHA" 2
         {
