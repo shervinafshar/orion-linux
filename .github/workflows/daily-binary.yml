@@ -68,6 +68,8 @@ jobs:
         cp "$B/app/web-process-extensions/orion-web-process-extension.so" "$OUT/lib/web-process-extensions/"
         patchelf --set-rpath '$ORIGIN/lib' "$OUT/oriongtk"
         for f in "$OUT"/lib/*.so; do patchelf --set-rpath '$ORIGIN' "$f"; done
+        # Drop the symbol table and debug names (about 5 MB on oriongtk). Dynamic symbols stay.
+        strip --strip-unneeded "$OUT/oriongtk" "$OUT"/lib/*.so "$OUT"/lib/web-process-extensions/*.so
         git rev-parse --short HEAD > "$OUT/COMMIT"
         if ldd "$OUT/oriongtk" | grep "not found"; then exit 1; fi
         tar czf "$OUT.tar.gz" "$OUT"
