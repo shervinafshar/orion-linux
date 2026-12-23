@@ -120,11 +120,13 @@ DbMigrator::migrate_to_latest()
     // just means the migration is applied again on the next start, because the migration
     // and its row in the migrations table are written in the same transaction.
     // synchronous cannot be changed inside a transaction, so it is set here.
-    VERIFY(m_db->exec("PRAGMA synchronous = NORMAL;"));
+    // Afterwards the database goes back to the mode its owner chose, not always FULL.
     struct RestoreSync {
         Db* db;
-        ~RestoreSync() { (void)db->exec("PRAGMA synchronous = FULL;"); }
-    } restore_sync{m_db.get()};
+        Db::Synchronous mode;
+        ~RestoreSync() { (void)db->set_synchronous(mode); }
+    } restore_sync{m_db.get(), m_db->synchronous()};
+    VERIFY(m_db->exec("PRAGMA synchronous = NORMAL;"));
 
     // Apply each unapplied migration one by one, an error can occur otherwise
 	// when for example a single table is changed in multiple migrations.

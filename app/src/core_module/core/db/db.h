@@ -24,6 +24,13 @@ public:
     Error close();
     bool is_open() const;
 
+    // PRAGMA synchronous for this connection. open() sets FULL. In WAL mode NORMAL is safe against
+    // app crashes and never corrupts the database; on power loss or an OS crash it can lose the
+    // last commits. NORMAL saves one fsync per commit.
+    enum class Synchronous { full, normal };
+    Error set_synchronous(Synchronous mode);
+    Synchronous synchronous() const { return m_synchronous; }
+
     // Returns the path to the database file.
     const std::string& path() const { return m_path; }
     
@@ -131,6 +138,7 @@ private:
     
     std::string m_path;
     int m_flags = 0;
+    Synchronous m_synchronous = Synchronous::full;
     sqlite3* m_db = nullptr;
 };
 
