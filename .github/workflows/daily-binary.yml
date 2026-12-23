@@ -79,3 +79,29 @@ jobs:
         name: orion-daily-linux-x86_64
         path: orion-daily-linux-x86_64.tar.gz
         retention-days: 14
+
+    # Start-up, memory and CPU of the packaged binary (see docs/perf/README.md). Runner machines
+    # differ between runs, so compare rows only when the machine column matches. A failure here
+    # never fails the build.
+    - name: Benchmark
+      continue-on-error: true
+      timeout-minutes: 10
+      run: |
+        sudo apt-get install -y weston
+        SHA=$(git rev-parse --short HEAD)
+        export PERF_BENCH_CSV="$PWD/perf-results.csv"
+        scripts/perf-bench.sh "$PWD/orion-daily-linux-x86_64/oriongtk" "$SHA" 2
+        {
+          echo "### Perf benchmark for $SHA"
+          echo
+          echo "| date | label | machine | mode | peak RSS MB | CPU s at 10 s | idle ticks per 10 s | compile nice | children |"
+          echo "|---|---|---|---|---|---|---|---|---|"
+          sed 's/,/ | /g; s/^/| /; s/$/ |/' perf-results.csv
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      if: always() && hashFiles('perf-results.csv') != ''
+      with:
+        name: perf-results
+        path: perf-results.csv
+        retention-days: 90
