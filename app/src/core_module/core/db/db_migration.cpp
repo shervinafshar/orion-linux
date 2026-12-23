@@ -114,6 +114,18 @@ DbMigrator::migrate_to_latest()
     VERIFY(check_duplicates());
     trim_whitespace();
     
+    // Each migration commits in its own transaction. With synchronous=FULL every commit
+    // fsyncs the WAL (about 20 ms each), which made a fresh profile spend ~2 s migrating.
+    // In WAL mode NORMAL only risks losing the last commits on power loss. A lost commit
+    // just means the migration is applied again on the next start, because the migration
+    // and its row in the migrations table are written in the same transaction.
+    // synchronous cannot be changed inside a transaction, so it is set here.
+    VERIFY(m_db->exec("PRAGMA synchronous = NORMAL;"));
+    struct RestoreSync {
+        Db* db;
+        ~RestoreSync() { (void)db->exec("PRAGMA synchronous = FULL;"); }
+    } restore_sync{m_db.get()};
+
     // Apply each unapplied migration one by one, an error can occur otherwise
 	// when for example a single table is changed in multiple migrations.
 

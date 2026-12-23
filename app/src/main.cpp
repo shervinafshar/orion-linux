@@ -19,6 +19,7 @@
 #include <core/core_api.h>
 
 #include <common/src/log.h>
+#include <common/src/run_loop.h>
 #include <common/src/error.h>
 #include <common/src/file_system.h>
 #include <common/src/defer.h>
@@ -46,6 +47,10 @@ iteration_cb(void* user_data)
             // Safety measure to avoid some latency issues where this loop could steal execution time
             break;
         }
+    }
+
+    if (n > 0) {
+        orion::ui_iteration_report_activity();
     }
 
     return orion_app_is_running(ORION_APP(data->app));
