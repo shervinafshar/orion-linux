@@ -440,3 +440,17 @@ install(FILES
 )
 install(EXPORT orion_coreConfig NAMESPACE orion_core:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/orion_core)
 install(TARGETS orion_core)
+
+# Unit test for the JSON stored in the secret service by platform/libsecret.
+# Header-only code under test, so no libsecret, D-Bus or WebKit is involved.
+option(ORION_BUILD_CORE_TESTS "Build orion_core unit tests" ON)
+if(ORION_BUILD_CORE_TESTS)
+    add_executable(orion_password_items_json_tests core/tests/password_items_json_tests.cpp)
+    set_property(TARGET orion_password_items_json_tests PROPERTY CXX_STANDARD 20)
+    target_include_directories(orion_password_items_json_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
+    )
+    target_link_libraries(orion_password_items_json_tests PRIVATE orion_common)
+    add_test(NAME orion_password_items_json_tests COMMAND orion_password_items_json_tests)
+endif()
