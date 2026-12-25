@@ -146,7 +146,7 @@ RunLoop::~RunLoop()
     global_run_loop_count.fetch_sub(1, std::memory_order_relaxed);
 
     log_verbose("RunLoop::~RunLoop() [called on: %s] run loop thread type: %s",
-        to_string(tls_thread_type()).c_str(),
+        current_thread_name().c_str(), // not tls_thread_type(): the destructor may run on a thread with no run loop
         to_string(m_thread_type).c_str() // access to m_thread_type is safe here because it is atomic
     );
 }
