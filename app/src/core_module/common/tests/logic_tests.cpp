@@ -870,6 +870,23 @@ test_observable_notify_without_observers_and_void_args()
 }
 
 std::string
+test_run_loop_repository_skips_expired_run_loops()
+{
+    orion::RunLoopRepository repo;
+    auto live = repo.add(uv_thread_self(), orion::ThreadType::disk);
+    {
+        auto gone = repo.add(uv_thread_self(), orion::ThreadType::network);
+        CHECK_EQ(repo.all_run_loops().size(), (size_t)2);
+    } // `gone` expires; the repository holds only a weak_ptr
+    CHECK_EQ(repo.all_run_loops().size(), (size_t)1);
+    CHECK_TRUE(repo.any(orion::ThreadType::network) == nullptr);
+    CHECK_TRUE(repo.any(orion::ThreadType::disk) == live);
+    repo.remove(live.get()); // also purges the expired entry
+    CHECK_EQ(repo.all_run_loops().size(), (size_t)0);
+    return {};
+}
+
+std::string
 test_cross_thread_queue_wait_for_and_pop_applies_callback()
 {
     // pop(cb) and wait_for_and_pop(timeout, cb) apply the callback whether or not they had to wait.
@@ -1057,6 +1074,7 @@ main()
         {"cross_thread_queue_wait_for_and_pop_applies_callback", test_cross_thread_queue_wait_for_and_pop_applies_callback},
         {"uuid_v4_version_and_variant_bits", test_uuid_v4_version_and_variant_bits},
         {"single_thread_map", test_single_thread_map},
+        {"run_loop_repository_skips_expired_run_loops", test_run_loop_repository_skips_expired_run_loops},
     };
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).
