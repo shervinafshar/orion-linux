@@ -506,6 +506,7 @@ if(ORION_BUILD_CORE_TESTS)
         core/tests/browser_import_tests.cpp
         core/tests/small_logic_tests.cpp
         core/tests/download_display_name_tests.cpp
+        core/tests/password_items_json_tests.cpp
         core/bookmark_html_exporter.cpp
         core/bookmark_html_importer.cpp
         core/browser_import.cpp
@@ -524,6 +525,7 @@ if(ORION_BUILD_CORE_TESTS)
     target_include_directories(orion_core_import_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/core/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
     )
     target_compile_definitions(orion_core_import_tests PRIVATE _HAS_EXCEPTIONS=0 NOMINMAX=1)
     target_link_libraries(orion_core_import_tests PRIVATE orion_common sqlite3::sqlite3)
