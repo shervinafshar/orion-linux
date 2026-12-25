@@ -1,6 +1,39 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include "action_internal.h"
+#include "data_item/profiles_columnview_item.h"
+#include "util/action_util.h"
+#include "util/compatibility_mode.h"
+#include "util/container_util.h"
+#include "util/data_util.h"
+#include "util/dialog_util.h"
+#include "util/favorites_util.h"
+#include "util/file_util.h"
+#include "util/html_description_util.h"
+#include "util/menu_util.h"
+#include "util/profile_manager.h"
+#include "util/ref_util.h"
+#include "util/text_util.h"
+#include "window/about_dialog.h"
+#include "window/check_for_updates_dialog.h"
+#include "window/get_orion_plus_dialog.h"
+#include "window/main_window/main_window.h"
+#include "window/orion_webview_tabview_widgets/orion_webview_preview_window.h"
+#include "window/orion_webview_tabview_widgets/scripts/orion_internals_scripts.h"
+#include "window/popular_extensions_dialog.h"
+#include "window/profile_dialog.h"
+#include "window/quit_orion_dialog.h"
+#include "window/reset_orion_dialog.h"
+#include "window/settings_dialog.h"
+#include <adwaita.h>
+#include <common/src/log.h>
+#include <common/src/ptr_util.h>
+#include <common/src/string_util.h>
+#include <common/src/time_util.h>
+#include <common/src/uuid.h>
+#include <core/downloader.h>
+#include <core/settings.h>
+#include <glib/gi18n.h>
 
 namespace orion::gtk::main_window {
 

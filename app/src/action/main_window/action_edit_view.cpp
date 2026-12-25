@@ -1,6 +1,29 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include "action_internal.h"
+#include "util/action_util.h"
+#include "util/compatibility_mode.h"
+#include "util/container_util.h"
+#include "util/data_util.h"
+#include "util/dialog_util.h"
+#include "util/favorites_util.h"
+#include "util/file_util.h"
+#include "util/html_description_util.h"
+#include "util/menu_util.h"
+#include "util/profile_manager.h"
+#include "util/ref_util.h"
+#include "util/text_util.h"
+#include "window/bookmarks_dialog.h"
+#include "window/main_window/main_window.h"
+#include "window/orion_webview_tabview_widgets/scripts/orion_internals_scripts.h"
+#include <adwaita.h>
+#include <common/src/log.h>
+#include <common/src/ptr_util.h>
+#include <common/src/string_util.h>
+#include <common/src/time_util.h>
+#include <common/src/uuid.h>
+#include <core/downloader.h>
+#include <core/settings.h>
 
 namespace orion::gtk::main_window {
 

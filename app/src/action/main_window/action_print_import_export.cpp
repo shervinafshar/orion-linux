@@ -1,6 +1,16 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include "action_internal.h"
+#include "window/delete_csv_passwords_dialog.h"
+#include "window/export_profile_data_dialog.h"
+#include "window/import_csv_passwords_dialog.h"
+#include "window/import_html_bookmarks_dialog.h"
+#include "window/import_profile_data_dialog.h"
+#include "window/profile_dialog.h"
+#include <adwaita.h>
+#include <common/src/defer.h>
+#include <glib/gi18n.h>
+#include <gtk/gtkunixprint.h>
 
 namespace orion::gtk::main_window {
 

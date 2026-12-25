@@ -1,6 +1,15 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include "action_internal.h"
+#include "data_item/bookmarks_columnview_item.h"
+#include "data_item/history_columnview_item.h"
+#include "data_item/reading_list_columnview_item.h"
+#include "util/data_util.h"
+#include "window/add_bookmark_dialog.h"
+#include "window/editable_cell_widget/orion_editable_cell_entry.h"
+#include <adwaita.h>
+#include <common/src/defer.h>
+#include <glib/gi18n.h>
 
 namespace orion::gtk::main_window {
 

@@ -1,6 +1,12 @@
 #define ENABLE_VERBOSE_LOGS 0
 
 #include "action_internal.h"
+#include "window/customize_toolbar_dialog.h"
+#include "window/import_from_url_dialog.h"
+#include "window/summary_unavailable_dialog.h"
+#include <adwaita.h>
+#include <common/src/defer.h>
+#include <rfl.hpp>
 
 namespace orion::gtk::main_window {
 
