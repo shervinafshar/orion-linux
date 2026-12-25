@@ -70,7 +70,9 @@ struct UvSource {
 static gboolean
 uv_source_prepare(GSource* source, gint* timeout)
 {
-    *timeout = static_cast<UvSource*>(static_cast<void*>(source))->loop->backend_timeout_ms();
+    auto self = static_cast<UvSource*>(static_cast<void*>(source));
+    if (self->stopped) { *timeout = -1; return FALSE; }
+    *timeout = self->loop->backend_timeout_ms();
     return *timeout == 0;
 }
 
@@ -78,6 +80,7 @@ static gboolean
 uv_source_check(GSource* source)
 {
     auto self = static_cast<UvSource*>(static_cast<void*>(source));
+    if (self->stopped) return FALSE;
     return g_source_query_unix_fd(source, self->fd_tag) != 0 || self->loop->backend_timeout_ms() == 0;
 }
 
@@ -86,16 +89,19 @@ uv_source_dispatch(GSource* source, GSourceFunc, gpointer)
 {
     auto self = static_cast<UvSource*>(static_cast<void*>(source));
     if (!self->loop->pump()) {
-        self->stopped = true; // run loop stopped, its on-stop callback has already run
+        // The run loop is stopped and destroyed, its on-stop callback has already run (it quits
+        // the GApplication). The loop's fd is closed, so the source must not poll it again.
+        self->stopped = true;
+        return G_SOURCE_REMOVE;
     }
     return G_SOURCE_CONTINUE;
 }
 
 static GSourceFuncs uv_source_funcs = { uv_source_prepare, uv_source_check, uv_source_dispatch, nullptr, nullptr, nullptr };
 
-// Blocks in the GTK main context until the core run loop has stopped.
-static void
-run_gtk_driven_run_loop(GMainContext* context)
+// Attaches the source to the context. The caller owns the returned reference.
+static GSource*
+attach_uv_source(GMainContext* context)
 {
     auto source = static_cast<GSource*>(g_source_new(&uv_source_funcs, sizeof(UvSource)));
     auto self = static_cast<UvSource*>(static_cast<void*>(source));
@@ -103,13 +109,7 @@ run_gtk_driven_run_loop(GMainContext* context)
     self->stopped = false;
     self->fd_tag = g_source_add_unix_fd(source, self->loop->backend_fd(), G_IO_IN);
     g_source_attach(source, context);
-
-    while (!self->stopped) {
-        g_main_context_iteration(context, true);
-    }
-
-    g_source_destroy(source);
-    g_source_unref(source);
+    return source;
 }
 
 static orion::Error
@@ -237,25 +237,14 @@ init(int argc, char** argv, char** envp, int* exit_status)
 #endif
 
     // Sets the ref count to 1
-	GApplication* app = G_APPLICATION(orion_app_new());
+    GApplication* app = G_APPLICATION(orion_app_new());
     orion::log_verbose("main: app_ref_count=%u", G_OBJECT(app)->ref_count);
 
-    // We have to replace GLib's g_application_run(app, argc, argv) call with
-    // our custom setup because we want to use our own run loop that controls
-    // the UI GLib loop. By default, GLib application does not need argc or
-    // argv parameters so there is no need to pass them to GLib at the moment.
-
-    // The issue is that g_application_run is the only method that unregisters
-    // the application and which sets private is_registered flag to FALSE.
-    // That is probably the only way to reset this flag after g_application_register
-    // call sets it to TRUE. Also, g_object_new sets ref count to 1. Calling
-    // g_application_register increments GObject ref count, setting it to 2.
-    // Now, when trying to g_object_unref 2 times to destroy the application
-    // (and calling its finalize method), a warning is emitted because
-    // the internal is_registered flag is still TRUE.
-
-    // Initialize the application (mimics g_application_run's startup).
-    // This bumps the ref count by 1 only if the app object is a primary instance
+    // g_application_register() decides whether this is the primary instance. It is called here
+    // (not only inside g_application_run) because a remote instance must forward its resolved
+    // arguments through the "remote-activate" action instead of running a main loop. The
+    // later g_application_run() call finds the app already registered and unregisters it
+    // when the loop ends.
     GError* err = NULL;
     gboolean success = g_application_register(app, NULL /* cancellable */, &err);
     if (!success) {
@@ -289,11 +278,11 @@ init(int argc, char** argv, char** envp, int* exit_status)
     }
     else
     {
+        // Drops the last reference once g_application_run() has unregistered the app
+        // (which releases the reference taken by the registration) and finalizes it.
         defer([app]{
             orion::log_verbose("main: app_ref_count=%u", G_OBJECT(app)->ref_count);
             g_object_unref(app);
-            // Mostly vanity, the app object will still leak because we would need to call
-            // another g_object_unref to destroy it here.
         });
 
         global_core_api = orion::CoreApi::create(APPLICATION_COMMAND); //intentionally passing APPLICATION_COMMAND for a more natural data path inside webkit
@@ -306,19 +295,11 @@ init(int argc, char** argv, char** envp, int* exit_status)
         core_api->set_downloader_factory(orion::app_downloader_factory());
 
         VERIFY(core_api->init());
-        
+
         orion_app_startup(ORION_APP(app));
-        // Emits "activate" signal
-        g_application_activate(app);
         orion_app_open_uris(ORION_APP(app), uris);
         orion_app_open_web_app(ORION_APP(app), web_app);
 
-        if (exit_status) {
-            *exit_status = EXIT_SUCCESS; // hard-coded at the moment
-        }
-
-        // Get the default GMainContext. There should be no need to destroy it, from documentation:
-        // "The data is owned by the called function."
         GMainContext* context = g_main_context_default();
 
         IterationData data{};
@@ -326,15 +307,31 @@ init(int argc, char** argv, char** envp, int* exit_status)
         data.app = app;
 
         core_api->set_iteration(iteration_cb, &data, std::chrono::milliseconds{1});
-        // The iteration callback is still registered because orion_app_quit() runs it one last time,
-        // but the loop is driven by GLib (see UvSource), not polled by a libuv timer.
+        // The iteration callback is only called once more by orion_app_quit(); the loop is
+        // driven by GLib (see UvSource), not polled by a libuv timer.
         core_api->prepare_run_loop();
-        run_gtk_driven_run_loop(context);
+        GSource* uv_source = attach_uv_source(context);
+
+        // GApplication quits when its use count drops to zero, and no window exists yet (the
+        // first one is created asynchronously). The hold keeps it running until
+        // orion_app_quit() calls g_application_quit().
+        g_application_hold(app);
+
+        // argv is not passed on: GApplication would reject file arguments, and they were
+        // already handled above. This emits "activate", runs the main loop until
+        // g_application_quit(), then emits "shutdown" and unregisters the app.
+        char* run_argv[] = { argc > 0 ? argv[0] : const_cast<char*>(APPLICATION_COMMAND), nullptr };
+        int run_status = g_application_run(app, 1, run_argv);
+
+        g_source_destroy(uv_source);
+        g_source_unref(uv_source);
 
         orion_app_cleanup(ORION_APP(app));
-    }
 
-    
+        if (exit_status) {
+            *exit_status = run_status;
+        }
+    }
 
     SUCCEED();
 }
