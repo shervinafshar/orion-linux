@@ -314,7 +314,6 @@ target_compile_options(orion_core
       -Werror
       -Wno-unused-parameter
       -Wno-unused-function
-      -Wno-unused-variable
       -Wno-maybe-uninitialized
       -fexceptions
       -fPIC
@@ -357,7 +356,6 @@ target_compile_options(orion_core_interface
       -Werror
       -Wno-unused-parameter
       -Wno-unused-function
-      -Wno-unused-variable
       -Wno-maybe-uninitialized
       -fexceptions
       -fPIC
