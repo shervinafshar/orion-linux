@@ -24,7 +24,7 @@ set(APPLICATION_SUMMARY "Orion Web Browser by DoublOne Studios")
 set(APPLICATION_HOMEPAGE "https://github.com/DoublOne-Studios/orion-linux")
 set(APPLICATION_BUGTRACKER "https://github.com/DoublOne-Studios/orion-linux/issues")
 
-set(APPICATION_SCREENSHOTS
+set(APPLICATION_SCREENSHOTS
     "https://storage.googleapis.com/prod-kagi-lab-kagi-cms/Orion_StartPage_system.png"
     "https://storage.googleapis.com/prod-kagi-lab-kagi-cms/Orion_Kagi_dark.png"
     "https://storage.googleapis.com/prod-kagi-lab-kagi-cms/Orion_Settings_dark.png"

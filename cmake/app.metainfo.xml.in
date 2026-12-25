@@ -16,7 +16,7 @@
 	<url type="homepage">${APPLICATION_HOMEPAGE}</url>
 	<url type="bugtracker">${APPLICATION_BUGTRACKER}</url>
 	<screenshots>
-		${APPICATION_SCREENSHOTS_RESULT}
+		${APPLICATION_SCREENSHOTS_RESULT}
 	</screenshots>
 	<categories>
 		<category>Network</category>
