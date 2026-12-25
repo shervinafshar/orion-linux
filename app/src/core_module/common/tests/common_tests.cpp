@@ -11,6 +11,7 @@
 #include <src/crypto_test.h>
 #include <src/enum_reflect_test.h>
 #include <src/punycode_test.h>
+#include <src/run_loop.h>
 
 namespace {
 
@@ -25,6 +26,35 @@ from_error(const orion::Error& err)
     return err ? err.to_string() : std::string();
 }
 
+std::string
+run_loop_repository_skips_expired_impl()
+{
+    orion::RunLoopRepository repo;
+    auto live = repo.add(uv_thread_self(), orion::ThreadType::disk);
+    {
+        auto gone = repo.add(uv_thread_self(), orion::ThreadType::network);
+        if (repo.all_run_loops().size() != 2) return "expected 2 live run loops";
+    } // `gone` expires; the repository holds only a weak_ptr
+    if (repo.all_run_loops().size() != 1) return "expired run loop was not skipped";
+    if (repo.any(orion::ThreadType::network)) return "any() returned an expired run loop";
+    if (repo.any(orion::ThreadType::disk) != live) return "any() lost the live run loop";
+    repo.remove(live.get()); // also purges the expired entry
+    if (!repo.all_run_loops().empty()) return "remove() left entries behind";
+    return {};
+}
+
+// RunLoop's destructor reads tls_thread_type(), so this thread needs a run loop.
+std::string
+run_loop_repository_skips_expired()
+{
+    auto main_loop = orion::RunLoop::init_main_loop();
+    std::string failure = run_loop_repository_skips_expired_impl();
+    main_loop->request_stop_main([] {});
+    while (main_loop->pump()) {
+    }
+    return failure;
+}
+
 } // namespace
 
 int
@@ -33,6 +63,7 @@ main()
     const std::vector<TestCase> tests = {
         {"punycode", [] { return from_error(orion::punycode::run_punycode_tests()); }},
         {"crypto", [] { return from_error(orion::crypto::run_crypto_tests()); }},
+        {"run_loop_repository_skips_expired", run_loop_repository_skips_expired},
         {"enum_reflect", [] {
             return orion::enum_reflect::enum_reflect_test() == 0 ? std::string() : std::string("returned non-zero");
         }},

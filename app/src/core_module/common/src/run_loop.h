@@ -11,6 +11,8 @@
 #include <atomic>
 #include <set>
 #include <map>
+#include <mutex>
+#include <vector>
 
 namespace orion {
 
@@ -125,7 +127,7 @@ public:
 
 private:
     void stop();
-    void stop_queue() { m_stop_queue = true; }
+    void stop_queue() { m_stop_queue.store(true); }
     void request_stop() { m_is_stop_requested = true; }
 
 private:
@@ -148,7 +150,7 @@ private:
     std::atomic<bool> m_pump_stopped{false}; // set in async_cb before uv_stop() on main loop
     std::atomic<ThreadType> m_thread_type;
     uv_timer_t m_ui_timer;                        // only relevant for the main run loop
-    bool m_stop_queue = false;                    // used to stop the run loop when all queues are empty
+    std::atomic<bool> m_stop_queue{false};   // used to stop the run loop when all queues are empty
     std::function<void()> m_on_stop_main_loop_cb; // callback to be called when the main loop stops
     std::function<void()> m_wakeup_hook;           // optional; called inside wakeup() when not stopped
 
@@ -161,6 +163,21 @@ private:
     friend void ui_timer_cb(uv_timer_t* ui_timer);
     friend void enqueue_thread_job(std::shared_ptr<Job> job);
     friend void perform_job_or_enqueue_on_thread(RunLoop* run_loop, std::shared_ptr<Job> job);
+};
+
+// Registry of the live run loops (weak, so it never extends their lifetime).
+// Expired entries are skipped. Public so tests can exercise it.
+class RunLoopRepository {
+public:
+    std::shared_ptr<RunLoop> add(uv_thread_t thread, ThreadType thread_type);
+    void remove(RunLoop* run_loop);
+    std::vector<std::shared_ptr<RunLoop>> all_run_loops();
+    std::vector<uv_thread_t> all_platform_threads();
+    std::shared_ptr<RunLoop> any(ThreadType thread_type);
+private:
+    std::mutex m_mux;
+    std::vector<std::weak_ptr<RunLoop>> m_run_loops;
+    std::vector<uv_thread_t> m_threads;
 };
 
 void ui_timer_cb(uv_timer_t* ui_timer);

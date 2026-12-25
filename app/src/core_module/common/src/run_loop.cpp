@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <queue>
 #include <src/defer.h>
+#include <algorithm>
 #include <mutex>
 #include <condition_variable>
 
@@ -26,66 +27,59 @@ thread_data()
     return thread_data_storage;
 }
 
-class RunLoopRepository {
-public:
-    std::shared_ptr<RunLoop>
-    add(uv_thread_t thread, ThreadType thread_type)
-    {
-        std::shared_ptr<RunLoop> run_loop = RunLoop::create(thread_type);
-        std::unique_lock<std::mutex> lk(m_mux);
-        m_run_loops.push_back(run_loop);
-        m_threads.push_back(thread);
-        return run_loop;
-    }
+std::shared_ptr<RunLoop>
+RunLoopRepository::add(uv_thread_t thread, ThreadType thread_type)
+{
+    std::shared_ptr<RunLoop> run_loop = RunLoop::create(thread_type);
+    std::unique_lock<std::mutex> lk(m_mux);
+    m_run_loops.push_back(run_loop);
+    m_threads.push_back(thread);
+    return run_loop;
+}
 
-    void
-    remove(RunLoop* run_loop)
-    {
-        std::unique_lock<std::mutex> lk(m_mux);
-        m_run_loops.erase(std::remove_if(m_run_loops.begin(), m_run_loops.end(), [run_loop](std::weak_ptr<RunLoop>& it) {
-            auto run_loop_ptr = it.lock();
-            return run_loop_ptr.get() == run_loop;
-        }), m_run_loops.end());
-    }
+void
+RunLoopRepository::remove(RunLoop* run_loop)
+{
+    std::unique_lock<std::mutex> lk(m_mux);
+    // Also drop expired entries: a RunLoop being destroyed no longer locks.
+    m_run_loops.erase(std::remove_if(m_run_loops.begin(), m_run_loops.end(), [run_loop](std::weak_ptr<RunLoop>& it) {
+        auto run_loop_ptr = it.lock();
+        return !run_loop_ptr || run_loop_ptr.get() == run_loop;
+    }), m_run_loops.end());
+}
 
-    std::vector<std::shared_ptr<RunLoop>>
-    all_run_loops()
-    {
-        std::unique_lock<std::mutex> lk(m_mux);
-        std::vector<std::shared_ptr<RunLoop>> all;
-        for(auto& run_loop_ptr : m_run_loops) {
-            auto run_loop = run_loop_ptr.lock();
-            assert(run_loop);
-            all.push_back(run_loop);
+std::vector<std::shared_ptr<RunLoop>>
+RunLoopRepository::all_run_loops()
+{
+    std::unique_lock<std::mutex> lk(m_mux);
+    std::vector<std::shared_ptr<RunLoop>> all;
+    for(auto& run_loop_ptr : m_run_loops) {
+        if(auto run_loop = run_loop_ptr.lock()) {
+            all.push_back(std::move(run_loop));
         }
-        return all;
     }
+    return all;
+}
 
-    std::vector<uv_thread_t>
-    all_platform_threads()
-    {
-        std::unique_lock<std::mutex> lk(m_mux);
-        return m_threads;
-    }
+std::vector<uv_thread_t>
+RunLoopRepository::all_platform_threads()
+{
+    std::unique_lock<std::mutex> lk(m_mux);
+    return m_threads;
+}
 
-    std::shared_ptr<RunLoop>
-    any(ThreadType thread_type)
-    {
-        std::unique_lock<std::mutex> lk(m_mux);
-        for(auto run_loop_ptr : m_run_loops) {
-            auto run_loop = run_loop_ptr.lock();
-            assert(run_loop);
-            if(run_loop->thread_type() == thread_type) {
-                return run_loop;
-            }
+std::shared_ptr<RunLoop>
+RunLoopRepository::any(ThreadType thread_type)
+{
+    std::unique_lock<std::mutex> lk(m_mux);
+    for(auto& run_loop_ptr : m_run_loops) {
+        auto run_loop = run_loop_ptr.lock();
+        if(run_loop && run_loop->thread_type() == thread_type) {
+            return run_loop;
         }
-        return nullptr;
     }
-private:
-    std::mutex m_mux;
-    std::vector<std::weak_ptr<RunLoop>> m_run_loops;
-    std::vector<uv_thread_t> m_threads;
-};
+    return nullptr;
+}
 
 static RunLoopRepository&
 run_loop_repository()
@@ -202,7 +196,7 @@ void
 RunLoop::enqueue_thread_job(std::shared_ptr<Job> job)
 {
     std::unique_lock<std::mutex> lk(m_queue_mutex);
-    if (!m_stop_queue) {
+    if (!m_stop_queue.load()) {
         g_queued_jobs.fetch_add(1, std::memory_order_relaxed);
         m_job_queue.push_back(job); // push to the thread's queue
         wakeup(); // send a signal to the thread
@@ -694,7 +688,10 @@ dispatch_timer_cb(uv_timer_t* timer)
     assert(arg->job);
 
     auto run_loop = arg->run_loop.lock();
-    assert(run_loop);
+    if (!run_loop) {
+        log_error("dispatch timer: run loop is gone, dropping job");
+        return;
+    }
     perform_job_or_enqueue_on_thread(run_loop.get(), arg->job);
 
     uv_timer_stop(timer);
@@ -734,8 +731,8 @@ RunLoop::dispatch(std::shared_ptr<Job> job)
 
     if (after.count() <= 0) {
         // the work is due immediately
-        if (!m_stop_queue) {
-            std::unique_lock<std::mutex> lk(m_queue_mutex);
+        std::unique_lock<std::mutex> lk(m_queue_mutex);
+        if (!m_stop_queue.load()) {
             g_queued_jobs.fetch_add(1, std::memory_order_relaxed);
             m_job_queue.push_back(job);
             wakeup();
