@@ -614,7 +614,6 @@ bind_to_settings(ProfileDataHolder* self, orion::ProfileId profile_id)
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
 
-        bool enable_page_tweaks_observer_enabled = *enable_page_tweaks_observer_enable;
         bool page_tweaks_font_size_enable = *font_size_observer_enable;
         bool page_tweaks_dark_mode_enable = *dark_mode_observer_enable;
         bool page_tweaks_font_family_enable = *font_family_observer_enable;

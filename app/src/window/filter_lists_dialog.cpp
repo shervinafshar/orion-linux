@@ -578,7 +578,6 @@ load_data(FilterListsDialog* self)
         return;
     }
     orion::ProfileId profile_id = main_window_get_current_profile_id(win);
-    WebExtensionWebViewFactory& webview_factory = main_window_get_current_webview_factory(win);
 
     orion::GetFilterListsQuery query{
         .profile_id = profile_id,

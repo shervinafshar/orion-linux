@@ -96,7 +96,6 @@ copy_url_as_markdown(GSimpleAction* self, GVariant* parameter, gpointer user_dat
 void
 paste_and_go(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     GdkDisplay* display = gdk_display_get_default();
     GdkClipboard* clipboard = gdk_display_get_clipboard(display);
 

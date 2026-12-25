@@ -839,7 +839,6 @@ on_overflow_menu_toolbar_item_drop_target_motion(GtkDropTarget* self, gdouble x,
     GtkListItem* listitem = GTK_LIST_ITEM(user_data);
     GtkWidget* row_widget = gtk_list_item_get_child(listitem);
 
-    ToolbarItem* this_item = APP_TOOLBAR_ITEM(gtk_list_item_get_item(listitem));
 
     graphene_rect_t row_rectangle{};
     const char* css_classes[] = {NULL, NULL}; // two elements to allow for a NULL terminator after possible first element

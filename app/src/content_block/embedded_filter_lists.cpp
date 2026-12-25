@@ -1668,7 +1668,6 @@ setup_non_embedded_filter_lists(WebViewFactory* webview_factory)
 
     for (const FilterListMetadata& metadata : metadatas) {
         orion::ProfileId profile_id = webview_factory->profile_id();
-        bool is_private = webview_factory->private_mode() == orion::PrivateMode::yes;
 
         orion::CreateFilterListQuery query{
             .profile_id = profile_id,

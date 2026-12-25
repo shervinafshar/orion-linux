@@ -380,7 +380,6 @@ orion_webview_tab_content_set_enable_cookies(OrionWebviewTabContent* content, bo
 
             for (GList* iter = cookies; iter != NULL; iter = iter->next) {
                 SoupCookie* cookie = reinterpret_cast<SoupCookie*>(iter->data);
-                const char* domain = soup_cookie_get_domain(cookie);
                 // Skip cookies that do not match the current website
                 if (!soup_cookie_domain_matches(cookie, data->website.c_str())) {
                     continue;
@@ -1069,7 +1068,6 @@ orion_webview_tab_content_get_forward_list(OrionWebviewTabContent* content)
     //inserts this custom uri if it should also be a part of the forward list
     //after last strictly smaller is found, inserts the rest from webkit_fb_list
     
-    int64_t webkit_fb_list_len = int64_t(g_list_length(webkit_fb_list));
     
     //NOTE: int64_t indexing should be safe, the user would run out of memory way before this becomes an issue,
     //overflow would mean we've consumed on the order of 10s of exabytes of ram
@@ -1153,7 +1151,6 @@ void
 orion_webview_tab_content_navigate_to_relative_bf_list_index(OrionWebviewTabContent* content, int64_t relative_index)
 {
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-    WebKitBackForwardList* wk_webview_bf_list = webkit_web_view_get_back_forward_list(content->content_webview);
     int64_t new_index = content->current_back_forward_index + relative_index;
     int64_t max_index = content->back_forward_list_len;
     if(!(1 <= new_index && new_index <= max_index))
@@ -5276,7 +5273,6 @@ orion_webview_tab_content_register_observers(OrionWebviewTabContent* self)
                 "orion_webview_tab_content_register_observers: root is null or not a MainWindow");
             return;
         }
-        MainWindow* win = MAIN_WINDOW(root);
 
         orion::Uri current_uri = orion_webview_tab_content_get_uri(self);
         std::string website = current_uri.authority();

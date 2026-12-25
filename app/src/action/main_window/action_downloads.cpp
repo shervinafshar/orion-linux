@@ -13,7 +13,6 @@ show_downloads(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 open_file_by_path(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     size_t length = 0;
     const char* path = g_variant_get_string(parameter, &length);
     GFile* file = g_file_new_for_path(path);
@@ -26,7 +25,6 @@ open_file_by_path(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 open_download(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::DownloadId download_id(g_variant_get_int64(parameter));
     global_core_api->get_downloads({download_id}, [](orion::GetDownloadsReply reply){
         VERIFY_LOG(reply.err);
@@ -58,7 +56,6 @@ open_download(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 show_file_in_file_manager(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     size_t length = 0;
     const char* full_path = g_variant_get_string(parameter, &length);
     if(!full_path)
@@ -104,7 +101,6 @@ show_file_in_file_manager(GSimpleAction* self, GVariant* parameter, gpointer use
 void
 remove_download_item(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::DownloadId id(g_variant_get_int64(parameter));
     orion::DeleteDownloadsQuery query{
         .ids = {id},
@@ -115,7 +111,6 @@ remove_download_item(GSimpleAction* self, GVariant* parameter, gpointer user_dat
 void
 stop_download(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::DownloadId id(g_variant_get_int64(parameter));
     OrionApp* app = ORION_APP(g_application_get_default());
     auto download = orion_app_get_downloader_for_id(app, id);
@@ -143,7 +138,6 @@ stop_download(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 resume_download(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     //TODO: resume instead of redoing download - complex, somewhat low priority
     orion::DownloadId id(g_variant_get_int64(parameter));
 

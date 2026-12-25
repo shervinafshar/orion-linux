@@ -41,7 +41,6 @@ set_setting_from_variant(std::string key, GVariant* var, orion::ProfileId profil
 
     std::string value;
     
-    const GVariantType* type = g_variant_get_type(var);
 
     if(!g_variant_is_of_type(var, VariantTraits<std::string>::type()))
     {

@@ -502,7 +502,6 @@ orion_webkit_webview_context_menu(WebKitWebView* web_view, WebKitContextMenu* co
         native_y = 0;
     }
 
-    GtkWidget* self_widget = GTK_WIDGET(web_view);
 
     //TODO: possibly cause the popover to attach to tab content instead,
     //native coords produce a slight error positioning against the main window for an unknown reason
@@ -1213,7 +1212,6 @@ orion_webkit_webview_decide_policy_navigation(WebKitWebView* self, WebKitPolicyD
 
             auto webview_strong = webview_weak.lock();
             if (!webview_strong) return;
-            WebKitWebView* webview = WEBKIT_WEB_VIEW(webview_strong.get());
 
             attach_autoplay_policy_to_decision(decision_guard.get(), resolved_autoplay);
 
