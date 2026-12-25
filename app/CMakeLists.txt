@@ -97,6 +97,7 @@ add_executable(${APPLICATION_COMMAND}
   src/action/main_window/action_tab_groups_toolbar.cpp
   src/action/main_window/action_tab_ops.cpp
   src/action/main_window/action_settings.cpp
+  src/action/main_window/action_bookmarks_history.cpp
   src/action/main_window/action_map.cpp
   src/webextensions/context_menu_host.cpp
   src/webextensions/profile_host.cpp
