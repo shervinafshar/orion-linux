@@ -43,3 +43,7 @@ ts_utc,sha,run_id,run_attempt,branch,runner,cpu_model,cpu_cores,mem_mb,kernel,we
 2026-12-25T21:24:11Z,161a49e,51848638576,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,i1vvn8uc4ep8o,warm,677,0,2,0,7
 2026-12-25T21:24:11Z,161a49e,51848638576,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,i1vvn8uc4ep8o,cold,797,5,0,10,5
 2026-12-25T21:24:11Z,161a49e,51848638576,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,i1vvn8uc4ep8o,warm,676,0,2,0,7
+2026-12-25T22:11:20Z,a1e9b08,51854026375,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,o9khalnhp86su,cold,843,7,3,10,5
+2026-12-25T22:11:20Z,a1e9b08,51854026375,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,o9khalnhp86su,warm,673,0,2,0,7
+2026-12-25T22:11:20Z,a1e9b08,51854026375,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,o9khalnhp86su,cold,815,5,1,10,5
+2026-12-25T22:11:20Z,a1e9b08,51854026375,1,daily,nscloud-ubuntu-26.04-amd64-8x16,AMD EPYC,8,16051,7.1.4,2.52.6,14.0.2,bwrap-ok,o9khalnhp86su,warm,675,0,0,0,7
