@@ -9,10 +9,7 @@
 #include <common/src/dispatch.h>
 #include <common/src/string_util.h>
 
-#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-#   include <jsc/jsc.h>
-#   include "util/jsc_util.h"
-#endif
+#include "platform/libsecret/password_items_json.h"
 
 #define ENABLE_LIBSECRET_TEST !NDEBUG && 1
 #define APP_SCHEMA_VERSION 1 // not needed at the moment, can be useful in the future
@@ -89,7 +86,6 @@ is_test_schema(const char* app_id, const SecretSchema* schema, gboolean* out_is_
     SUCCEED();
 }
 
-#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
 static Error
 store_secret_string_impl(const char* app_id, const SecretSchema* schema, const char* str)
 {
@@ -135,7 +131,6 @@ store_secret_string_impl(const char* app_id, const SecretSchema* schema, const c
 
     SUCCEED();
 }
-#endif // defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
 
 static Error
 get_password_items_impl(const char* app_id, const SecretSchema* schema, std::vector<PasswordItemDto>* out_items)
@@ -181,50 +176,7 @@ get_password_items_impl(const char* app_id, const SecretSchema* schema, std::vec
         SUCCEED();
     }
 
-#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-    // Parse JSON string
-    JSCContext* ctx = jsc_context_new();
-    defer([ctx]{ g_object_unref(ctx); });
-
-    JSCValue* json_str = jsc_value_new_string(ctx, str);
-    JSCValue* fn = jsc_context_evaluate(ctx, "JSON.parse", -1);
-    JSCValue* array = jsc_value_function_call(fn, JSC_TYPE_VALUE, json_str, G_TYPE_NONE);
-
-    if (!jsc_value_is_array(array)) {
-        RAISE(ErrorCode::io, "stored password items is not a valid JSON array");
-    }
-
-    gint32 length = jsc_value_object_get_property(array, "length")
-        ? jsc_value_to_int32(jsc_value_object_get_property(array, "length"))
-        : 0;
-
-    for (gint32 i = 0; i < length; ++i) {
-        JSCValue* obj = jsc_value_object_get_property_at_index(array, i);
-        if (!jsc_value_is_object(obj)) {
-            continue;
-        }
-
-        PasswordItemId id{};
-        VERIFY(orion::str::try_parse_int64(
-            orion::jsc::value_to_string(jsc_value_object_get_property(obj, "id")), &id.value));
-
-        ProfileId profile_id{};
-        VERIFY(orion::str::try_parse_int64(
-            orion::jsc::value_to_string(jsc_value_object_get_property(obj, "profile_id")), &profile_id.value));
-
-        PasswordItemDto item{
-            .id = id,
-            .profile_id = profile_id,
-            .url = orion::jsc::value_to_string(jsc_value_object_get_property(obj, "url")),
-            .username = orion::jsc::value_to_string(jsc_value_object_get_property(obj, "username")),
-            .password = orion::jsc::value_to_string(jsc_value_object_get_property(obj, "password")),
-            .verification_key = orion::jsc::value_to_string(jsc_value_object_get_property(obj, "verification_key")),
-            .verification_code = orion::jsc::value_to_string(jsc_value_object_get_property(obj, "verification_code")),
-        };
-
-        out_items->push_back(item);
-    }
-#endif // defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    VERIFY(password_items_from_json(str, out_items));
 
     SUCCEED();
 }
@@ -233,41 +185,11 @@ static Error
 upsert_password_items_impl(const char* app_id, const SecretSchema* schema, const std::vector<PasswordItemDto>& items)
 {
     if (is_main_thread()) {
-        // because of jsc_context_new call below - it would break things
+        // secret_password_store_sync blocks on D-Bus, so it must not run on the main thread
         RAISE(ErrorCode::threading, "upsert_password_items_impl must not be called on main thread");
     }
 
-#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
-    JSCContext* ctx = jsc_context_new();
-    defer([ctx]{ g_object_unref(ctx); });
-
-    JSCValue* array = jsc_value_new_array(ctx, G_TYPE_NONE);
-    
-    for (size_t i = 0; i < items.size(); ++i) {
-        const PasswordItemDto& item = items[i];
-
-        JSCValue* obj = jsc_value_new_object(ctx, NULL, NULL);
-
-        std::string id = std::to_string(item.id.value); // avoid JSON numbers to keep precision
-        std::string profile_id = std::to_string(item.profile_id.value);
-
-        jsc_value_object_set_property(obj, "id", jsc_value_new_string(ctx, id.c_str()));
-        jsc_value_object_set_property(obj, "profile_id", jsc_value_new_string(ctx, profile_id.c_str()));
-        jsc_value_object_set_property(obj, "url", jsc_value_new_string(ctx, item.url.c_str()));
-        jsc_value_object_set_property(obj, "username", jsc_value_new_string(ctx, item.username.c_str()));
-        jsc_value_object_set_property(obj, "password", jsc_value_new_string(ctx, item.password.c_str()));
-        jsc_value_object_set_property(obj, "verification_key", jsc_value_new_string(ctx, item.verification_key.c_str()));
-        jsc_value_object_set_property(obj, "verification_code", jsc_value_new_string(ctx, item.verification_code.c_str()));
-
-        jsc_value_object_set_property_at_index(array, i, obj);
-    }
-    JSCValue* fn = jsc_context_evaluate(ctx, "JSON.stringify", -1);
-    JSCValue* result = jsc_value_function_call(fn, JSC_TYPE_VALUE, array, G_TYPE_NONE);
-
-    std::string str = orion::jsc::value_to_string(result);
-
-    VERIFY(store_secret_string_impl(app_id, schema, str.c_str()));
-#endif // defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    VERIFY(store_secret_string_impl(app_id, schema, password_items_to_json(items).c_str()));
 
     SUCCEED();
 }
