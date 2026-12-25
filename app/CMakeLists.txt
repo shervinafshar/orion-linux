@@ -288,8 +288,6 @@ target_compile_options(${APPLICATION_COMMAND}
         -Werror
         -Wno-unused-parameter
         -Wno-unused-function
-        -Wno-unused-variable
-        -Wno-maybe-uninitialized
         -fno-exceptions
 )
 
@@ -470,60 +468,43 @@ set(BLUEPRINT_FILES
     src/window/reader_mode_settings_popover.blp
 )
 
-if(LIBADWAITA1_VERSION VERSION_GREATER_EQUAL "1.7")
-   list(APPEND BLUEPRINT_FILES src/window/privacy_popover.blp)
-   list(APPEND BLUEPRINT_FILES src/window/save_window_popover.blp)
-   list(APPEND BLUEPRINT_FILES src/window/customize_toolbar_dialog.blp)
-   list(APPEND BLUEPRINT_FILES src/window/main_window/sidebar/reading_list_toggle_group.blp)
-   list(APPEND BLUEPRINT_FILES src/window/programmable_button_popover.blp)
-   list(APPEND BLUEPRINT_FILES src/window/profiles_icon_selection_box.blp)
-   add_compile_definitions(ENABLE_ADW_17_API)
-else()
-   # Older Adwaita version
-   list(APPEND BLUEPRINT_FILES src/window/privacy_popover.compat.blp)
-   list(APPEND BLUEPRINT_FILES src/window/save_window_popover.compat.blp)
-   list(APPEND BLUEPRINT_FILES src/window/customize_toolbar_dialog.compat.blp)
-   list(APPEND BLUEPRINT_FILES src/window/main_window/sidebar/reading_list_toggle_group.compat.blp)
-   list(APPEND BLUEPRINT_FILES src/window/programmable_button_popover.compat.blp)
-   list(APPEND BLUEPRINT_FILES src/window/profiles_icon_selection_box.compat.blp)
-endif()
-
-list(GET BLUEPRINT_FILES 0 MAIN_BLUEPRINT_FILE)
-
-add_custom_command(
-	OUTPUT ${GRESOURCE_CPP_UI}
-	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-	COMMAND mkdir data/ui/ -p
-	VERBATIM
-	MAIN_DEPENDENCY ${MAIN_BLUEPRINT_FILE}
-	DEPENDS ${BLUEPRINT_FILES} ${GRESOURCE_XML_UI}
+# libadwaita >= 1.7 is REQUIRED (pkg_check_modules above), so the 1.7 API is always available.
+list(APPEND BLUEPRINT_FILES
+    src/window/privacy_popover.blp
+    src/window/save_window_popover.blp
+    src/window/customize_toolbar_dialog.blp
+    src/window/main_window/sidebar/reading_list_toggle_group.blp
+    src/window/programmable_button_popover.blp
+    src/window/profiles_icon_selection_box.blp
 )
+add_compile_definitions(ENABLE_ADW_17_API)
 
-function(add_blueprint_file BLP_FILE XML_FILES)
+# One custom command per .blp -> .ui, so Ninja compiles them in parallel and
+# only rebuilds the ones whose .blp changed.
+function(add_blueprint_file BLP_FILE XML_FILES UI_OUTPUTS)
 	string(REGEX REPLACE "[.]blp$" ".ui" UI_FILE ${BLP_FILE})
-
-    # Remove compatibility tags from UI files
-    string(REGEX REPLACE "[.]compat[.]" "." UI_FILE ${UI_FILE})
 
     list(APPEND ${XML_FILES} ${UI_FILE})
     set(${XML_FILES} "${${XML_FILES}}" PARENT_SCOPE)
 
-	cmake_path(GET UI_FILE PARENT_PATH UI_DIR)
-	#message("add_blueprint_file(): " ${BLP_FILE} " -> " ${UI_FILE})
+    list(APPEND ${UI_OUTPUTS} ${CMAKE_CURRENT_BINARY_DIR}/${UI_FILE})
+    set(${UI_OUTPUTS} "${${UI_OUTPUTS}}" PARENT_SCOPE)
 
-    set(DEPENDENCY ${PROJECT_SOURCE_DIR}/${BLP_FILE})
+	cmake_path(GET UI_FILE PARENT_PATH UI_DIR)
 
 	add_custom_command(
-		OUTPUT ${GRESOURCE_CPP_UI} APPEND
-		WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-		COMMAND mkdir ${CMAKE_CURRENT_BINARY_DIR}/${UI_DIR} -p && python3 ${PROJECT_SOURCE_DIR}/tools/blueprint-compiler/blueprint-compiler.py
+		OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${UI_FILE}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${UI_DIR}
+		COMMAND python3 ${PROJECT_SOURCE_DIR}/tools/blueprint-compiler/blueprint-compiler.py
 			compile --output ${CMAKE_CURRENT_BINARY_DIR}/${UI_FILE} ${PROJECT_SOURCE_DIR}/${BLP_FILE}
-		DEPENDS ${DEPENDENCY}
+		DEPENDS ${PROJECT_SOURCE_DIR}/${BLP_FILE}
+		COMMENT "Blueprint ${BLP_FILE}"
+		VERBATIM
 	)
 endfunction()
 
 foreach (BLP_FILE ${BLUEPRINT_FILES})
-	add_blueprint_file(${BLP_FILE} GRESOURCE_XML_FILES)
+	add_blueprint_file(${BLP_FILE} GRESOURCE_XML_FILES BLUEPRINT_UI_FILES)
 endforeach()
 
 set(XML_GLUE_OPEN "<file compressed=\"true\">")
@@ -552,12 +533,15 @@ add_custom_command(
 )
 
 add_custom_command(
-	OUTPUT ${GRESOURCE_CPP_UI} APPEND
+	OUTPUT ${GRESOURCE_CPP_UI}
 	COMMAND ${GLIB_COMPILE_RESOURCES}
 		--target=${CMAKE_CURRENT_BINARY_DIR}/${GRESOURCE_CPP_UI}
 		--generate-source
 		--sourcedir=${CMAKE_CURRENT_BINARY_DIR}
 		${GRESOURCE_XML_UI}
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	DEPENDS ${BLUEPRINT_UI_FILES} ${GRESOURCE_XML_UI}
+	VERBATIM
 )
 
 add_custom_target(
@@ -592,16 +576,6 @@ add_custom_target(
 	DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${GRESOURCE_CPP_UI}
 )
 
-set_source_files_properties(
-	${CMAKE_CURRENT_BINARY_DIR}/${GRESOURCE_CPP}
-	PROPERTIES GENERATED TRUE
-)
-
-set_source_files_properties(
-	${CMAKE_CURRENT_BINARY_DIR}/${GRESOURCE_CPP_UI}
-	PROPERTIES GENERATED TRUE
-)
-
 target_compile_definitions(${APPLICATION_COMMAND} PUBLIC
 	$<$<CONFIG:Debug>:_DEBUG>
 	$<$<CONFIG:Release>:NDEBUG>
@@ -625,7 +599,6 @@ endif()
 
 add_dependencies(${APPLICATION_COMMAND} dummy-gresource-c)
 add_dependencies(${APPLICATION_COMMAND} dummy-gresource-c-ui)
-add_dependencies(${APPLICATION_COMMAND} webextensions)
 
 install(TARGETS ${APPLICATION_COMMAND})
 
@@ -635,13 +608,16 @@ install(
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${APPLICATION_ID}
 )
 
-configure_file(cmake/app.gdbserver.sh.in app.gdbserver.sh)
+# Debug helper: not shipped in Release builds.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    configure_file(cmake/app.gdbserver.sh.in app.gdbserver.sh)
 
-install(
-    FILES ${CMAKE_CURRENT_BINARY_DIR}/app.gdbserver.sh
-    TYPE BIN
-	PERMISSIONS
-		OWNER_EXECUTE OWNER_READ OWNER_WRITE
-		GROUP_EXECUTE GROUP_READ
-		WORLD_EXECUTE WORLD_READ
-)
+    install(
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/app.gdbserver.sh
+        TYPE BIN
+        PERMISSIONS
+            OWNER_EXECUTE OWNER_READ OWNER_WRITE
+            GROUP_EXECUTE GROUP_READ
+            WORLD_EXECUTE WORLD_READ
+    )
+endif()
