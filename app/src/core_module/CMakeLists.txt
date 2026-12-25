@@ -369,6 +369,16 @@ target_compile_definitions(orion_core_interface
         NOMINMAX=1
 )
 
+# The generated v2 bindings are glue code (28k lines of dispatch and JSON
+# marshalling). Compiling them at -O3 is the slowest object of the build and
+# gives no runtime benefit, so use -O1 in Release (GCC: -35% time, -16% peak RSS).
+# shortcut: one translation unit, parsing alone needs ~2 GB (-O0 still 2.0 GB);
+# upgrade by splitting the output per IDL file in codegen/generate_v2.go.
+if(NOT MSVC)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/webkit_bridge_v2_impl.cpp
+        PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-O1>")
+endif()
+
 # uncomment below to enable optimizations to catch more errors/warnings (for exmaple, maybe-uninitialized):
 #target_compile_options(${orion_core PRIVATE -O2)
 
