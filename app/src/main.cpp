@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "app.h"
+#include "build_id.h"
 #include "app_downloader.h"
 #include "app_password_storage.h"
 #include "app_notification_provider.h"
@@ -139,7 +140,7 @@ init(int argc, char** argv, int* exit_status)
 #endif
 
 	orion::log_info("orion-linux is starting");
-    orion::log_info("App version: %s (WebKit %s)", APPLICATION_VERSION, orion::webkit::get_webkit_version().c_str());
+    orion::log_info("App version: %s (WebKit %s)", APPLICATION_BUILD_ID, orion::webkit::get_webkit_version().c_str());
     orion::log_info("App is beta: %s", APPLICATION_IS_BETA ? "true" : "false");
     // WebKitGTK 6.0 has no API to turn its web process sandbox on or off; this environment
     // variable is the only switch. Warn loudly instead of refusing to start, so that

@@ -2,6 +2,7 @@
 #include <common/src/defer.h>
 
 #include "app.h"
+#include "build_id.h"
 #include "search_recommendations.h"
 #include "start_page_settings_popover.h"
 #include "util/click_util.h"
@@ -53,6 +54,13 @@ search_recommendations_init(SearchRecommendations* self)
 	gtk_widget_init_template(GTK_WIDGET(self));
 
     gtk_widget_set_visible(GTK_WIDGET(self->beta_disclaimer_label), APPLICATION_IS_BETA);
+
+    if (APPLICATION_IS_BETA) {
+        // Append the build ID to the beta notice so a screenshot shows the exact build.
+        gchar* text = g_strdup_printf("%s\nBuild: %s", gtk_label_get_label(self->beta_disclaimer_label), APPLICATION_BUILD_ID);
+        gtk_label_set_label(self->beta_disclaimer_label, text);
+        g_free(text);
+    }
 }
 
 static void
