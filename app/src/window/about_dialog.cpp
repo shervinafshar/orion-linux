@@ -5,6 +5,7 @@
 
 #include "app.h"
 #include "about_dialog.h"
+#include "build_id.h"
 #include "util/webkit_util.h"
 
 #if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
@@ -52,7 +53,7 @@ about_dialog_new_adw()
         NULL,
     };
 
-    std::string version = APPLICATION_VERSION " (WebKit " + orion::webkit::get_webkit_version() + ")";
+    std::string version = APPLICATION_BUILD_ID " (WebKit " + orion::webkit::get_webkit_version() + ")";
     orion::log_debug("WebKit version: %s", orion::webkit::get_webkit_version().c_str());
 
     AdwDialog* dialog = adw_about_dialog_new_from_appdata(

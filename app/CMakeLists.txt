@@ -21,6 +21,16 @@ set(GRESOURCE_XML_UI ${CMAKE_CURRENT_BINARY_DIR}/app-ui.gresource.xml)
 set(GRESOURCE_CPP gresource.cpp)
 set(GRESOURCE_CPP_UI gresource_ui.cpp)
 
+set(BUILD_ID_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/build_id.h)
+add_custom_target(build_id
+  COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+    -DVERSION=${APPLICATION_VERSION}
+    -DOUT=${BUILD_ID_HEADER}
+    -P ${CMAKE_SOURCE_DIR}/cmake/build_id.cmake
+  BYPRODUCTS ${BUILD_ID_HEADER}
+  COMMENT "Generating build_id.h")
+
 add_executable(${APPLICATION_COMMAND}
   ${GRESOURCE_CPP}
   ${GRESOURCE_CPP_UI}
@@ -590,6 +600,9 @@ add_custom_target(
 	DEPENDS dummy-gresource-ui
 	DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${GRESOURCE_CPP_UI}
 )
+
+add_dependencies(${APPLICATION_COMMAND} build_id)
+target_include_directories(${APPLICATION_COMMAND} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 target_compile_definitions(${APPLICATION_COMMAND} PUBLIC
 	$<$<CONFIG:Debug>:_DEBUG>
