@@ -126,7 +126,8 @@ public:
             fail("Message to the native host is too large.");
             return;
         }
-        if (m_outgoing_bytes + json.size() > max_outgoing_queue_bytes) {
+        const size_t frame_size = json.size() + 4; // length header + payload; cannot overflow after the check above
+        if (frame_size > max_outgoing_queue_bytes || m_outgoing_bytes > max_outgoing_queue_bytes - frame_size) {
             fail("Too much data is waiting to be written to the native host.");
             return;
         }
@@ -153,6 +154,13 @@ private:
         g_cancellable_cancel(m_cancellable);
         if (!m_exited) g_subprocess_force_exit(m_process);
         m_exited = true;
+        // Drop queued frames, but keep the front one while a write is in flight: the
+        // pending async write still reads from its buffer.
+        if (m_writing && !m_outgoing.empty())
+            m_outgoing.erase(m_outgoing.begin() + 1, m_outgoing.end());
+        else
+            m_outgoing.clear();
+        m_outgoing_bytes = m_writing && !m_outgoing.empty() ? m_outgoing.front().size() : 0;
     }
 
     void fail(const std::string& error)

@@ -275,6 +275,8 @@ init(int argc, char** argv, int* exit_status)
         if (!web_app.empty()) remote_argv.push_back(web_app_arg.c_str());
         GVariant* args = g_variant_ref_sink(g_variant_new_strv(remote_argv.data(), (gssize)remote_argv.size()));
         defer([args]{ g_variant_unref(args); });
+        // A remote instance never runs the loop, so nothing else drops the reference from orion_app_new().
+        defer([app]{ g_object_unref(app); });
 
 #if NDEBUG
         g_action_group_activate_action(G_ACTION_GROUP(app), "remote-activate", args);

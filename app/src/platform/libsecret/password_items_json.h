@@ -74,6 +74,8 @@ password_items_from_json(const std::string& json, std::vector<PasswordItemDto>* 
         RAISE(ErrorCode::io, "stored password items is not a valid JSON array: %s", parsed.error().what().c_str());
     }
 
+    std::vector<PasswordItemDto> items;
+    items.reserve(parsed->size());
     for (const auto& s : *parsed) {
         PasswordItemId id{};
         VERIFY(orion::str::try_parse_int64(s.id.value_or(""), &id.value));
@@ -81,7 +83,7 @@ password_items_from_json(const std::string& json, std::vector<PasswordItemDto>* 
         ProfileId profile_id{};
         VERIFY(orion::str::try_parse_int64(s.profile_id.value_or(""), &profile_id.value));
 
-        out_items->push_back(PasswordItemDto{
+        items.push_back(PasswordItemDto{
             .id = id,
             .profile_id = profile_id,
             .url = s.url.value_or(""),
@@ -92,6 +94,7 @@ password_items_from_json(const std::string& json, std::vector<PasswordItemDto>* 
         });
     }
 
+    *out_items = std::move(items);
     SUCCEED();
 }
 
