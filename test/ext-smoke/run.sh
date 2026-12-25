@@ -7,7 +7,7 @@
 #      and none of the /ads/ files is ever fetched from the server.
 #   2. A content script registered by an extension runs in the top frame and in an iframe,
 #      and the two messages reach the background with different sender.frameId values.
-#   3. Orion does not crash.
+#   3. Orion does not crash, including a --web-app launch on a fresh profile (phase 0).
 #
 # Usage: test/ext-smoke/run.sh
 # Env:   APP           path to oriongtk (default build/linux-system-webkit-release/app/oriongtk)
@@ -119,6 +119,21 @@ attempt() {
   mkdir -p "$STAGE/pages"; cp -r "$HERE/pages/." "$STAGE/pages/"
   stage_ext ext-block; stage_ext ext-cs
   start_server || return 1
+
+  # Phase 0: --web-app on a fresh profile. The header bar asks for the current tab while
+  # the window is still being built, which used to crash the primary instance.
+  say "phase 0: --web-app on a fresh profile"
+  local real_profile=$PROFILE
+  PROFILE="$A/profile-webapp"; mkdir -p "$PROFILE"
+  mark_phase
+  start_orion "$A/app-0.log" "--web-app=http://127.0.0.1:$PORT/edge.html"
+  poll "$TIMEOUT" has_log "^REQ /edge.html" || fail "web-app page was not requested"
+  sleep 2
+  orion_alive || fail "Orion exited early in phase 0"
+  crashed "$A/app-0.log" && { fail "crash in --web-app launch on a fresh profile"; stop_orion; PROFILE=$real_profile; return 2; }
+  stop_orion
+  PROFILE=$real_profile
+  [ -z "$FAILURES" ] || return 1
 
   # Phase 1: first start creates the profile database.
   say "phase 1: create profile"
