@@ -12,6 +12,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -24,6 +25,10 @@ namespace {
 
 // Chrome limits host -> browser messages to 1 MB.
 constexpr uint32_t max_incoming_message_size = 1024 * 1024;
+// Chrome allows browser -> host messages up to 4 GiB, the most a 32 bit length prefix can express.
+// Queued, not yet written bytes are capped separately so a stalled host cannot make us buffer without bound.
+constexpr uint64_t max_outgoing_message_size = UINT32_MAX;
+constexpr size_t max_outgoing_queue_bytes = 64 * 1024 * 1024;
 
 std::optional<std::string>
 read_file(const std::filesystem::path& path)
@@ -117,10 +122,19 @@ public:
     void post(const std::string& json) override
     {
         if (m_closed) return;
+        if (json.size() > max_outgoing_message_size) {
+            fail("Message to the native host is too large.");
+            return;
+        }
+        if (m_outgoing_bytes + json.size() > max_outgoing_queue_bytes) {
+            fail("Too much data is waiting to be written to the native host.");
+            return;
+        }
         const uint32_t size = static_cast<uint32_t>(json.size());
         std::string frame(4, '\0');
         std::memcpy(frame.data(), &size, 4); // native byte order, as Chrome
         frame += json;
+        m_outgoing_bytes += frame.size();
         m_outgoing.push_back(std::move(frame));
         if (!m_writing) write_next();
     }
@@ -221,6 +235,7 @@ private:
                     g_clear_error(&error);
                     return;
                 }
+                self->m_outgoing_bytes -= self->m_outgoing.front().size();
                 self->m_outgoing.pop_front(); // the frame stays alive until written
                 self->write_next();
             },
@@ -234,6 +249,7 @@ private:
     GInputStream* m_stdout = nullptr;
     std::string m_incoming;
     std::deque<std::string> m_outgoing;
+    size_t m_outgoing_bytes = 0;
     bool m_writing = false;
     bool m_closed = false;
     bool m_exited = false;
