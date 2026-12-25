@@ -1560,7 +1560,6 @@ orion_webview_tab_view_handle_tab_change(OrionWebviewTabView* view, const orion:
     // orion::log_verbose("orion_webview_tab_view_handle_tab_change: window_id=%d created=%zu deleted=%zu updated=%zu",
     //     window_id.value, change.created.size(), change.deleted.size(), change.updated.size()
     // );
-    MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
     orion::gtk::WeakRefWrapper view_weak(view);
 
     auto change_handler = [change=std::move(change),window_ids,view_weak](){

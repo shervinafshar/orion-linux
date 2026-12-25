@@ -740,7 +740,6 @@ toolbar_item_label_visibility(HeaderBar* self, GVariant* state, const gchar* ite
         orion::log_debug("toolbar_item_label_visibility: could not find root main window");
         return false;
     }
-    gboolean show_sidebar = orion::gtk::get_boolean_action_state(G_ACTION_MAP(win), "toggle-sidebar");
 
     size_t len = 0;
     const char* state_string = g_variant_get_string(state, &len);

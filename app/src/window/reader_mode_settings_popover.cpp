@@ -67,7 +67,6 @@ enum {
     N_PROPS,
 };
 
-static GParamSpec* obj_properties[N_PROPS] = {NULL, };
 
 GtkPopover*
 reader_mode_settings_popover_new()
@@ -384,7 +383,6 @@ reader_mode_settings_popover_map(GtkWidget* widget)
 static void
 reader_mode_settings_popover_set_property(GObject* object, guint property_id, const GValue* value, GParamSpec* pspec)
 {
-    ReaderModeSettingsPopover* self = APP_READER_MODE_SETTINGS_POPOVER(object);
 
     switch(property_id)
     {
@@ -397,7 +395,6 @@ reader_mode_settings_popover_set_property(GObject* object, guint property_id, co
 static void
 reader_mode_settings_popover_get_property(GObject* object, guint property_id, GValue* value, GParamSpec* pspec)
 {
-    ReaderModeSettingsPopover* self = APP_READER_MODE_SETTINGS_POPOVER(object);
 
     switch(property_id)
     {

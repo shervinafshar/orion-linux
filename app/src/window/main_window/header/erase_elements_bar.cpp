@@ -373,7 +373,7 @@ on_element_picker_pick(OrionWebviewTabContent* content, gboolean erase, const gc
     }
     else
     {
-        GtkTextIter iter, match_start, match_end;
+        GtkTextIter match_start, match_end;
         gboolean found;
 
         gtk_text_buffer_get_start_iter(self->element_blockers_text_buffer, &match_end);
@@ -544,7 +544,6 @@ erase_elements_bar_init(EraseElementsBar* self)
 static void
 erase_elements_bar_map(GtkWidget* widget)
 {
-    EraseElementsBar* self = APP_ERASE_ELEMENTS_BAR(widget);
 
     GTK_WIDGET_CLASS(erase_elements_bar_parent_class)->map(widget);
 }

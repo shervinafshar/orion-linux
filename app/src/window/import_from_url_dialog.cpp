@@ -36,7 +36,6 @@ import_from_url_dialog_init(ImportFromUrlDialog* win)
 static void
 on_cancel_button_clicked(GtkButton* button, gpointer user_data)
 {
-    ImportFromUrlDialog* dialog = APP_IMPORT_FROM_URL_DIALOG(user_data);
     g_signal_emit(user_data, signals[SIG_FINISHED], 0, NULL);
     adw_dialog_close(ADW_DIALOG(user_data));
 }

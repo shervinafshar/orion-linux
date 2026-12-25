@@ -29,7 +29,6 @@ visit_unsecure_website_dialog_new()
 static void
 on_permissions_request_dialog_close(AdwDialog* dialog, gpointer user_data)
 {
-    VisitUnsecureWebsiteDialog* self = VISIT_UNSECURE_WEBSITE_DIALOG(dialog);
 }
 
 static void

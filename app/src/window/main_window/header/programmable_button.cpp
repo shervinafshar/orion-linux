@@ -134,7 +134,6 @@ programmable_button_init_from_dto(ProgrammableButton* self, const orion::Program
         gtk_widget_add_css_class(GTK_WIDGET(self->button), "image-button");
     }
 
-    GtkWidget* parent = gtk_widget_get_parent(GTK_WIDGET(self));
     MainWindow* win = orion::gtk::get_root_main_window(GTK_WIDGET(self));
     if (!win) {
         orion::log_warning("programmable_button_init_from_dto: could not find root main window");
