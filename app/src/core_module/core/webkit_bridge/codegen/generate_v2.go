@@ -2796,7 +2796,7 @@ bool has_required_permissions(
 		fmt.Fprintf(&sb, "    if(clazz == %s) {\n", strconv.Quote(iface.Name))
 		fmt.Fprintf(&sb, "        if(!(%s)) { error = \"V2 API permission denied\"; return false; }\n", nativePermissionCondition(iface.Permissions))
 		fmt.Fprintf(&sb, "        if(!impls.%s) { error = \"No v2 implementation for %s\"; return false; }\n", lowerFirst(iface.Name), iface.Name)
-		fmt.Fprintf(&sb, "        [[maybe_unused]] %s& object = *impls.%s;\n", iface.Name, lowerFirst(iface.Name))
+		fmt.Fprintf(&sb, "        %s& object = *impls.%s;\n", iface.Name, lowerFirst(iface.Name))
 		for _, binding := range bindings {
 			if binding.Interface != iface.Name {
 				continue
