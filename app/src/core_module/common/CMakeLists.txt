@@ -130,6 +130,7 @@ target_compile_options(orion_common
       -Werror
       -Wno-unused-parameter
       -Wno-unused-function
+      -Wno-unused-variable
       -Wno-maybe-uninitialized
        -fPIC
     >
