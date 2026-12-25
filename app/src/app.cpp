@@ -1655,13 +1655,6 @@ orion_app_dbus_register(GApplication* app, GDBusConnection* conn, const char* ob
     return G_APPLICATION_CLASS(orion_app_parent_class)->dbus_register(app, conn, object_path, error);
 }
 
-// note: do not use this, it will never be called, see main.cpp for details
-static void
-orion_app_dbus_unregister(GApplication* app, GDBusConnection* conn, const char* object_path)
-{
-    orion::log_verbose("orion_app_dbus_unregister");
-}
-
 std::vector<std::string>
 orion_app_uris_from_args(int argc, char** argv)
 {
@@ -1909,7 +1902,7 @@ orion_app_init(OrionApp* self)
     g_object_unref(remote_activate_action);
 }
 
-// this is workaround for proper finalize call, see main.cpp for details
+// Releases the app state after g_application_run() returned (see main.cpp)
 void
 orion_app_cleanup(OrionApp* self)
 {
@@ -1950,19 +1943,14 @@ orion_app_cleanup(OrionApp* self)
     std::destroy_at(&self->cpp_data);
     g_clear_object(&self->icon_theme_string_list);
     g_clear_object(&self->default_fonts_string_list);
-
-    GApplication* app = G_APPLICATION(self);
-    G_APPLICATION_CLASS(orion_app_parent_class)->dbus_unregister(app, g_application_get_dbus_connection(app), g_application_get_dbus_object_path(app));
 }
 
-// note: do not use this, it will never be called, see main.cpp for details
 static void
 orion_app_dispose(GObject* object)
 {
     G_OBJECT_CLASS(orion_app_parent_class)->dispose(object);
 }
 
-// note: do not use this, it will never be called, see main.cpp for details
 static void
 orion_app_finalize(GObject* object)
 {
@@ -1992,6 +1980,5 @@ orion_app_class_init(OrionAppClass* klass)
     G_OBJECT_CLASS(klass)->finalize = orion_app_finalize;
     G_OBJECT_CLASS(klass)->dispose = orion_app_dispose;
     G_APPLICATION_CLASS(klass)->dbus_register = orion_app_dbus_register;
-    G_APPLICATION_CLASS(klass)->dbus_unregister = orion_app_dbus_unregister;
     GTK_APPLICATION_CLASS(klass)->window_added = orion_app_window_added;
 }
