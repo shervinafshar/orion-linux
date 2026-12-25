@@ -88,6 +88,19 @@ add_executable(${APPLICATION_COMMAND}
   src/util/jsc_util.cpp
   src/util/scroll_util.cpp
   src/action/main_window/action.cpp
+  src/action/main_window/action_new_close_open.cpp
+  src/action/main_window/action_print_import_export.cpp
+  src/action/main_window/action_edit_view.cpp
+  src/action/main_window/action_downloads.cpp
+  src/action/main_window/action_reader_navigation.cpp
+  src/action/main_window/action_page_tools.cpp
+  src/action/main_window/action_tab_groups_toolbar.cpp
+  src/action/main_window/action_tab_ops.cpp
+  src/action/main_window/action_settings.cpp
+  src/action/main_window/action_bookmarks_history.cpp
+  src/action/main_window/action_windows.cpp
+  src/action/main_window/action_dialogs_extensions.cpp
+  src/action/main_window/action_open_uri.cpp
   src/action/main_window/action_map.cpp
   src/webextensions/context_menu_host.cpp
   src/webextensions/profile_host.cpp
