@@ -610,8 +610,8 @@ install(
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${APPLICATION_ID}
 )
 
-# Debug helper: not shipped in Release builds.
-if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+# Debug helper: shipped only in Debug (or unset build type), not in Release, RelWithDebInfo or MinSizeRel.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR NOT CMAKE_BUILD_TYPE)
     configure_file(cmake/app.gdbserver.sh.in app.gdbserver.sh)
 
     install(
