@@ -340,7 +340,6 @@ test_split_csv_to_rows()
 
     // the callback variant with row number can stop the iteration with an error
     size_t seen = 0;
-    int seen_key = 0;
     e = orion::split_csv_to_rows("a\nb\nc\n", [&](const std::string&, size_t) -> orion::Error {
         ++seen;
         return seen == 2 ? MAKE_ERROR(orion::ErrorCode::cancelled, "stop") : OK;
