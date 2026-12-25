@@ -639,7 +639,12 @@ main_window_new_from_backend(
 orion::TabId
 main_window_get_current_tab_id(MainWindow* win)
 {
-    AdwTabView* view = orion_webview_tab_view_get_actual_view(main_window_get_webview_tab_view(win));
+    // The tab view is a template child, so it does not exist while the window
+    // template is still being built (e.g. HeaderBar's root handler runs then).
+    OrionWebviewTabView* tab_view = main_window_get_webview_tab_view(win);
+    if (!tab_view) return orion::TabId(0);
+    AdwTabView* view = orion_webview_tab_view_get_actual_view(tab_view);
+    if (!view) return orion::TabId(0);
     AdwTabPage* page = adw_tab_view_get_selected_page(view);
     if (!page) {
         orion::log_warning("main_window_get_current_tab_id: no selected page");
