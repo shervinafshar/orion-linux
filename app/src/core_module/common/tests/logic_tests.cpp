@@ -886,6 +886,18 @@ test_run_loop_repository_skips_expired_run_loops()
 }
 
 std::string
+test_run_loop_destroyed_on_thread_without_run_loop()
+{
+    // A RunLoop may be destroyed on a thread that has no run loop bound (e.g. a plain std::thread,
+    // or after the owning thread's loop is gone). The destructor must not dereference the
+    // thread-local run loop.
+    auto loop = orion::RunLoop::create(orion::ThreadType::cpu);
+    std::thread([&loop] { loop.reset(); }).join();
+    CHECK_TRUE(loop == nullptr);
+    return {};
+}
+
+std::string
 test_cross_thread_queue_wait_for_and_pop_applies_callback()
 {
     // pop(cb) and wait_for_and_pop(timeout, cb) apply the callback whether or not they had to wait.
@@ -1074,6 +1086,7 @@ main()
         {"uuid_v4_version_and_variant_bits", test_uuid_v4_version_and_variant_bits},
         {"single_thread_map", test_single_thread_map},
         {"run_loop_repository_skips_expired_run_loops", test_run_loop_repository_skips_expired_run_loops},
+        {"run_loop_destroyed_on_thread_without_run_loop", test_run_loop_destroyed_on_thread_without_run_loop},
     };
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).
