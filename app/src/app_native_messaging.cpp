@@ -156,9 +156,10 @@ private:
         m_exited = true;
         // Drop queued frames, but keep the front one while a write is in flight: the
         // pending async write still reads from its buffer.
-        if (m_outgoing.size() > (m_writing ? 1u : 0u))
-            m_outgoing.erase(m_outgoing.begin() + (m_writing ? 1 : 0), m_outgoing.end());
-        if (!m_writing) m_outgoing.clear();
+        if (m_writing && !m_outgoing.empty())
+            m_outgoing.erase(m_outgoing.begin() + 1, m_outgoing.end());
+        else
+            m_outgoing.clear();
         m_outgoing_bytes = m_writing && !m_outgoing.empty() ? m_outgoing.front().size() : 0;
     }
 
