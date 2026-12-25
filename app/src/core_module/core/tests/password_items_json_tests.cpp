@@ -72,3 +72,14 @@ TEST(password_items_json_empty_list_and_bad_input)
     CHECK_ERR(password_items_from_json("{}", &out));
     CHECK_ERR(password_items_from_json(R"([{"id":"x","profile_id":"1"}])", &out));
 }
+
+TEST(password_items_json_error_mid_array_leaves_output_unchanged)
+{
+    std::vector<PasswordItemDto> out = {make_item(7, 8, "https://keep.me", "u", "p")};
+    const std::string json =
+        R"([{"id":"1","profile_id":"2"},{"id":"bad","profile_id":"2"},{"id":"3","profile_id":"2"}])";
+    CHECK_ERR(password_items_from_json(json, &out));
+    CHECK_EQ(out.size(), static_cast<size_t>(1));
+    CHECK(out[0].id == PasswordItemId(7));
+    CHECK_EQ(out[0].url, std::string("https://keep.me"));
+}
