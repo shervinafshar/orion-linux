@@ -41,7 +41,6 @@ target_compile_options(orion_sync
       -Werror
       -Wno-unused-parameter
       -Wno-unused-function
-      -Wno-unused-variable
       -Wno-maybe-uninitialized
       -fexceptions
       -fPIC
