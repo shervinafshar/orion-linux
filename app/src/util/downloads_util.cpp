@@ -10,6 +10,7 @@
 #include <common/src/time_util.h>
 
 #include "downloads_util.h"
+#include "download_filename.h"
 
 #include "app.h"
 
@@ -96,21 +97,6 @@ file_creation_callback(GObject* file, GAsyncResult* result, gpointer user_data)
         g_free(path);
         data->cb(true, path_str);
         delete data;
-    }
-}
-
-//inserts before first dot, ignoring dots in position 0, those should not denote extension
-static std::string
-insert_suffix_into_filename(std::string filename, std::string suffix)
-{
-    size_t first_dot_pos = filename.find('.', 1);
-    if(first_dot_pos == std::string::npos)
-    {
-        return filename + suffix;
-    }
-    else
-    {
-        return filename.substr(0, first_dot_pos) + suffix + filename.substr(first_dot_pos);
     }
 }
 
