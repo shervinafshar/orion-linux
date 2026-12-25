@@ -260,7 +260,6 @@ open_window(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 close_window(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::WindowId window_id = static_cast<orion::WindowId>(g_variant_get_int64(parameter));
     close_window_internal(window_id);
 }
@@ -428,7 +427,6 @@ delete_window(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 copy_tab_links_of_window(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::WindowId window_id = static_cast<orion::WindowId>(g_variant_get_int64(parameter));
 
     global_core_api->get_windows({window_id}, [window_id](orion::GetWindowsReply reply){
@@ -563,7 +561,6 @@ suspend_tabs_in_window(GSimpleAction* self, GVariant* parameter, gpointer user_d
 void
 open_window_in_separate_window(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::WindowId window_id = static_cast<orion::WindowId>(g_variant_get_int64(parameter));
     open_window_in_separate_window_internal(window_id);
 }
@@ -588,7 +585,6 @@ popdown_all_popovers(GtkWidget *widget)
 void
 open_window_in_separate_window_or_switch_to_existing(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     WindowId window_id = static_cast<WindowId>(g_variant_get_int64(parameter));
     open_window_in_separate_window_or_switch_to_existing_internal(window_id);
 }
@@ -596,7 +592,6 @@ open_window_in_separate_window_or_switch_to_existing(GSimpleAction* self, GVaria
 void
 open_window_in_separate_window_or_switch_to_existing_and_edit(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     log_verbose("open_window_in_separate_window_or_switch_to_existing_and_edit");
     WindowId window_id = static_cast<WindowId>(g_variant_get_int64(parameter));
     open_window_in_separate_window_or_switch_to_existing_internal(window_id, [window_id](MainWindow* new_win){

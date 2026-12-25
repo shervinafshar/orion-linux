@@ -125,7 +125,6 @@ open_uri_with_placeholders_in_preview_window(GSimpleAction* self, GVariant* para
 void
 clipboard_copy(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     GdkDisplay* display = gdk_display_get_default();
     GdkClipboard* clipboard = gdk_display_get_clipboard(display);
     gdk_clipboard_set_text(clipboard, g_variant_get_string(parameter, NULL));

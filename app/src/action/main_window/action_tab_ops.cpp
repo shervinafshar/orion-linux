@@ -101,7 +101,6 @@ bookmark_tab_tree(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 duplicate_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::TabId id = orion::TabId(g_variant_get_int64(parameter));
     orion::DuplicateTabQuery query{};
     query.id = id;
@@ -437,7 +436,6 @@ move_tab_to_profile_internal(TabId tab_id, ProfileId target_profile_id, TabType 
 void
 move_tab_to_profile(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     TabId tab_id{};
     ProfileId target_profile_id{};
     g_variant_get(parameter, "(xx)", &tab_id.value, &target_profile_id.value);
@@ -448,7 +446,6 @@ move_tab_to_profile(GSimpleAction* self, GVariant* parameter, gpointer user_data
 void
 move_tab_tree_to_profile(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     TabId tab_id{};
     ProfileId target_profile_id{};
     g_variant_get(parameter, "(xx)", &tab_id.value, &target_profile_id.value);
@@ -678,7 +675,6 @@ close_tab_tree(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 close_tabs_below(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     TabId id = TabId(g_variant_get_int64(parameter));
     GetOtherTabIdsQuery query{
         .exclude_tab_id = id,
@@ -704,7 +700,6 @@ close_tabs_above_internal(TabId tab_id)
 void
 close_tabs_above(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     TabId tab_id = TabId(g_variant_get_int64(parameter));
     close_tabs_above_internal(tab_id);
 }
@@ -780,7 +775,6 @@ mute_other_tabs(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 void
 close_other_tabs(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
-    MainWindow* win = MAIN_WINDOW(user_data);
     orion::TabId id = orion::TabId(g_variant_get_int64(parameter));
     orion::GetOtherTabIdsQuery query{};
     query.exclude_tab_id = id;
