@@ -100,6 +100,7 @@ add_executable(${APPLICATION_COMMAND}
   src/action/main_window/action_bookmarks_history.cpp
   src/action/main_window/action_windows.cpp
   src/action/main_window/action_dialogs_extensions.cpp
+  src/action/main_window/action_open_uri.cpp
   src/action/main_window/action_map.cpp
   src/webextensions/context_menu_host.cpp
   src/webextensions/profile_host.cpp
