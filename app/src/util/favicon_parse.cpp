@@ -17,10 +17,7 @@ favicon_dimensions_ok(const uint8_t* data, size_t size)
 {
     struct Dimensions { int width = -1; int height = -1; } dims;
     GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
-    defer([loader]{
-        gdk_pixbuf_loader_close(loader, nullptr);
-        g_object_unref(loader);
-    });
+    defer([loader]{ g_object_unref(loader); });
     g_signal_connect(loader, "size-prepared", G_CALLBACK(+[](GdkPixbufLoader* l, int w, int h, gpointer user_data) {
         auto* d = static_cast<Dimensions*>(user_data);
         d->width = w;
@@ -32,6 +29,9 @@ favicon_dimensions_ok(const uint8_t* data, size_t size)
     for (size_t offset = 0; offset < size && dims.width < 0; offset += chunk) {
         if (!gdk_pixbuf_loader_write(loader, data + offset, std::min(chunk, size - offset), nullptr)) break;
     }
+    // glycin-backed loaders (Ubuntu 26.04) only emit size-prepared on close, so close before
+    // reading the result. Closing in a defer would run after the return value is computed.
+    gdk_pixbuf_loader_close(loader, nullptr);
     return dims.width < 0 || (dims.width <= k_max_icon_side && dims.height <= k_max_icon_side);
 }
 
