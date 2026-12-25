@@ -16,9 +16,22 @@ BIN=${1:?binary path}
 LABEL=${2:?label, for example a commit sha}
 RUNS=${3:-3}
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/perf-bench.XXXXXX")
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp/xdg-$UID}
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
+# Remove the scratch dir on exit, error or Ctrl+C. INT and TERM go through exit so the EXIT trap runs.
+# shortcut: helpers started inside one_launch are not killed here, their own timeouts (60 s, 40 s) end them; upgrade if that matters.
+cleanup() {
+  trap - EXIT INT TERM
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null || true
+  find "$ROOT" -depth -delete
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+  XDG_RUNTIME_DIR=$ROOT/xdg
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+fi
+export XDG_RUNTIME_DIR
 HZ=$(getconf CLK_TCK)
 MACHINE=$(uname -n)
 
@@ -97,4 +110,3 @@ for i in $(seq 1 "$RUNS"); do
     [ -n "${PERF_BENCH_CSV:-}" ] && echo "$row" >>"$PERF_BENCH_CSV"
   done
 done
-find "$ROOT" -depth -delete
