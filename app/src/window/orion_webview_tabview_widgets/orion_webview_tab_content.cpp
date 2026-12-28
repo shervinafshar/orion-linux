@@ -3,6 +3,7 @@
 #include <gtk/gtk.h>
 #include <cstring>
 #include <cctype>
+#include <memory>
 
 #include <common/src/uri.h>
 #include <common/src/log.h>
@@ -86,6 +87,9 @@ struct _OrionWebviewTabContent
     //Contains OrionWebkitWebview
     WebKitWebView* content_webview;
 
+    // Set when page focus was requested before the web view existed.
+    gboolean pending_page_focus;
+
     WebKitWebView* reader_mode_webview; //lazy initialized
 
     gboolean web_inspector_is_visible;
@@ -160,13 +164,19 @@ struct _OrionWebviewTabContent
     gint width;
     gint height;
     bool edit_text_on_page;
+    // Counts committed loads. The built-in PDF viewer finishes loading twice per navigation, so
+    // history is recorded once per commit.
+    guint64 load_commit_count;
+    guint64 history_recorded_commit_count;
+    // Commit whose history insert is in flight (0 = none). Cleared when the insert fails.
+    guint64 history_pending_commit_count;
+
 
     // History entry of the current page, so a title that arrives after the
     // load finished can be saved. 0 when unknown. history_load_generation
     // changes on each committed load and drops stale create replies.
     gint64 history_entry_id;
     guint64 history_load_generation;
-    guint64 history_created_generation; // generation that already has a history entry (0 = none)
 
     bool element_picker_running;
 
@@ -3550,6 +3560,23 @@ detect_rss_feeds(OrionWebviewTabContent* content, WebKitWebView* web_view)
         weak);
 }
 #endif
+// Keeps the tab alive while a history insert is in flight. On destruction it marks the commit as
+// recorded if the insert succeeded, otherwise releases the pending state so a later finish retries.
+struct HistoryInsertGuard {
+    OrionWebviewTabContent* content;
+    guint64 commit;
+    bool succeeded = false;
+
+    HistoryInsertGuard(OrionWebviewTabContent* c, guint64 commit_count) : content(c), commit(commit_count) { g_object_ref(content); }
+    HistoryInsertGuard(const HistoryInsertGuard&) = delete;
+    HistoryInsertGuard& operator=(const HistoryInsertGuard&) = delete;
+    ~HistoryInsertGuard()
+    {
+        if(succeeded) content->history_recorded_commit_count = commit;
+        if(content->history_pending_commit_count == commit) content->history_pending_commit_count = 0;
+        g_object_unref(content);
+    }
+};
 
 static void
 on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer user_data)
@@ -3580,6 +3607,7 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
     else if (event == WEBKIT_LOAD_COMMITTED)
     {
         orion_webview_tab_content_set_rss_feeds(content, {});
+        content->load_commit_count++;
         orion::log_verbose(
             "on_webview_load_changed: load committed: tab_id=%lld url=%s",
             tab_id.value,
@@ -3639,42 +3667,45 @@ on_webview_load_changed(WebKitWebView* self, WebKitLoadEvent event, gpointer use
             history_query.website = finished_title;
             orion_webview_tab_content_set_tab_title_internal(content, finished_title.c_str());
         }
-        // The built-in PDF viewer finishes loading twice for one navigation: one entry per navigation.
-        const bool history_already_created = content->history_created_generation == content->history_load_generation;
-        content->history_created_generation = content->history_load_generation;
+        // The built-in PDF viewer finishes loading twice for one navigation: one entry per commit.
+        const bool history_already_recorded = content->history_recorded_commit_count == content->load_commit_count
+            || content->history_pending_commit_count == content->load_commit_count;
+        if(!history_already_recorded) content->history_pending_commit_count = content->load_commit_count;
         //history_query.profile_id = main_window_get_current_profile_id(MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(user_data))));
         history_query.visited_at = orion::UnixTimeUtc64(g_date_time_to_unix(g_date_time_new_now_utc()));
         
-        orion::gtk::WeakRefWrapper history_content_weak(content);
-        guint64 history_generation = content->history_load_generation;
-
-        if(!history_already_created)
-        global_core_api->get_tabs({content->id}, [query = std::move(history_query), history_content_weak, history_generation](orion::GetTabsReply reply) mutable {
-            VERIFY_LOG(reply.err);
-            if(!reply.tabs.size()) return;
-            global_core_api->get_windows({reply.tabs.at(0).window_id}, [query = std::move(query), history_content_weak, history_generation](orion::GetWindowsReply reply) mutable {
+        if(!history_already_recorded) {
+            auto guard = std::make_shared<HistoryInsertGuard>(content, content->load_commit_count);
+            orion::gtk::WeakRefWrapper history_content_weak(content);
+            guint64 history_generation = content->history_load_generation;
+            global_core_api->get_tabs({content->id}, [query = std::move(history_query), guard, history_content_weak, history_generation](orion::GetTabsReply reply) mutable {
                 VERIFY_LOG(reply.err);
-                if(!reply.windows.size()) return;
-                query.profile_id = reply.windows.at(0).profile_id;
-                global_core_api->create_history_entry(query, [history_content_weak, history_generation](orion::CreateHistoryEntryReply reply){
+                if(!reply.tabs.size()) return;
+                global_core_api->get_windows({reply.tabs.at(0).window_id}, [query = std::move(query), guard, history_content_weak, history_generation](orion::GetWindowsReply reply) mutable {
                     VERIFY_LOG(reply.err);
-                    auto content_strong = history_content_weak.lock();
-                    if (!content_strong) return;
-                    OrionWebviewTabContent* content = ORION_WEBVIEW_TAB_CONTENT(content_strong.get());
-                    if (content->history_load_generation != history_generation) return;
-                    content->history_entry_id = reply.id.value;
+                    if(!reply.windows.size()) return;
+                    query.profile_id = reply.windows.at(0).profile_id;
+                    global_core_api->create_history_entry(query, [guard, history_content_weak, history_generation](orion::CreateHistoryEntryReply reply){
+                        VERIFY_LOG(reply.err);
+                        guard->succeeded = true;
+                        auto content_strong = history_content_weak.lock();
+                        if (!content_strong) return;
+                        OrionWebviewTabContent* content = ORION_WEBVIEW_TAB_CONTENT(content_strong.get());
+                        if (content->history_load_generation != history_generation) return;
+                        content->history_entry_id = reply.id.value;
 
-                    // The title may have arrived while the entry was being created.
-                    if (content->content_webview) {
-                        const char* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(content->content_webview));
-                        if (title && *title) {
-                            global_core_api->update_history_entry_title(reply.id, title,
-                                [](orion::Error err){ VERIFY_LOG(err); });
+                        // The title may have arrived while the entry was being created.
+                        if (content->content_webview) {
+                            const char* title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(content->content_webview));
+                            if (title && *title) {
+                                global_core_api->update_history_entry_title(reply.id, title,
+                                    [](orion::Error err){ VERIFY_LOG(err); });
+                            }
                         }
-                    }
+                    });
                 });
             });
-        });
+        }
 
         //orion_webview_tab_content_set_tab_favicon(content, content->icon);
 
@@ -3992,6 +4023,11 @@ orion_webview_tab_content_load_uri(OrionWebviewTabContent* content, orion::Uri u
                 {
                     self->next_load_finished_should_show_webview = true;
                 }
+                if(self->pending_page_focus)
+                {
+                    self->pending_page_focus = FALSE;
+                    gtk_widget_grab_focus(GTK_WIDGET(self->content_webview));
+                }
             });
         }
         else
@@ -4005,6 +4041,32 @@ orion_webview_tab_content_load_uri(OrionWebviewTabContent* content, orion::Uri u
 
         orion::log_verbose("orion_webview_tab_content_load_uri: loading uri: %s", uri.uri().c_str());
     }
+#endif
+}
+
+void
+orion_webview_tab_content_request_page_focus(OrionWebviewTabContent* content)
+{
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    if(content->content_webview)
+    {
+        gtk_widget_grab_focus(GTK_WIDGET(content->content_webview));
+    }
+    else
+    {
+        // The web view is created later (e.g. extension runtime not ready).
+        content->pending_page_focus = TRUE;
+    }
+#endif
+}
+
+void
+orion_webview_tab_content_cancel_page_focus(OrionWebviewTabContent* content)
+{
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    content->pending_page_focus = FALSE;
+#else
+    (void)content;
 #endif
 }
 

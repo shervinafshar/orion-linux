@@ -3,6 +3,7 @@
 #include <gtk/gtk.h>
 #include <adwaita.h>
 #include <functional>
+#include <optional>
 
 #include <common/src/uri.h>
 
@@ -64,6 +65,9 @@ void orion_webview_tab_view_load_from_backend(
 );
 
 void orion_webview_tab_view_new_tab(OrionWebviewTabView* view);
+// Like new_tab(), but if the tab list is still loading from the backend, waits for it first so the
+// new tab is selected instead of the saved selection
+void orion_webview_tab_view_new_tab_when_loaded(OrionWebviewTabView* view);
 
 struct OrionWebviewTabViewNewTabOptions {
     bool focus_address_entry = false;
@@ -74,6 +78,8 @@ struct OrionWebviewTabViewNewTabOptions {
     bool force_open_next_to_current = false;
     // Container (cookie jar) for the new tab, 0 = the profile's default jar.
     int64_t container_id = 0;
+    // If set, create the tab in this window (space) instead of the one the view is currently rooted in
+    std::optional<orion::WindowId> window_id = std::nullopt;
 };
 
 void orion_webview_tab_view_new_tab_with_uri(
