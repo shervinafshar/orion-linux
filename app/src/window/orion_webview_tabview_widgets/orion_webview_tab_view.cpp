@@ -2,6 +2,7 @@
 
 #include <gtk/gtk.h>
 #include <cstring>
+#include <functional>
 #include <list>
 
 #include <common/src/log.h>
@@ -38,6 +39,11 @@ namespace {
         // Tabs to select when they show up. Several can be waiting at once (a page from
         // the command line and a tab an extension opens), so this is a list, not one id.
         std::vector<orion::TabId> ids_to_select;
+        // Set once load_from_backend() has read the tab list and started observing changes
+        bool loaded_from_backend = false;
+        // Set when reading the tab list failed, so later requests do not wait for a load that will not finish
+        bool load_failed = false;
+        std::vector<std::function<void()>> run_when_loaded;
     };
 }
 
@@ -1199,7 +1205,7 @@ orion_webview_tab_view_new_tab_with_uri(
     }
 
     MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
-    orion::WindowId window_id = main_window_get_window_id(win);
+    orion::WindowId window_id = options.window_id.value_or(main_window_get_window_id(win));
     orion::ProfileId profile_id = main_window_get_current_profile_id(win);
     orion::TabId current_tab_id = main_window_get_current_tab_id(win);
     orion::gtk::WeakRefWrapper win_weak(win);
@@ -1328,16 +1334,19 @@ orion_webview_tab_view_new_tab_with_uri(
     }
     focus_address_entry = autoselect?focus_address_entry:false;   
 
-    global_core_api->create_tab(query, [win_weak,focus_address_entry,view_weak,autoselect](orion::CreateTabReply reply){
+    global_core_api->create_tab(query, [win_weak,focus_address_entry,view_weak,autoselect,window_id](orion::CreateTabReply reply){
         VERIFY_LOG(reply.err);
 
         if (focus_address_entry) {
             // We must wait some time before trying to focus and select the entry.
             // Too short delay will cuase the selection not to work correctly.
-            global_core_api->async_after(std::chrono::milliseconds(50), [win_weak]{        
+            global_core_api->async_after(std::chrono::milliseconds(50), [win_weak,window_id]{
                 auto win_strong = win_weak.lock();
                 if (!win_strong) return;
                 MainWindow* win = MAIN_WINDOW(win_strong.get());
+
+                // The user may have switched to another space while the tab was being created
+                if (main_window_get_window_id(win) != window_id) return;
 
                 g_action_group_activate_action(G_ACTION_GROUP(win), "select-address-entry", NULL);
             });
@@ -1363,6 +1372,67 @@ orion_webview_tab_view_new_tab(OrionWebviewTabView* view)
         .autoselect = true,
         .ignore_when_opening_setting = true,
     });
+}
+
+static void
+orion_webview_tab_view_create_new_tab_in_window(OrionWebviewTabView* view, orion::WindowId window_id)
+{
+    // Same options as orion_webview_tab_view_new_tab(), but for a fixed window (space)
+    orion_webview_tab_view_new_tab_with_uri(view, "orion://newtab/", {
+        .focus_address_entry = true,
+        .autoselect = true,
+        .ignore_when_opening_setting = true,
+        .window_id = window_id,
+    });
+}
+
+void
+orion_webview_tab_view_new_tab_when_loaded(OrionWebviewTabView* view)
+{
+    if(view->cpp_data.loaded_from_backend || view->cpp_data.load_failed)
+    {
+        orion_webview_tab_view_new_tab(view);
+        return;
+    }
+    // Creating the tab before the list is read lets the saved selection win over the new tab.
+    // Remember the space now: the user may switch to another space before this one has loaded.
+    MainWindow* win = MAIN_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)));
+    orion::WindowId window_id = main_window_get_window_id(win);
+    orion::gtk::WeakRefWrapper view_weak(view);
+    view->cpp_data.run_when_loaded.push_back([view_weak,window_id]{
+        // The view is gone if the space was closed: drop the request
+        auto view_strong = view_weak.lock();
+        if(view_strong) orion_webview_tab_view_create_new_tab_in_window(ORION_WEBVIEW_TAB_VIEW(view_strong.get()), window_id);
+    });
+}
+
+static void
+orion_webview_tab_view_run_pending(OrionWebviewTabView* view)
+{
+    auto callbacks = std::move(view->cpp_data.run_when_loaded);
+    view->cpp_data.run_when_loaded.clear();
+    for(auto& fn : callbacks) fn();
+}
+
+static void
+orion_webview_tab_view_mark_loaded(OrionWebviewTabView* view)
+{
+    view->cpp_data.loaded_from_backend = true;
+    view->cpp_data.load_failed = false;
+    orion_webview_tab_view_run_pending(view);
+}
+
+// Reading the tab list failed. Do not mark the view loaded, but do not keep the requests forever either:
+// create the tabs now, as if the view was already loaded.
+static void
+orion_webview_tab_view_load_failed(const orion::gtk::WeakRefWrapper& view_weak)
+{
+    auto view_strong = view_weak.lock();
+    if(!view_strong) return;
+    OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
+    orion::log_warning("orion_webview_tab_view: loading tabs failed, creating pending new tabs anyway");
+    view->cpp_data.load_failed = true;
+    orion_webview_tab_view_run_pending(view);
 }
 
 void
@@ -1891,7 +1961,7 @@ orion_webview_tab_view_load_from_backend(
         profile_id,
         [window_id,view_weak,state,set_filled,done_cb=std::move(done_cb),user_data](orion::GetSharedPinnedTabsWindowIdReply reply){
 
-        VERIFY_LOG(reply.err);
+        VERIFY_LOG_ERR_DEFER(reply.err, orion_webview_tab_view_load_failed(view_weak));
         auto pinned_tabs_window_id = reply.window_id;
         state->pinned_tabs_window_id = pinned_tabs_window_id;
 
@@ -1900,13 +1970,18 @@ orion_webview_tab_view_load_from_backend(
             [pinned_tabs_window_id,window_id,view_weak,state,set_filled,done_cb=std::move(done_cb),user_data]
             (orion::GetWindowsReply reply){
 
-            VERIFY_LOG(reply.err);
+            VERIFY_LOG_ERR_DEFER(reply.err, orion_webview_tab_view_load_failed(view_weak));
 
             auto view_strong = view_weak.lock();
             if (!view_strong) return;
             OrionWebviewTabView* view = ORION_WEBVIEW_TAB_VIEW(view_strong.get());
 
-            if(reply.windows.size()<1) { set_filled(); return; }
+            if(reply.windows.size()<1)
+            {
+                set_filled();
+                orion_webview_tab_view_load_failed(view_weak);
+                return;
+            }
             const orion::WindowDto& window = reply.windows.at(0);
             state->is_private = window.is_private;
             orion_webview_tab_view_set_is_tab_group(view, window.is_tab_group);
@@ -1920,7 +1995,7 @@ orion_webview_tab_view_load_from_backend(
                  window]
                 (orion::GetTabsReply reply){
 
-                VERIFY_LOG(reply.err);
+                VERIFY_LOG_ERR_DEFER(reply.err, orion_webview_tab_view_load_failed(view_weak));
 
                 for(auto& tab : reply.tabs)
                 {
@@ -1943,7 +2018,7 @@ orion_webview_tab_view_load_from_backend(
                          done_cb=std::move(done_cb),user_data,window]
                         (orion::GetTabsReply reply){
 
-                        VERIFY_LOG(reply.err);
+                        VERIFY_LOG_ERR_DEFER(reply.err, orion_webview_tab_view_load_failed(view_weak));
 
                         std::vector<orion::TabDto>& shared_pinned_tabs = reply.tabs;
                         
@@ -1984,6 +2059,7 @@ orion_webview_tab_view_load_from_backend(
                         if (done_cb) {
                             done_cb(user_data);
                         }
+                        orion_webview_tab_view_mark_loaded(view);
                     });
                 }
                 else
@@ -1998,6 +2074,7 @@ orion_webview_tab_view_load_from_backend(
                     if (done_cb) {
                         done_cb(user_data);
                     }
+                    orion_webview_tab_view_mark_loaded(view);
                 }
             });
 
