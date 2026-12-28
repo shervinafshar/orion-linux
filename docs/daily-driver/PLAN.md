@@ -6,7 +6,7 @@ Secondary goal: send clean, separable fixes upstream.
 ## Facts (checked in the repo)
 
 - Our fork: `shervinafshar/orion-linux`. Upstream: `DoublOne-Studios/orion-linux`.
-  Issues are disabled on both. Upstream is an archive, so PRs may not be reviewed.
+  Issues are disabled on both. Upstream is active: it merged our PRs #8, #9, #12 and #15 to #18 (see FIXES.md).
 - Last Kagi release: 0.4.3 beta. Kagi advised against using it as a main browser.
 - Fastest build: preset `linux-system-webkit-release` (system WebKitGTK, no WebKit compile).
   Needs GTK >= 4.18, libadwaita >= 1.7, Go (downloaded by CMake), Blueprint (vendored).
@@ -82,7 +82,7 @@ Each is large or depends on closed pieces. Take only if dogfooding demands it.
 1. Target: Ubuntu on Wayland first. Every fix must also work on other distros, desktops (GNOME, KDE), X11, and machines with no GPU.
 2. Goal: feature parity with Orion on macOS. Phase 4 items (DRM, PiP, screenshots, translation, sync, auto-update) move up to the parity checklist. Phase 1 dogfooding also compares each feature against the Mac app.
 3. Build tools are installed on this host (needs a user-run `sudo` script; the agent sandbox blocks sudo).
-4. No upstream PRs now. Possibly later.
+4. Upstream PRs: a few small fixes were sent and merged (see FIXES.md). More only after the Discussion is answered.
 
 ## Portability rules (so fixes stay upstreamable)
 

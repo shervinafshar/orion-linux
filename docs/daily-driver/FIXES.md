@@ -92,3 +92,30 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 - Test harness only: WebKit's web-process sandbox (bwrap) cannot start inside
   the agent sandbox, so test runs set `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
   Real use must not.
+
+## Upstream status (checked 2026-12-28)
+
+Upstream is active: `lofidesigner` (Zoé Kilperti) reviews and merges our PRs. No PR of ours is open there now. `daily` has been merged with `upstream/main` at `0f8b96b`.
+
+Merged upstream:
+
+| Upstream PR | Fix branch | Merged |
+|---|---|---|
+| #8 | `fix/download-missing-folder` | 2026-12-17 |
+| #9 | `fix/local-files-not-external` | 2026-12-17 |
+| #11 | Flatpak download folder (by lofidesigner, same bug as #8) | 2026-12-20 |
+| #12 | `fix/printing` | 2026-12-20 |
+| #15 | new tab selected in a space that is still loading | 2026-12-28 |
+| #16 | `fix/favicon-private-addresses` | 2026-12-28 |
+| #17 | PDF tab title and one history entry | 2026-12-28 |
+| #18 | page focus after Enter in the address bar | 2026-12-28 |
+
+Not upstream yet:
+
+- Every other row in the table above (spell check, address bar suggestions, history titles, command-line URLs, HTTPS upgrade, extension APIs, import, screenshots, RSS, containers, web apps, notes and the rest).
+- Security fixes (fork PRs #33 to #49): narrow Flatpak devices, security policy, signed releases, sandbox guard, console handler world, TLS exceptions, permission request types, certificate warning, ephemeral private windows, extension navigation lock, ITP scope, web process crash.
+- Performance work (#50 to #58) and the perf benchmark CI.
+- Fixes and tests from the review (#62 to #73, #77, #78): env bounds, libsecret without JSC, run loop race and destructor, favicon size guard (`favicon_parse.cpp`, a file upstream does not have), web app fresh profile crash, unit tests, unused variables, include trim, `action.cpp` split.
+- Daily only, never upstream: `.github/workflows/daily-binary.yml`.
+
+Open question: how to send the rest. The draft Discussion is in `drafts/upstream-discussion-structural-changes.md`.
