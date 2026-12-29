@@ -889,6 +889,19 @@ https_upgrade_enabled(orion::ProfileId profile_id, bool* loaded)
     static std::map<int64_t, bool> enabled;
     static std::set<int64_t> watched;
     static std::set<int64_t> read_done;
+    static bool observer_registered = false;
+
+    // The observer reports changes of every profile: register it once, not per profile.
+    // Like the maps above it is only touched from the main thread.
+    if (!observer_registered) {
+        observer_registered = true;
+        global_core_api->add_single_setting_change_observer(
+            orion::settings::browsing::automatic_https_upgrade,
+            [](orion::SingleSettingChange<bool> change) {
+                enabled[change.profile_id.value] = change.new_value;
+                read_done.insert(change.profile_id.value);
+            });
+    }
 
     if (!watched.count(profile_id.value)) {
         watched.insert(profile_id.value);
@@ -898,12 +911,6 @@ https_upgrade_enabled(orion::ProfileId profile_id, bool* loaded)
                 VERIFY_LOG(reply.err);
                 enabled[profile_id.value] = reply.value;
                 read_done.insert(profile_id.value);
-            });
-        global_core_api->add_single_setting_change_observer(
-            orion::settings::browsing::automatic_https_upgrade,
-            [](orion::SingleSettingChange<bool> change) {
-                enabled[change.profile_id.value] = change.new_value;
-                read_done.insert(change.profile_id.value);
             });
     }
     *loaded = read_done.count(profile_id.value) > 0;
