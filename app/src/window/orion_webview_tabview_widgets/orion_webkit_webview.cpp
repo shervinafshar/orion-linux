@@ -18,6 +18,7 @@
 #include "webextensions/webview_host.h"
 
 #include <common/src/defer.h>
+#include <common/src/https_upgrade_policy.h>
 #include <core/downloader.h>
 #include <core/settings.h>
 #include <core/user_media_decision.h>
@@ -76,7 +77,13 @@ namespace {
         // for the current main-frame load, so a failed upgrade can fall back.
         std::string https_upgrade_original_uri;
         std::string https_upgrade_uri;
-        
+        // Fires kFallbackTimeoutMs after the upgraded load starts; 0 = not armed.
+        guint https_upgrade_timer_id{0};
+        // The upgraded load received a response (WEBKIT_LOAD_COMMITTED).
+        bool https_upgrade_committed{false};
+        // A certificate error ended the upgraded load; never fall back from it.
+        bool https_upgrade_cert_error{false};
+
         std::vector<WebKitUserStyleSheet*> page_tweaks_font_size_style_sheets;
         std::vector<WebKitUserStyleSheet*> page_tweaks_font_family_style_sheets;
         orion::WebKitUserStyleSheetMap page_tweaks_element_blockers;
@@ -910,18 +917,53 @@ is_ip_literal(const std::string& host)
 
 static bool is_local_uri(const std::string& uri_str);
 
+static void
+cancel_https_upgrade_timer(OrionWebkitWebview* self)
+{
+    if (self->cpp_data.https_upgrade_timer_id) {
+        g_source_remove(self->cpp_data.https_upgrade_timer_id);
+        self->cpp_data.https_upgrade_timer_id = 0;
+    }
+}
+
+static void
+clear_https_upgrade_state(OrionWebkitWebview* self)
+{
+    cancel_https_upgrade_timer(self);
+    self->cpp_data.https_upgrade_uri.clear();
+    self->cpp_data.https_upgrade_original_uri.clear();
+    self->cpp_data.https_upgrade_committed = false;
+    self->cpp_data.https_upgrade_cert_error = false;
+}
+
+static bool fall_back_from_failed_https_upgrade(OrionWebkitWebview* self, const char* failing_uri);
+
+static gboolean
+https_upgrade_timeout(gpointer user_data)
+{
+    OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(user_data);
+    self->cpp_data.https_upgrade_timer_id = 0;
+    const char* current = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(self));
+    bool still_pending = current && g_strcmp0(current, self->cpp_data.https_upgrade_uri.c_str()) == 0;
+    if (orion::https_upgrade::should_fall_back_on_timeout(
+            self->cpp_data.https_upgrade_committed, still_pending, self->cpp_data.https_upgrade_cert_error)) {
+        orion::log_info("https upgrade: no response from %s within %u ms", current, orion::https_upgrade::kFallbackTimeoutMs);
+        fall_back_from_failed_https_upgrade(self, current);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 // Returns true and the https:// URI when an http:// navigation should be
-// upgraded. Local hosts, IP literals and hosts that already failed over
-// https are left alone. An http redirect away from the URI we just
-// upgraded means the site sends https visitors back to http, so the host
-// is remembered as http-only instead of looping.
+// upgraded. The decision itself lives in orion::https_upgrade::decide_upgrade
+// (unit tested). An http redirect away from the URI we just upgraded means the
+// site sends https visitors back to http, so the host is remembered as
+// http-only instead of looping.
 static bool
 should_upgrade_to_https(OrionWebkitWebview* self, orion::ProfileId profile_id,
     const char* uri, bool is_redirect, std::string* https_uri)
 {
+    namespace hu = orion::https_upgrade;
     if (!uri || !g_str_has_prefix(uri, "http://")) return false;
-    if (!https_upgrade_enabled(profile_id)) return false;
-    if (is_local_uri(uri)) return false;
 
     GUri* parsed = g_uri_parse(uri, G_URI_FLAGS_NONE, nullptr);
     if (!parsed) return false;
@@ -930,21 +972,33 @@ should_upgrade_to_https(OrionWebkitWebview* self, orion::ProfileId profile_id,
     const char* host_c = g_uri_get_host(parsed);
     if (!host_c || !*host_c) return false;
     std::string host = host_c;
-    if (is_ip_literal(host)) return false;
-    if (g_uri_get_port(parsed) != -1 && g_uri_get_port(parsed) != 80) return false;
-    if (https_fallback_hosts().count(host)) return false;
 
+    hu::UpgradeInput in;
+    in.uri_is_http = true;
+    in.setting_enabled = https_upgrade_enabled(profile_id);
+    in.is_local_host = is_local_uri(uri);
+    in.is_ip_literal = is_ip_literal(host);
+    in.has_default_port = g_uri_get_port(parsed) == -1 || g_uri_get_port(parsed) == 80;
+    in.host_is_http_only = https_fallback_hosts().count(host) > 0;
+    in.is_redirect = is_redirect;
     if (is_redirect && !self->cpp_data.https_upgrade_uri.empty()) {
         GUri* upgraded = g_uri_parse(self->cpp_data.https_upgrade_uri.c_str(), G_URI_FLAGS_NONE, nullptr);
         if (upgraded) {
-            bool same_host = g_strcmp0(g_uri_get_host(upgraded), host_c) == 0;
+            in.redirect_is_from_our_upgrade = g_strcmp0(g_uri_get_host(upgraded), host_c) == 0;
             g_uri_unref(upgraded);
-            if (same_host) {
-                orion::log_info("https upgrade: %s redirects back to http, using http", host.c_str());
-                https_fallback_hosts().insert(host);
-                return false;
-            }
         }
+    }
+
+    switch (hu::decide_upgrade(in)) {
+        case hu::UpgradeAction::LoadHttp:
+            return false;
+        case hu::UpgradeAction::RememberHttpOnlyAndLoadHttp:
+            orion::log_info("https upgrade: %s redirects back to http, using http", host.c_str());
+            https_fallback_hosts().insert(host);
+            cancel_https_upgrade_timer(self);
+            return false;
+        case hu::UpgradeAction::Upgrade:
+            break;
     }
 
     GUri* https = g_uri_build(g_uri_get_flags(parsed), "https", g_uri_get_userinfo(parsed),
@@ -966,8 +1020,7 @@ fall_back_from_failed_https_upgrade(OrionWebkitWebview* self, const char* failin
         return false;
     }
     std::string original = data.https_upgrade_original_uri;
-    data.https_upgrade_uri.clear();
-    data.https_upgrade_original_uri.clear();
+    clear_https_upgrade_state(self);
 
     GUri* parsed = g_uri_parse(original.c_str(), G_URI_FLAGS_NONE, nullptr);
     if (!parsed) return false;
@@ -1049,6 +1102,13 @@ orion_webkit_webview_decide_policy_navigation(WebKitWebView* self, WebKitPolicyD
         return TRUE;
     }
 
+    // A new top-level navigation to somewhere else drops a pending upgrade, so
+    // its timer cannot pull the view back to the old page.
+    if (!webkit_navigation_action_is_redirect(nav_action) && !orion_webview->cpp_data.https_upgrade_uri.empty()
+        && g_strcmp0(new_uri, orion_webview->cpp_data.https_upgrade_uri.c_str()) != 0) {
+        clear_https_upgrade_state(orion_webview);
+    }
+
     {
         OrionWindow* upgrade_win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
         if (upgrade_win) {
@@ -1057,8 +1117,13 @@ orion_webkit_webview_decide_policy_navigation(WebKitWebView* self, WebKitPolicyD
             if (should_upgrade_to_https(orion_webview, upgrade_profile, new_uri,
                     webkit_navigation_action_is_redirect(nav_action), &https_uri)) {
                 orion::log_info("https upgrade: %s -> %s", new_uri, https_uri.c_str());
+                cancel_https_upgrade_timer(orion_webview);
                 orion_webview->cpp_data.https_upgrade_original_uri = new_uri;
                 orion_webview->cpp_data.https_upgrade_uri = https_uri;
+                orion_webview->cpp_data.https_upgrade_committed = false;
+                orion_webview->cpp_data.https_upgrade_cert_error = false;
+                orion_webview->cpp_data.https_upgrade_timer_id = g_timeout_add(
+                    orion::https_upgrade::kFallbackTimeoutMs, https_upgrade_timeout, orion_webview);
                 webkit_policy_decision_ignore(decision);
                 webkit_web_view_load_uri(self, https_uri.c_str());
                 return TRUE;
@@ -1721,12 +1786,16 @@ orion_webkit_webview_load_changed(WebKitWebView* web_view, WebKitLoadEvent load_
             //g_object_notify_by_pspec(G_OBJECT(web_view), obj_properties[PROP_IS_PROBABLY_READERABLE]);
             //string = "commited";
             evaluate_tls_status(self);
+            // The server answered: the timer must not fire any more.
+            if (!self->cpp_data.https_upgrade_uri.empty()) {
+                self->cpp_data.https_upgrade_committed = true;
+                cancel_https_upgrade_timer(self);
+            }
             break;
         case WEBKIT_LOAD_FINISHED:
             evaluate_tls_status(self);
             // The upgraded load succeeded; nothing left to fall back from.
-            self->cpp_data.https_upgrade_uri.clear();
-            self->cpp_data.https_upgrade_original_uri.clear();
+            clear_https_upgrade_state(self);
             //string = "finished";
             break;
         case WEBKIT_LOAD_REDIRECTED:
@@ -1768,9 +1837,16 @@ orion_webkit_webview_load_failed(WebKitWebView* web_view, WebKitLoadEvent load_e
         failing_uri, load_event, error->message, error_code
     );
 
-    if (fall_back_from_failed_https_upgrade(ORION_WEBKIT_WEBVIEW(web_view), failing_uri)) {
+    // Only a failure to reach the server (not a TLS/certificate failure) may
+    // fall back to http. Error codes 1 and 3 are TLS handshake failures: show them.
+    if (orion::https_upgrade::should_fall_back_after_failure(
+            (error_code == 1 || error_code == 3)
+                ? orion::https_upgrade::FailureKind::Certificate
+                : orion::https_upgrade::FailureKind::Network)
+        && fall_back_from_failed_https_upgrade(ORION_WEBKIT_WEBVIEW(web_view), failing_uri)) {
         return TRUE;
     }
+    clear_https_upgrade_state(ORION_WEBKIT_WEBVIEW(web_view));
 
     if (error_code == 1) {
         ErrorPageBuilder(web_view)
@@ -1816,11 +1892,10 @@ orion_webkit_webview_load_failed_with_tls_errors(
 
     OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(web_view);
 
-    // An upgraded load with a bad certificate falls back to the http page the
-    // user asked for instead of showing a certificate error.
-    if (fall_back_from_failed_https_upgrade(self, failing_uri)) {
-        return TRUE;
-    }
+    // A bad certificate on an upgraded load is never downgraded to http: the
+    // normal certificate error page is shown below.
+    clear_https_upgrade_state(self);
+    self->cpp_data.https_upgrade_cert_error = true;
     set_tls_status(self, orion::TlsStatus::failure);
     self->cpp_data.last_tls_certificate.reset(certificate ? G_OBJECT(g_object_ref(certificate)) : nullptr);
     self->cpp_data.last_tls_errors = errors;
@@ -3469,6 +3544,7 @@ orion_webview_finalize(GObject* object)
     OrionWebkitWebview* self = ORION_WEBKIT_WEBVIEW(object);
     if (self->cpp_data.unresponsive_timer_id)
         g_source_remove(self->cpp_data.unresponsive_timer_id);
+    cancel_https_upgrade_timer(self);
     self->cpp_data.last_tls_certificate.reset(nullptr);
     std::destroy_at(&self->cpp_data);
     g_clear_object(&self->go_back_action);
