@@ -275,7 +275,16 @@ update_passwords_row(ImportBrowserDataDialog* self)
 static void
 on_browser_changed(GObject*, GParamSpec*, gpointer user_data)
 {
-    update_passwords_row(IMPORT_BROWSER_DATA_DIALOG(user_data));
+    auto* self = IMPORT_BROWSER_DATA_DIALOG(user_data);
+    // The combo's own label is cut off in a narrow dialog, so show the full
+    // name and the profile folder in a tooltip.
+    const guint index = adw_combo_row_get_selected(self->browser_row);
+    if(index < self->sources->size()) {
+        const auto& source = (*self->sources)[index];
+        const std::string tip = source.browser_name + " \u2014 " + source.profile_name + "\n" + source.profile_dir;
+        gtk_widget_set_tooltip_text(GTK_WIDGET(self->browser_row), tip.c_str());
+    }
+    update_passwords_row(self);
 }
 
 static void
@@ -308,6 +317,9 @@ import_browser_data_dialog_init(ImportBrowserDataDialog* self)
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->browser_row), _("Browser"));
     adw_combo_row_set_model(self->browser_row, G_LIST_MODEL(names));
     g_object_unref(names);
+    // Show the selection as the row subtitle: it gets the whole row width, so two profiles
+    // of one browser stay distinguishable.
+    adw_combo_row_set_use_subtitle(self->browser_row, TRUE);
     gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(self->browser_row));
 
     self->bookmarks_row = ADW_SWITCH_ROW(adw_switch_row_new());
@@ -367,7 +379,7 @@ import_browser_data_dialog_init(ImportBrowserDataDialog* self)
     g_signal_connect(self->history_row, "notify::active", G_CALLBACK(on_switch_changed), self);
     g_signal_connect(self->passwords_row, "notify::active", G_CALLBACK(on_switch_changed), self);
     g_signal_connect(self->browser_row, "notify::selected", G_CALLBACK(on_browser_changed), self);
-    update_passwords_row(self);
+    on_browser_changed(nullptr, nullptr, self); // sets the tooltip and the passwords row
 
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), box);
     adw_dialog_set_child(ADW_DIALOG(self), toolbar);
