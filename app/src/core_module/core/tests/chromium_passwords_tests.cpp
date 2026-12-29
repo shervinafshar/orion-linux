@@ -208,6 +208,36 @@ TEST(chromium_read_leaves_no_copy_behind)
     CHECK(dir.entries() == before);
 }
 
+TEST(login_data_copy_dir_is_private_and_removed)
+{
+    TempDir dir;
+    write_login_data(dir.path() / "Default", {{"https://a.example/", "alice", from_hex(kV10), 0}});
+    fs::path made;
+    {
+        LoginDataCopy copy(dir.path() / "Default" / "Login Data");
+        CHECK(!copy.path().empty());
+        made = copy.dir();
+        CHECK(fs::is_directory(made));
+        CHECK(made.parent_path() == dir.path());
+        const auto perms = fs::status(made).permissions() & fs::perms::mask;
+        CHECK(perms == fs::perms::owner_all);
+    }
+    CHECK(!fs::exists(made));
+}
+
+TEST(login_data_copy_failure_removes_only_its_own_dir)
+{
+    TempDir dir;
+    const fs::path bystander = dir.path() / "orion-import-bystander";
+    fs::create_directories(bystander);
+    {
+        LoginDataCopy copy(dir.path() / "missing" / "Login Data");
+        CHECK(copy.path().empty());
+    }
+    CHECK(fs::is_directory(bystander));
+    CHECK(dir.entries().size() == size_t(1));
+}
+
 TEST(chromium_profile_without_login_data_gives_nothing)
 {
     TempDir dir;

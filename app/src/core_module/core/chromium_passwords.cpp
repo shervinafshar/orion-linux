@@ -11,6 +11,10 @@
 #include <random>
 #include <system_error>
 
+#ifndef _WIN32
+#include <stdlib.h>
+#endif
+
 namespace orion {
 
 namespace fs = std::filesystem;
@@ -151,41 +155,43 @@ aes128_cbc_decrypt(
     return true;
 }
 
+} // namespace
+
 // --- Login Data ---------------------------------------------------------------------------
 
-// The browser may be running and hold the database locked, so read a copy (with its
-// write-ahead log). The copy is removed on destruction.
-class LoginDataCopy {
-public:
-    explicit LoginDataCopy(const fs::path& source)
-    {
-        std::random_device random;
-        std::error_code ec;
-        m_dir = fs::temp_directory_path(ec) / ("orion-import-" + std::to_string(random()));
-        if(ec || !fs::create_directories(m_dir, ec)) return;
-        // Not group/world readable: the copy holds encrypted passwords.
-        fs::permissions(m_dir, fs::perms::owner_all, fs::perm_options::replace, ec);
-        const fs::path target = m_dir / source.filename();
-        if(!fs::copy_file(source, target, ec)) return;
-        const fs::path wal = source.string() + "-wal";
-        if(fs::is_regular_file(wal, ec)) fs::copy_file(wal, target.string() + "-wal", ec);
-        m_path = target;
-    }
-    ~LoginDataCopy()
-    {
-        std::error_code ec;
-        if(!m_dir.empty()) fs::remove_all(m_dir, ec);
-    }
-    LoginDataCopy(const LoginDataCopy&) = delete;
-    LoginDataCopy& operator=(const LoginDataCopy&) = delete;
-    const fs::path& path() const { return m_path; }
+LoginDataCopy::LoginDataCopy(const fs::path& source)
+{
+    std::error_code ec;
+    const fs::path base = fs::temp_directory_path(ec);
+    if(ec) return;
+    fs::path dir;
+#ifndef _WIN32
+    // mkdtemp creates the directory atomically with mode 0700: the copy holds encrypted passwords.
+    std::string pattern = (base / "orion-import-XXXXXX").string();
+    std::vector<char> buf(pattern.begin(), pattern.end());
+    buf.push_back('\0');
+    if(!mkdtemp(buf.data())) return;
+    dir = buf.data();
+#else
+    std::random_device random;
+    dir = base / ("orion-import-" + std::to_string(random()));
+    // Exclusive: true only when this call created it, so a pre-existing directory is never ours.
+    if(!fs::create_directory(dir, ec) || ec) return;
+    fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
+#endif
+    m_dir = dir;
+    const fs::path target = m_dir / source.filename();
+    if(!fs::copy_file(source, target, ec)) return;
+    const fs::path wal = source.string() + "-wal";
+    if(fs::is_regular_file(wal, ec)) fs::copy_file(wal, target.string() + "-wal", ec);
+    m_path = target;
+}
 
-private:
-    fs::path m_dir;
-    fs::path m_path;
-};
-
-} // namespace
+LoginDataCopy::~LoginDataCopy()
+{
+    std::error_code ec;
+    if(!m_dir.empty()) fs::remove_all(m_dir, ec);
+}
 
 std::vector<uint8_t>
 chromium_derive_key(const std::string& safe_storage_password)
