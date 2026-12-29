@@ -69,7 +69,7 @@ static std::string
 passwords_summary(int imported, int skipped)
 {
     return orion::text::translatef(
-        _("Imported %1$d passwords. Skipped %2$d (already saved with another password, incomplete or unreadable)."),
+        _("Imported %1$d passwords. Skipped %2$d (already saved with another password, no username or unreadable)."),
         imported, skipped);
 }
 

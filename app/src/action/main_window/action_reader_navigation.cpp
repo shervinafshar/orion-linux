@@ -227,6 +227,7 @@ show_picture_in_picture_video(GSimpleAction* self, GVariant* parameter, gpointer
                 g_error_free(err);
                 return;
             }
+            if (!value) return;
             defer([value]{ g_object_unref(value); });
             std::string text;
             if (jsc_value_is_string(value)) {

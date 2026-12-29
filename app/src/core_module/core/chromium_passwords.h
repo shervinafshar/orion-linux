@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,23 @@ Error chromium_decrypt_password(
 // The libsecret `application` attribute values the browser may have used for its Safe Storage
 // entry, most likely first (e.g. "chrome" for "Google Chrome"). Empty for an unknown browser.
 std::vector<std::string> chromium_keyring_applications(const std::string& browser_name);
+
+// A private copy (with its write-ahead log) of a `Login Data` file, so a running browser's lock
+// does not matter. The directory is created by this object (mode 0700) and removed on destruction;
+// path() is empty when the copy failed. A directory this object did not create is never removed.
+class LoginDataCopy {
+public:
+    explicit LoginDataCopy(const std::filesystem::path& source);
+    ~LoginDataCopy();
+    LoginDataCopy(const LoginDataCopy&) = delete;
+    LoginDataCopy& operator=(const LoginDataCopy&) = delete;
+    const std::filesystem::path& path() const { return m_path; }
+    const std::filesystem::path& dir() const { return m_dir; }
+
+private:
+    std::filesystem::path m_dir;
+    std::filesystem::path m_path;
+};
 
 struct ChromiumPasswordsResult {
     std::vector<PasswordItemDto> items; // decrypted, profile_id not set
