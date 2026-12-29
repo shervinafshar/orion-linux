@@ -7,6 +7,8 @@
 
 #include "util/dialog_util.h"
 #include "util/search_engines.h"
+#include "util/search_suggestions.h"
+#include "util/search_suggestions_fetch.h"
 #include "util/url_or_search_detector.h"
 
 #include "window/main_window/main_window.h"
@@ -32,7 +34,17 @@ struct _OrionAddressEntry
 
     bool focus_within;
     guint64 suggestions_generation; // drops replies for text that has since changed
+
+    // Search-engine suggestions: shown below the history rows.
+    std::vector<SearchCompletionSuggestion>* history_rows;
+    std::vector<SearchCompletionSuggestion>* web_rows;
+    guint web_timer;           // debounce timer source
+    GCancellable* web_request; // in-flight suggestions request
 };
+
+static constexpr guint kWebSuggestionsDebounceMs = 150;
+
+static void orion_address_entry_cancel_web_suggestions(OrionAddressEntry* self);
 
 G_DEFINE_TYPE(OrionAddressEntry, orion_address_entry, GTK_TYPE_ENTRY)
 
@@ -112,6 +124,7 @@ on_focus_leave(GtkEventControllerFocus* controller, OrionAddressEntry* self)
 {
     //gtk_editable_set_alignment(GTK_EDITABLE(self), 0.5f);
     self->focus_within = false;
+    orion_address_entry_cancel_web_suggestions(self);
 
     OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
     if(!win) return;
@@ -123,8 +136,128 @@ on_focus_leave(GtkEventControllerFocus* controller, OrionAddressEntry* self)
     orion_address_entry_popdown(self);
 }
 
+// Stops the pending and in-flight search-engine suggestion requests and drops their rows.
+static void
+orion_address_entry_cancel_web_suggestions(OrionAddressEntry* self)
+{
+    g_clear_handle_id(&self->web_timer, g_source_remove);
+    if (self->web_request) {
+        g_cancellable_cancel(self->web_request);
+        g_clear_object(&self->web_request);
+    }
+    if (self->web_rows) self->web_rows->clear();
+}
+
+// Shows the history rows with the search-engine suggestion rows below them.
+static void
+orion_address_entry_render_suggestions(OrionAddressEntry* self)
+{
+    std::vector<SearchCompletionSuggestion> rows = *self->history_rows;
+    rows.insert(rows.end(), self->web_rows->begin(), self->web_rows->end());
+
+    SearchCompletionPopover* popover = SEARCH_COMPLETION_POPOVER(self->search_completion_popover);
+    search_completion_popover_set_suggestions(popover, rows);
+
+    if (rows.empty()) {
+        gtk_popover_popdown(self->search_completion_popover);
+        return;
+    }
+    gtk_widget_set_size_request(GTK_WIDGET(popover), gtk_widget_get_width(GTK_WIDGET(self)), -1);
+    orion_address_entry_popover_popup(self, self->search_completion_popover);
+}
+
+// Asks the default search engine for suggestions for `text` and appends them as rows. Runs after
+// the debounce delay. Nothing is sent when suggestions are off, in a private window unless the
+// setting allows it, or when `text` is empty or looks like an address.
+static void
+orion_address_entry_fetch_web_suggestions(OrionAddressEntry* self, const std::string& text)
+{
+    if (!orion::should_fetch_search_suggestions(text)) return;
+
+    OrionWindow* win = ORION_WINDOW(gtk_widget_get_root(GTK_WIDGET(self)));
+    if (!win) return;
+
+    const orion::ProfileId profile_id = orion_window_get_profile_id(win);
+    const bool is_private = orion_window_get_private_mode(win) == orion::PrivateMode::yes;
+    const guint64 generation = self->suggestions_generation;
+    orion::gtk::WeakRefWrapper self_weak(self);
+
+    global_core_api->get_setting(profile_id, orion::settings::search::autocomplete_search_engines,
+        [self_weak, text, profile_id, is_private, generation](orion::GetSettingReply<bool> enabled_reply) {
+            VERIFY_LOG(enabled_reply.err);
+            if (enabled_reply.err || !enabled_reply.value) return;
+
+            global_core_api->get_setting(profile_id, orion::settings::search::also_use_search_engine_in_private_browsing,
+                [self_weak, text, profile_id, is_private, generation](orion::GetSettingReply<bool> private_reply) {
+                    VERIFY_LOG(private_reply.err);
+                    if (private_reply.err) return;
+                    if (is_private && !private_reply.value) return;
+
+                    global_core_api->get_setting(profile_id, orion::settings::search::search_engine,
+                        [self_weak, text, generation](orion::GetSettingReply<orion::settings::SearchEngine> engine_reply) {
+                            VERIFY_LOG(engine_reply.err);
+                            if (engine_reply.err) return;
+
+                            orion::SearchEngineInfo info{};
+                            if (orion::get_search_engine_info(engine_reply.value, &info)
+                                || info.suggestion_uri_template.empty()) {
+                                return;
+                            }
+
+                            auto self_strong = self_weak.lock();
+                            if (!self_strong) return;
+                            OrionAddressEntry* self = ORION_ADDRESS_ENTRY(self_strong.get());
+                            if (generation != self->suggestions_generation || !self->focus_within) return;
+
+                            GCancellable* request = orion::fetch_search_suggestions(
+                                info.suggestion_uri_template, text,
+                                [self_weak, text, generation, search_template = info.search_uri_template](
+                                    std::vector<std::string> suggestions) {
+                                    auto self_strong = self_weak.lock();
+                                    if (!self_strong) return;
+                                    OrionAddressEntry* self = ORION_ADDRESS_ENTRY(self_strong.get());
+                                    if (generation != self->suggestions_generation || !self->focus_within) return;
+
+                                    self->web_rows->clear();
+                                    for (const std::string& suggestion : suggestions) {
+                                        self->web_rows->push_back({
+                                            .title = suggestion,
+                                            .uri = orion::get_search_uri(search_template, suggestion).uri(),
+                                            .is_search = true,
+                                        });
+                                    }
+                                    orion_address_entry_render_suggestions(self);
+                                });
+                            g_clear_object(&self->web_request);
+                            self->web_request = request;
+                        });
+                });
+        });
+}
+
+struct WebSuggestionsTimerData {
+    OrionAddressEntry* entry; // timer is removed in dispose, so entry outlives it
+    std::string text;
+};
+
+// Waits for typing to pause, then fetches. Each edit restarts the wait.
+static void
+orion_address_entry_schedule_web_suggestions(OrionAddressEntry* self, const std::string& text)
+{
+    if (!orion::should_fetch_search_suggestions(text)) return;
+    self->web_timer = g_timeout_add_full(G_PRIORITY_DEFAULT, kWebSuggestionsDebounceMs,
+        [](gpointer data) -> gboolean {
+            auto* d = static_cast<WebSuggestionsTimerData*>(data);
+            d->entry->web_timer = 0;
+            orion_address_entry_fetch_web_suggestions(d->entry, d->text);
+            return G_SOURCE_REMOVE;
+        },
+        new WebSuggestionsTimerData{self, text},
+        [](gpointer data) { delete static_cast<WebSuggestionsTimerData*>(data); });
+}
+
 // Queries history for addresses matching `text` and shows them under the
-// address bar. Replies for older text are dropped.
+// address bar, then schedules the search-engine suggestions. Replies for older text are dropped.
 static void
 orion_address_entry_update_suggestions(OrionAddressEntry* self, const std::string& text)
 {
@@ -148,21 +281,14 @@ orion_address_entry_update_suggestions(OrionAddressEntry* self, const std::strin
             OrionAddressEntry* self = ORION_ADDRESS_ENTRY(self_strong.get());
             if (generation != self->suggestions_generation || !self->focus_within) return;
 
-            std::vector<SearchCompletionSuggestion> suggestions;
+            self->history_rows->clear();
             for (const auto& entry : reply.entries) {
-                suggestions.push_back({ .title = entry.website, .uri = entry.address });
+                self->history_rows->push_back({ .title = entry.website, .uri = entry.address });
             }
-
-            SearchCompletionPopover* popover = SEARCH_COMPLETION_POPOVER(self->search_completion_popover);
-            search_completion_popover_set_suggestions(popover, suggestions);
-
-            if (suggestions.empty()) {
-                gtk_popover_popdown(self->search_completion_popover);
-                return;
-            }
-            gtk_widget_set_size_request(GTK_WIDGET(popover), gtk_widget_get_width(GTK_WIDGET(self)), -1);
-            orion_address_entry_popover_popup(self, self->search_completion_popover);
+            orion_address_entry_render_suggestions(self);
         });
+
+    orion_address_entry_schedule_web_suggestions(self, text);
 }
 
 static void
@@ -172,6 +298,7 @@ on_changed(OrionAddressEntry* self, gpointer user_data)
     orion::log_verbose("orion_address_entry: on_changed: text=%s", text);
 
     self->suggestions_generation++;
+    orion_address_entry_cancel_web_suggestions(self);
     // A user edit (text differs from the page address) ends any pending page focus.
     if(self->focus_within)
     {
@@ -366,6 +493,12 @@ orion_address_entry_dispose(GObject* object)
 {
     OrionAddressEntry* self = ORION_ADDRESS_ENTRY(object);
 
+    orion_address_entry_cancel_web_suggestions(self);
+    delete self->history_rows;
+    self->history_rows = nullptr;
+    delete self->web_rows;
+    self->web_rows = nullptr;
+
     g_clear_pointer(&self->search_completion_popover, orion::gtk::widget_unparent_wrapper);
     g_clear_pointer(&self->search_popover, orion::gtk::widget_unparent_wrapper);
 
@@ -432,6 +565,9 @@ static void
 orion_address_entry_init(OrionAddressEntry* self)
 {
     gtk_widget_set_name(GTK_WIDGET(self),"address-entry");
+
+    self->history_rows = new std::vector<SearchCompletionSuggestion>();
+    self->web_rows = new std::vector<SearchCompletionSuggestion>();
 
     self->search_completion_popover = search_completion_popover_new();
     self->search_popover = search_popover_new();

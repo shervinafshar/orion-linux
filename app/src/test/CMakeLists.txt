@@ -1,5 +1,5 @@
 # Unit tests for pure-logic code in app/src/util (command bar ranking, URL-or-search rule, CRX
-# header parsing, favicon HTML parsing, download file names). Only the sources under test are
+# header parsing, favicon HTML parsing, download file names, search suggestions). Only the sources under test are
 # compiled in, so no window, WebKit or display is needed. Run with ctest.
 option(ORION_BUILD_UI_TESTS "Build the app/src/util unit tests" ON)
 if(ORION_BUILD_UI_TESTS)
@@ -27,6 +27,8 @@ if(ORION_BUILD_UI_TESTS)
         crx_util_tests.cpp ${UTIL}/crx_util.cpp)
     orion_ui_test(orion_ui_favicon_download_tests
         favicon_download_tests.cpp ${UTIL}/favicon_parse.cpp ${UTIL}/download_filename.cpp)
+    orion_ui_test(orion_ui_search_suggestions_tests
+        search_suggestions_tests.cpp ${UTIL}/search_suggestions.cpp ${UTIL}/url_or_search_detector.cpp)
     orion_ui_test(orion_ui_last_session_tests
         last_session_tests.cpp)
 endif()
