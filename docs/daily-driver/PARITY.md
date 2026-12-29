@@ -4,7 +4,7 @@ Static source check of the `daily` branch (origin/daily at commit 1325e15), no r
 
 Checked: 2026-12-28 (previous check: 2026-12-14).
 
-Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
+Counts: present 45, partial 16, stub 5, missing 0, n-a 6.
 
 | Area | Feature | Linux status (present/partial/stub/missing/n-a) | Evidence (path:line or "no match for <terms>") | Note (max 12 words) |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 | Reading & media | Reader Mode | present | `app/src/action/main_window/action_edit_view.cpp:407` | toggle_reader; data/scripts/readability.js |
 | Reading & media | Reader Mode layout controls | present | `app/src/action/main_window/action_map.cpp:430` | Font, size, background, width, alignment, borders |
 | Reading & media | Reading List | present | `app/src/action/main_window/action_reader_navigation.cpp:448` | Add to list, sidebar, mark read/unread |
-| Reading & media | Picture-in-Picture | stub | `app/src/action/main_window/action_map.cpp:201` | Menu action commented out; native video PiP may work |
+| Reading & media | Picture-in-Picture | partial | `app/src/action/main_window/action_reader_navigation.cpp:211` | Action registered; picks the playing/largest `<video>` and calls `requestPictureInPicture()`. WebKitGTK has no PiP API (not verified in a running session; the handler detects the API at run time), so it shows an "unsupported" message |
 | Reading & media | Summarize Page (Kagi) | stub | `app/src/action/main_window/action_tab_groups_toolbar.cpp:455` | Handler only shows 'summary unavailable' dialog |
 | Reading & media | 120 fps page rendering | n-a | `app/src/window/settings_dialog.blp:862` | ProMotion setting; disabled checkbox |
 | Productivity | Notes | present | `app/src/window/notes_view.cpp:424` | orion://notes page in a tab; local only |
@@ -85,7 +85,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 
 1. Cross-device sync (stub): bookmarks and tabs stay per machine.
 2. Import from other browsers (partial): see open PR; passwords only via CSV.
-3. Picture-in-Picture menu action (stub): only native video PiP may work.
+3. Picture-in-Picture (partial): action wired, but WebKitGTK has no PiP window, so it only reports "unsupported".
 4. Summarize Page (stub): Kagi summarizer is not wired.
 5. Float on Top (stub): menu item has no action.
 6. Privacy Report request details (partial): only tracker counts.

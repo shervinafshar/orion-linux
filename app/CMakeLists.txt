@@ -89,6 +89,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/crx_util.cpp
   src/util/favicon_parse.cpp
   src/util/download_filename.cpp
+  src/util/picture_in_picture.cpp
   src/util/stop_cancellable.cpp
   src/util/kagi_service.cpp
   src/util/private_windows.cpp

@@ -11,6 +11,7 @@
 #include "util/html_description_util.h"
 #include "util/menu_util.h"
 #include "util/profile_manager.h"
+#include "util/picture_in_picture.h"
 #include "util/ref_util.h"
 #include "util/text_util.h"
 #include "window/add_bookmarks_for_tabs_dialog.h"
@@ -210,6 +211,54 @@ reload_all_tabs_in_window(GSimpleAction* self, GVariant* parameter, gpointer use
 void
 show_picture_in_picture_video(GSimpleAction* self, GVariant* parameter, gpointer user_data)
 {
+#if defined(ENABLE_WEBKIT) && ENABLE_WEBKIT
+    MainWindow* win = MAIN_WINDOW(user_data);
+    OrionWebviewTabContent* content = main_window_get_current_tab_content(win);
+    if (!content) return;
+    WebKitWebView* view = orion_webview_tab_content_get_webview(content);
+    if (!view) return;
+    webkit_web_view_evaluate_javascript(view, orion::pip_toggle_script(), -1, NULL, NULL, NULL,
+        [](GObject* source, GAsyncResult* result, gpointer data) {
+            std::unique_ptr<orion::gtk::WeakRefWrapper> win_weak(static_cast<orion::gtk::WeakRefWrapper*>(data));
+            GError* err = NULL;
+            JSCValue* value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, &err);
+            if (err) {
+                orion::log_warning("picture in picture: %s", err->message);
+                g_error_free(err);
+                return;
+            }
+            defer([value]{ g_object_unref(value); });
+            std::string text;
+            if (jsc_value_is_string(value)) {
+                gchar* str = jsc_value_to_string(value);
+                text = str ? str : "";
+                g_free(str);
+            }
+            const char* body = nullptr;
+            switch (orion::parse_pip_result(text)) {
+            case orion::PipResult::Entered:
+            case orion::PipResult::Exited:
+                return;
+            case orion::PipResult::NoVideo:
+                body = _("This page has no video to show in Picture in Picture.");
+                break;
+            case orion::PipResult::Unsupported:
+                body = _("This version of WebKit does not support Picture in Picture.");
+                break;
+            case orion::PipResult::Unknown:
+                orion::log_warning("picture in picture: unexpected result '%s'", text.c_str());
+                return;
+            }
+            auto win_ref = win_weak->lock();
+            GtkWidget* win_widget = win_ref ? GTK_WIDGET(win_ref.get()) : nullptr;
+            if (!win_widget) return;
+            AdwDialog* dialog = adw_alert_dialog_new(_("Picture in Picture"), body);
+            adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "ok", _("_OK"));
+            adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "ok");
+            adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "ok");
+            adw_dialog_present(dialog, win_widget);
+        }, new orion::gtk::WeakRefWrapper(win));
+#endif
 }
 
 void

@@ -201,7 +201,7 @@ static std::vector<ActionCallback> action_callbacks
 	ACTION(reload_this_page),
 	ACTION(reload_current_page_bypass_cache),
 	ACTION(reload_all_tabs_in_window),
-	// TODO: ACTION(show_picture_in_picture_video),
+	ACTION(show_picture_in_picture_video),
 	ACTION(reset_zoom),
 	ACTION(zoom_in),
 	ACTION(zoom_out),
