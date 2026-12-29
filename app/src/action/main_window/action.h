@@ -159,6 +159,7 @@ void go_back_forward_relative_index(GSimpleAction* self, GVariant* parameter, gp
 void home(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void reopen_last_closed_tab(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void reopen_last_closed_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
+void reopen_all_windows_from_last_session(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 
 //-------------------------------------------------------------------------
 // Main Menu: Bookmarks

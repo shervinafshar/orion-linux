@@ -217,7 +217,7 @@ static std::vector<ActionCallback> action_callbacks
 	ACTION(home),
 	ACTION(reopen_last_closed_tab),
     ACTION(reopen_last_closed_window),
-    // TODO: ACTION(reopen_all_windows_from_last_session),
+    ACTION(reopen_all_windows_from_last_session),
 
 	// Main Menu: Bookmarks
 	ACTION(show_bookmarks),
