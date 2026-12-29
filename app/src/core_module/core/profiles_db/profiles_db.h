@@ -453,6 +453,11 @@ public:
         ImportPasswordItemsFromCsvQuery query, std::vector<PasswordItemDto>* out_imported,
         std::vector<PasswordItemDto>* out_not_imported, PasswordItemsChange* change
     );
+    // The store and dedup step shared by the CSV and browser imports: an item with the same url and
+    // username is skipped (already imported when the password matches, not imported when it differs).
+    Error import_password_items(
+        ProfileId profile_id, const std::vector<PasswordItemDto>& items, std::vector<PasswordItemDto>* out_imported,
+        std::vector<PasswordItemDto>* out_not_imported, PasswordItemsChange* change);
     Error generate_totp_verification_code(
         GenerateTotpVerificationCodeQuery query, std::string* out_code
     );

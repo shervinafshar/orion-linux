@@ -219,7 +219,7 @@ works.
 | Privacy | Built-in ad and tracker blocking, Intelligent Tracking Prevention, element hiding, cookie controls, tracker parameter stripping |
 | Page experience | Reader mode, zoom, user agent switching, PDF viewing and export, install site as app |
 | Appearance | Light, dark and system themes, custom accent colours, Phosphor icons, layout choice (Sidebar / Standard / Compact), customizable toolbar |
-| Extensions | Chrome and Firefox extensions loaded from disk, toolbar buttons and popovers, background pages and service workers (partial API support) |
+| Extensions | Chrome and Firefox extensions installed from disk or from the Chrome Web Store and Firefox Add-ons, with automatic updates, content scripts, native messaging, toolbar buttons and popovers, background pages and service workers (partial API support) |
 
 <details>
 <summary><strong>Full list of implemented features</strong></summary>
@@ -258,12 +258,15 @@ works.
 
 **Extensions**
 - Load unpacked or packaged (`.xpi`) Chrome and Firefox extensions from disk
+- Install from Chrome Web Store and Firefox Add-ons detail pages; store-installed extensions update after startup and daily
+- Content scripts, `scripting`, `permissions.request` with saved grants, native messaging, notifications, action badge and icon, `tabs` queries and events, persistent alarms, system-locale `i18n`
 - Extension manager, per-extension permissions view, toolbar buttons and popovers, keyboard shortcuts
 - Background pages and service workers
 
 **Navigation and search**
 - Built-in search engines (Kagi, Google, DuckDuckGo, Startpage and others), custom engines, per-profile defaults
-- Address bar navigation and search
+- Address bar navigation, search and history suggestions
+- Automatic HTTPS upgrade with fallback to http
 - Start Page with configurable search recommendations
 
 **Page experience**
@@ -271,7 +274,8 @@ works.
 - Zoom and per-site default zoom
 - User agent switching (Chrome, Firefox, Safari, mobile, custom), per site
 - Compatibility mode (Safari user agent), globally and per site
-- Fullscreen, PDF viewing (WebKit built-in), export page as PDF
+- Fullscreen, PDF viewing (WebKit built-in), printing, export page as PDF
+- Spell checking while typing, screenshots (visible area or entire page), notes, RSS feed indicator
 - Install site as app
 - Light, dark and system themes, custom accent colours
 - Customizable toolbar
@@ -294,11 +298,9 @@ missing, stubbed or only partly working today.
 | Area | Missing or partial |
 |---|---|
 | Sync | Cross-device cloud sync is disabled; only local profile export and import to a folder works. The account sync library exists, but its server interface is not implemented. |
-| Updates | No in-app update check. Flatpak users update through their package manager. |
-| Page tools | Printing (the dialog opens, but produces no output); spell-check (toggles disabled); translation; screenshots; notes; RSS feed indicator; picture-in-picture menu action |
-| Address bar | Autocomplete and search suggestions (the completion UI is not connected to a model) |
-| Extension stores | "Install from Chrome Web Store / Firefox Add-ons" only opens the store; extensions must be loaded from disk |
-| Media and security | DRM (EME/Widevine); web push notifications; persistent camera and microphone grants; automatic HTTPS upgrades; credit card and address autofill |
+| Updates | No in-app update check for Orion itself (Check for Updates opens a placeholder dialog). Flatpak users update through their package manager. |
+| Page tools | Translation; automatic spelling correction (toggle disabled); picture-in-picture menu action (commented out; video picture-in-picture is untested) |
+| Media and security | DRM (EME/Widevine); web push notifications; credit card and address autofill. Remembered camera and microphone choices are implemented but untested with a real camera. |
 | Settings | Language switching and the default font picker are disabled |
 | Developer tools | Console, network, storage, layers, profiling, responsive design mode and experimental features menu items are stubs; the Web Inspector itself works |
 | macOS-only items | Text substitutions, speech, dictation and window tiling appear in the ported menu but are disabled |
@@ -307,21 +309,20 @@ missing, stubbed or only partly working today.
 
 > [!WARNING]
 > The extension engine is early-stage, and many popular extensions will not
-> work yet. Content scripts are not applied.
+> work yet. Content scripts run, but many APIs are only partly implemented.
 
-Per the in-tree tracker (`app/src/core_module/docs/webextensions_api_tracker/`):
+The in-tree tracker (`app/src/core_module/docs/webextensions_api_tracker/`) and
+`app/src/core_module/core/webkit_bridge/codegen/IMPLEMENTATION_STATUS.md` are
+out of date on several points below; this list follows the code.
 
-- `scripting` is a mock: no programmatic injection, and content scripts are
-  not applied.
-- `webRequest` and `webNavigation` are mocks: listeners receive no events.
-- `storage.sync` and `storage.managed` have no backend.
-- `permissions` does not prompt for or persist host grants.
-- `runtime.connectNative` (native messaging) is rejected.
-- `notifications` calls succeed but display nothing.
-- Badge and icon setters on `action` / `browserAction` discard their values.
-- `tabs` / `windows` query filters are ignored, and lifecycle events are not
-  emitted.
-- `alarms` do not persist across restarts, and `i18n` is fixed to `en-US`.
+- `webRequest` fires `onBeforeRequest` (including blocking cancel and redirect),
+  `onBeforeSendHeaders` and `onCompleted`; other stages are not dispatched.
+- `webNavigation` fires main-frame events only; subframe events are missing.
+- `storage.sync` is a separate local area and does not sync between devices;
+  `storage.managed` has no policy source.
+- `windows` has `getCurrent` only; other methods are rejected and no window
+  events are emitted.
+- APIs not mentioned here have not been checked.
 
 ## Installing
 

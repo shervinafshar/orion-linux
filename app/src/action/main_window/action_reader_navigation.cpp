@@ -449,6 +449,32 @@ reopen_last_closed_window(GSimpleAction* self, GVariant* parameter, gpointer use
     });
 }
 
+void
+reopen_all_windows_from_last_session(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    ProfileId profile_id = main_window_get_current_profile_id(win);
+    WeakRefWrapper win_weak(win);
+
+    orion::profile::reopen_last_session_windows(profile_id, [win_weak](size_t reopened){
+        if (reopened > 0) {
+            log_info("reopen_all_windows_from_last_session: reopened %zu windows", reopened);
+            return;
+        }
+
+        auto win_strong = win_weak.lock();
+        if (!win_strong) return;
+        MainWindow* win = MAIN_WINDOW(win_strong.get());
+
+        AdwDialog* dialog = adw_alert_dialog_new(
+            _("No Windows to Reopen"),
+            _("There are no windows from the last session that are not already open."));
+        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "ok", _("_OK"));
+        adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "ok");
+        adw_dialog_present(dialog, GTK_WIDGET(win));
+    });
+}
+
 //-------------------------------------------------------------------------
 // Main Menu: Bookmarks
 //-------------------------------------------------------------------------

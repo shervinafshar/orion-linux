@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/core_api.h>
+#include <functional>
 
 namespace orion {
 
@@ -27,6 +28,15 @@ void open(orion::ProfileId profile_id);
  * @param profile_id The profile to open
  */
 void open_from_snapshot(orion::ProfileId profile_id);
+
+/**
+ * @brief Reopens windows of the last session that have no UI window now
+ *
+ * The windows are remembered when the profile is opened at startup (before cleanup resets their
+ * state). Private windows are never reopened, windows that are already shown are skipped.
+ * Calls done_cb with the number of windows reopened (0 if there was nothing to reopen).
+ */
+void reopen_last_session_windows(orion::ProfileId profile_id, std::function<void(size_t)> done_cb);
 
 // Complementary operation to open / open_from_snapshot
 void close(orion::ProfileId profile_id);

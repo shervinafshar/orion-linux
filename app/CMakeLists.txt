@@ -43,6 +43,7 @@ add_executable(${APPLICATION_COMMAND}
   src/app_permission_prompt.cpp
   src/app_profile_data_holder.cpp
   src/platform/libsecret/libsecret.cpp
+  src/platform/libsecret/browser_safe_storage.cpp
   src/accel/accel.cpp
   src/util/action_util.cpp
   src/util/dialog_util.cpp
@@ -84,6 +85,8 @@ add_executable(${APPLICATION_COMMAND}
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp
   src/util/search_engines.cpp
+  src/util/search_suggestions.cpp
+  src/util/search_suggestions_fetch.cpp
   src/util/extension_store.cpp
   src/util/extension_updater.cpp
   src/util/crx_util.cpp
