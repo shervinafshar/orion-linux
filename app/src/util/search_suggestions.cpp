@@ -27,6 +27,35 @@ to_lower_ascii(std::string text)
     return text;
 }
 
+// True when `text` starts with a URL scheme (RFC 3986: a letter, then letters, digits, "+", "-" or
+// "."), followed by ":". Such input is an address (about:blank, orion://, file:, data:, javascript:,
+// view-source:, chrome://, mailto:), not a search. A scheme-looking prefix followed by whitespace
+// ("note: buy milk") is ordinary text, except for the browser and script schemes listed below.
+bool
+has_url_scheme(const std::string& text)
+{
+    size_t start = 0;
+    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start]))) start++;
+    size_t i = start;
+    if (i >= text.size() || !std::isalpha(static_cast<unsigned char>(text[i]))) return false;
+    while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '+' ||
+                               text[i] == '-' || text[i] == '.')) {
+        i++;
+    }
+    if (i >= text.size() || text[i] != ':') return false;
+
+    static const char* const kAlwaysAddress[] = {"about", "orion", "chrome", "javascript", "data",
+                                                 "file", "view-source", "mailto"};
+    const std::string scheme = to_lower_ascii(text.substr(start, i - start));
+    for (const char* known : kAlwaysAddress) {
+        if (scheme == known) return true;
+    }
+    for (size_t j = i + 1; j < text.size(); j++) {
+        if (std::isspace(static_cast<unsigned char>(text[j]))) return false;
+    }
+    return true;
+}
+
 // A small JSON reader that only understands what the suggestion parser needs: it can skip any
 // value, read a string, and walk the elements of an array. Depth is bounded.
 class JsonReader {
@@ -165,6 +194,7 @@ should_fetch_search_suggestions(const std::string& text)
     if (is_blank(text)) return false;
     if (text.size() > kMaxSuggestionQueryBytes) return false;
     if (!g_utf8_validate(text.c_str(), static_cast<gssize>(text.size()), nullptr)) return false;
+    if (has_url_scheme(text)) return false;
     return !is_probably_url(text);
 }
 
