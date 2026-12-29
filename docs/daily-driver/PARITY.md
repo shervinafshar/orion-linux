@@ -4,7 +4,7 @@ Static source check of the `daily` branch (origin/daily at commit d13a386), no r
 
 Checked: 2026-12-29 (previous check: 2026-12-28).
 
-Counts: present 46, partial 16, stub 5, missing 0, n-a 6.
+Counts: present 46, partial 17, stub 4, missing 0, n-a 6.
 
 | Area | Feature | Linux status (present/partial/stub/missing/n-a) | Evidence (path:line or "no match for <terms>") | Note (max 12 words) |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ Counts: present 46, partial 16, stub 5, missing 0, n-a 6.
 2. Import from other browsers (partial): passwords read directly from Chromium family and Firefox; KWallet keyrings are not handled.
 3. Picture-in-Picture (partial): action wired, but WebKitGTK likely has no PiP API, so it probably reports "unsupported".
 4. Summarize Page (stub): Kagi summarizer is not wired.
-5. Float on Top (stub): menu item has no action.
+5. Float on Top (partial): works on X11; Wayland has no way, so a dialog explains.
 6. Privacy Report request details (partial): only tracker counts.
 7. Per-site extension permissions (partial): only a disable-all switch.
 8. App icon selection and Orion+ (stub): UI placeholders only.
