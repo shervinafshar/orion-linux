@@ -8,7 +8,7 @@
 
 namespace orion {
 
-// A browser profile on this computer whose bookmarks and history can be
+// A browser profile on this computer whose bookmarks, history and passwords can be
 // imported.
 struct BrowserImportSource {
     enum class Kind { firefox, chromium };
