@@ -31,6 +31,23 @@ test_should_fetch()
     ORION_CHECK(expect_false("host", should_fetch_search_suggestions("example.com")));
     ORION_CHECK(expect_false("localhost", should_fetch_search_suggestions("localhost:3000")));
     ORION_CHECK(expect_false("ip", should_fetch_search_suggestions("192.168.0.1")));
+    ORION_CHECK(expect_false("about:blank", should_fetch_search_suggestions("about:blank")));
+    ORION_CHECK(expect_false("about:", should_fetch_search_suggestions("about:")));
+    ORION_CHECK(expect_false("orion://", should_fetch_search_suggestions("orion://")));
+    ORION_CHECK(expect_false("orion://settings", should_fetch_search_suggestions("orion://settings")));
+    ORION_CHECK(expect_false("file:", should_fetch_search_suggestions("file:")));
+    ORION_CHECK(expect_false("file path", should_fetch_search_suggestions("file:/etc/hosts")));
+    ORION_CHECK(expect_false("data:", should_fetch_search_suggestions("data:text/html,hi")));
+    ORION_CHECK(expect_false("javascript:", should_fetch_search_suggestions("javascript:alert(1)")));
+    ORION_CHECK(expect_false("view-source:", should_fetch_search_suggestions("view-source:https")));
+    ORION_CHECK(expect_false("chrome://", should_fetch_search_suggestions("chrome://version")));
+    ORION_CHECK(expect_false("mailto:", should_fetch_search_suggestions("mailto:a@b.example")));
+    ORION_CHECK(expect_false("upper-case scheme", should_fetch_search_suggestions("ABOUT:blank")));
+    ORION_CHECK(expect_false("leading space", should_fetch_search_suggestions("  about:blank")));
+    ORION_CHECK(expect_false("unknown scheme", should_fetch_search_suggestions("foo+bar.baz:thing")));
+    ORION_CHECK(expect_true("text with colon and space", should_fetch_search_suggestions("note: buy milk")));
+    ORION_CHECK(expect_true("digit first", should_fetch_search_suggestions("3:00 train")));
+    ORION_CHECK(expect_true("about as a word", should_fetch_search_suggestions("about blank")));
     ORION_CHECK(expect_false("too long", should_fetch_search_suggestions(std::string(200, 'a'))));
     return expect_false("invalid utf-8", should_fetch_search_suggestions("abc\xff\xfe"));
 }
