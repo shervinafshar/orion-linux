@@ -162,7 +162,15 @@ orion_address_entry_render_suggestions(OrionAddressEntry* self)
         gtk_popover_popdown(self->search_completion_popover);
         return;
     }
-    gtk_widget_set_size_request(GTK_WIDGET(popover), gtk_widget_get_width(GTK_WIDGET(self)), -1);
+    // gtk_widget_get_width() leaves out the CSS padding that header_bar.cpp adds for the overlay
+    // buttons, so it is smaller than the bar and changes with the visible buttons. Use the
+    // border box instead, so the popover is as wide as the bar and keeps one width while open.
+    graphene_rect_t bounds;
+    int width = gtk_widget_get_width(GTK_WIDGET(self));
+    if (gtk_widget_compute_bounds(GTK_WIDGET(self), GTK_WIDGET(self), &bounds)) {
+        width = static_cast<int>(bounds.size.width);
+    }
+    gtk_widget_set_size_request(GTK_WIDGET(popover), width, -1);
     orion_address_entry_popover_popup(self, self->search_completion_popover);
 }
 
