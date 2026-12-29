@@ -880,12 +880,15 @@ https_fallback_hosts()
 
 // Per-profile copy of settings::browsing::automatic_https_upgrade, so the
 // navigation policy can decide synchronously. Until the first read arrives
-// the default (on) is used.
+// *loaded is false and the caller must not upgrade: tabs restored at startup
+// navigate before the read returns, and the default (on) would upgrade a tab
+// the user loaded over http with the setting off.
 static bool
-https_upgrade_enabled(orion::ProfileId profile_id)
+https_upgrade_enabled(orion::ProfileId profile_id, bool* loaded)
 {
     static std::map<int64_t, bool> enabled;
     static std::set<int64_t> watched;
+    static std::set<int64_t> read_done;
 
     if (!watched.count(profile_id.value)) {
         watched.insert(profile_id.value);
@@ -894,13 +897,16 @@ https_upgrade_enabled(orion::ProfileId profile_id)
             [profile_id](orion::GetSettingReply<bool> reply) {
                 VERIFY_LOG(reply.err);
                 enabled[profile_id.value] = reply.value;
+                read_done.insert(profile_id.value);
             });
         global_core_api->add_single_setting_change_observer(
             orion::settings::browsing::automatic_https_upgrade,
             [](orion::SingleSettingChange<bool> change) {
                 enabled[change.profile_id.value] = change.new_value;
+                read_done.insert(change.profile_id.value);
             });
     }
+    *loaded = read_done.count(profile_id.value) > 0;
     return enabled[profile_id.value];
 }
 
@@ -975,7 +981,7 @@ should_upgrade_to_https(OrionWebkitWebview* self, orion::ProfileId profile_id,
 
     hu::UpgradeInput in;
     in.uri_is_http = true;
-    in.setting_enabled = https_upgrade_enabled(profile_id);
+    in.setting_enabled = https_upgrade_enabled(profile_id, &in.setting_loaded);
     in.is_local_host = is_local_uri(uri);
     in.is_ip_literal = is_ip_literal(host);
     in.has_default_port = g_uri_get_port(parsed) == -1 || g_uri_get_port(parsed) == 80;

@@ -1046,6 +1046,10 @@ test_https_upgrade_decision()
     off.setting_enabled = false;
     CHECK_TRUE(decide_upgrade(off) == UpgradeAction::LoadHttp);
 
+    UpgradeInput unloaded = in;
+    unloaded.setting_loaded = false;
+    CHECK_TRUE(decide_upgrade(unloaded) == UpgradeAction::LoadHttp);
+
     UpgradeInput not_http = in;
     not_http.uri_is_http = false;
     CHECK_TRUE(decide_upgrade(not_http) == UpgradeAction::LoadHttp);
