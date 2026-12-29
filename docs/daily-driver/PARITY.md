@@ -18,7 +18,7 @@ Counts: present 46, partial 16, stub 5, missing 0, n-a 6.
 | Tabs & windows | Container website rules | present | `app/src/action/main_window/action_new_close_open.cpp:105` | toggle_site_container_rule; navigation applies rules |
 | Tabs & windows | Reopen tab in container | present | `app/src/util/tab_context_menu.cpp:295` | Tab menu action reopens page in another container |
 | Tabs & windows | Manage container website data | present | `app/src/window/manage_website_data_dialog.cpp:287` | Website data dialog has a container picker |
-| Tabs & windows | Float on Top | stub | `app/src/window/main_menu/main_menu.blp:1916` | Menu item win.float-on-top; no action registered |
+| Tabs & windows | Float on Top | partial | `app/src/action/main_window/action_windows.cpp` (`float_on_top`), `app/src/util/float_on_top.cpp` | Works on X11 (`_NET_WM_STATE_ABOVE`). Wayland has no client API: shows a message, item greyed out |
 | Tabs & windows | Custom window borders | n-a | `app/src/window/get_orion_plus_dialog.cpp` | Orion+ paid cosmetic; no border code found |
 | Tabs & windows | Private tabs/windows | present | `app/src/action/main_window/action_new_close_open.cpp:143` | new_private_window and new_private_tab handlers |
 | Navigation & address bar | Quick Searches | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp:444` | Address entry calls match_search_engines for keywords |
