@@ -30,6 +30,7 @@ enum class UpgradeAction {
 struct UpgradeInput {
     bool uri_is_http{false};              // scheme is exactly http
     bool setting_enabled{true};           // browsing.automatic_https_upgrade
+    bool setting_loaded{true};            // the setting was read; before that its value is unknown
     bool is_local_host{false};            // localhost, .local, private ranges
     bool is_ip_literal{false};
     bool has_default_port{true};          // no port, or port 80
@@ -42,6 +43,7 @@ inline UpgradeAction
 decide_upgrade(const UpgradeInput& in)
 {
     if (!in.uri_is_http) return UpgradeAction::LoadHttp;
+    if (!in.setting_loaded) return UpgradeAction::LoadHttp; // unknown: never upgrade (restored tabs load before the read returns)
     if (!in.setting_enabled) return UpgradeAction::LoadHttp;
     if (in.is_local_host || in.is_ip_literal || !in.has_default_port) return UpgradeAction::LoadHttp;
     if (in.host_is_http_only) return UpgradeAction::LoadHttp;
