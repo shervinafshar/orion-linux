@@ -1,10 +1,10 @@
 # Parity with Orion for macOS
 
-Static source check of the `daily` branch (origin/daily at commit 1325e15), no run. Feature list from Kagi docs (kagisearch/kagi-docs). Status: present, partial, stub (UI there, does nothing), missing, n-a (not for Linux).
+Static source check of the `daily` branch (origin/daily at commit d13a386), no run. Feature list from Kagi docs (kagisearch/kagi-docs). Status: present, partial, stub (UI there, does nothing), missing, n-a (not for Linux).
 
-Checked: 2026-12-28 (previous check: 2026-12-14).
+Checked: 2026-12-29 (previous check: 2026-12-28).
 
-Counts: present 45, partial 16, stub 5, missing 0, n-a 6.
+Counts: present 46, partial 16, stub 5, missing 0, n-a 6.
 
 | Area | Feature | Linux status (present/partial/stub/missing/n-a) | Evidence (path:line or "no match for <terms>") | Note (max 12 words) |
 |---|---|---|---|---|
@@ -21,8 +21,8 @@ Counts: present 45, partial 16, stub 5, missing 0, n-a 6.
 | Tabs & windows | Float on Top | stub | `app/src/window/main_menu/main_menu.blp:1916` | Menu item win.float-on-top; no action registered |
 | Tabs & windows | Custom window borders | n-a | `app/src/window/get_orion_plus_dialog.cpp` | Orion+ paid cosmetic; no border code found |
 | Tabs & windows | Private tabs/windows | present | `app/src/action/main_window/action_new_close_open.cpp:143` | new_private_window and new_private_tab handlers |
-| Navigation & address bar | Quick Searches | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp:304` | Address entry calls match_search_engines for keywords |
-| Navigation & address bar | Search engine suggestions | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp` | Built-in engines only (not custom ones yet); typed text goes to the default engine after a 150 ms pause; off in private windows; setting `autocomplete_search_engines` turns it off. Not run against a display yet |
+| Navigation & address bar | Quick Searches | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp:444` | Address entry calls match_search_engines for keywords |
+| Navigation & address bar | Search engine suggestions | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp:45` | Built-in engines only; 150 ms debounce; off in private windows |
 | Navigation & address bar | Default search engine selection | present | `app/src/window/manage_search_engines_dialog.cpp` | Many engines, custom engines, per-profile default |
 | Navigation & address bar | Link Previews | present | `app/src/window/orion_webview_tabview_widgets/context_menu_helper.cpp:58` | Context-menu Open Link in Preview Window |
 | Navigation & address bar | External link previews | present | `app/src/app.cpp:1715` | Setting open_external_links_in_preview opens Link Preview |
@@ -53,19 +53,19 @@ Counts: present 45, partial 16, stub 5, missing 0, n-a 6.
 | Extensions | Programmable Buttons | present | `app/src/window/programmable_button_popover.cpp` | Create, edit, import and export buttons |
 | Reading & media | Reader Mode | present | `app/src/action/main_window/action_edit_view.cpp:407` | toggle_reader; data/scripts/readability.js |
 | Reading & media | Reader Mode layout controls | present | `app/src/action/main_window/action_map.cpp:430` | Font, size, background, width, alignment, borders |
-| Reading & media | Reading List | present | `app/src/action/main_window/action_reader_navigation.cpp:448` | Add to list, sidebar, mark read/unread |
-| Reading & media | Picture-in-Picture | partial | `app/src/action/main_window/action_reader_navigation.cpp:211` | Action registered; picks the playing/largest `<video>` and calls `requestPictureInPicture()`. WebKitGTK has no PiP API (not verified in a running session; the handler detects the API at run time), so it shows an "unsupported" message |
+| Reading & media | Reading List | present | `app/src/action/main_window/action_reader_navigation.cpp:492` | Add to list, sidebar, mark read/unread |
+| Reading & media | Picture-in-Picture | partial | `app/src/action/main_window/action_reader_navigation.cpp:212` | Calls requestPictureInPicture; WebKitGTK likely lacks it, unverified |
 | Reading & media | Summarize Page (Kagi) | stub | `app/src/action/main_window/action_tab_groups_toolbar.cpp:455` | Handler only shows 'summary unavailable' dialog |
 | Reading & media | 120 fps page rendering | n-a | `app/src/window/settings_dialog.blp:862` | ProMotion setting; disabled checkbox |
 | Productivity | Notes | present | `app/src/window/notes_view.cpp:424` | orion://notes page in a tab; local only |
-| Productivity | Focus Mode | present | `app/src/action/main_window/action_reader_navigation.cpp:142` | toggle_focus_mode plus new_focus_window |
+| Productivity | Focus Mode | present | `app/src/action/main_window/action_reader_navigation.cpp:143` | toggle_focus_mode plus new_focus_window |
 | Productivity | Page Tweaks | present | `app/src/window/page_tweaks_popover.cpp:35` | Font size, theme, font, sticky headers, erase elements |
 | Productivity | Web Apps | present | `app/src/window/install_site_as_app_dialog.cpp:121` | Create writes .desktop launcher; --web-app opens it |
 | Productivity | Edit Text on Page | present | `app/src/action/main_window/action_page_tools.cpp:151` | Toggles page editability via injected script |
 | Productivity | Low Power Mode | present | `app/src/window/main_window/main_window.cpp:2712` | Setting, dialog, timer suspending inactive unpinned tabs |
 | Productivity | Built-in password manager | present | `app/src/app_password_storage.cpp:24` | libsecret store, save/autofill, Passwords window; PAM/polkit unlock |
 | Productivity | Safari password import | partial | `app/src/window/import_csv_passwords_dialog.cpp` | CSV import works; no Safari menu path |
-| Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks+history from Firefox/Chromium: `feat/import-from-browsers`. Passwords read directly from the Chromium family (Chrome, Chromium, Brave, Edge, Vivaldi, Opera; key from the Secret Service) and from Firefox (libnss3 via dlopen, primary password supported): `feat/import-passwords-browsers`. KWallet keyrings not done; CSV works for all |
+| Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks, history, passwords from Chromium/Firefox; no KWallet |
 | Productivity | App integrations (Raycast) | n-a |  | Raycast is macOS-only launcher |
 | Productivity | 1Password integration | partial | `app/src/app_native_messaging.cpp` | Extension plus native messaging hosts; end-to-end not tested |
 | Sync & accounts | Cross-device sync | stub | `app/src/window/settings_dialog.blp:1666` | Checkbox disabled until sync implemented; README confirms |
@@ -85,8 +85,8 @@ Counts: present 45, partial 16, stub 5, missing 0, n-a 6.
 ## Top missing for a daily driver
 
 1. Cross-device sync (stub): bookmarks and tabs stay per machine.
-2. Import from other browsers (partial): passwords are now read directly from the Chromium family and Firefox (`feat/import-passwords-browsers`); KWallet keyrings are not handled.
-3. Picture-in-Picture (partial): action wired, but WebKitGTK has no PiP window, so it only reports "unsupported".
+2. Import from other browsers (partial): passwords read directly from Chromium family and Firefox; KWallet keyrings are not handled.
+3. Picture-in-Picture (partial): action wired, but WebKitGTK likely has no PiP API, so it probably reports "unsupported".
 4. Summarize Page (stub): Kagi summarizer is not wired.
 5. Float on Top (stub): menu item has no action.
 6. Privacy Report request details (partial): only tracker counts.
