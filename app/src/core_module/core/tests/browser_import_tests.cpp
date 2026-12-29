@@ -314,18 +314,20 @@ TEST(sources_chromium_profile_dirs_and_names)
     const fs::path root = home.path() / ".config/google-chrome";
     write_file(root / "Default/Bookmarks", "{}");
     write_file(root / "Profile 1/History", "");                      // History alone is enough
-    write_file(root / "Profile 2/Cookies", "");                      // neither Bookmarks nor History: skipped
+    write_file(root / "Profile 2/Cookies", "");                      // none of Bookmarks, History, Login Data: skipped
+    write_file(root / "Profile 4/Login Data", "");                   // Login Data alone is enough
     write_file(root / "System Profile/Bookmarks", "{}");             // not a user profile
     write_file(root / "Guest Profile/Bookmarks", "{}");
     write_file(root / "Profile3/Bookmarks", "{}");                   // no space after "Profile": not matched
     write_file(root / "Local State",
         R"({"profile":{"info_cache":{"Default":{"name":"Work"},"Profile 1":{"name":"Profile 1"},"Profile 2":{"name":"Unused"}}}})");
     auto sources = find_browser_import_sources(home.str());
-    CHECK_EQ(sources.size(), static_cast<size_t>(2));
-    if (sources.size() != 2) return;
+    CHECK_EQ(sources.size(), static_cast<size_t>(3));
+    if (sources.size() != 3) return;
     CHECK_EQ(sources[0].profile_name, std::string("Work (Default)"));
     CHECK_EQ(sources[0].profile_dir, (root / "Default").string());
     CHECK_EQ(sources[1].profile_name, std::string("Profile 1")); // display name equals the dir: not repeated
+    CHECK_EQ(sources[2].profile_name, std::string("Profile 4"));
 }
 
 TEST(sources_chromium_bad_local_state_falls_back_to_dir_names)

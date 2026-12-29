@@ -126,7 +126,7 @@ add_chromium_profiles(const fs::path& root, const std::string& browser_name, std
     for(const auto& entry : fs::directory_iterator(root, ec)) {
         const std::string dir = entry.path().filename().string();
         if(dir != "Default" && dir.rfind("Profile ", 0) != 0) continue;
-        if(is_file(entry.path() / "Bookmarks") || is_file(entry.path() / "History")) dirs.push_back(dir);
+        if(is_file(entry.path() / "Bookmarks") || is_file(entry.path() / "History") || is_file(entry.path() / "Login Data")) dirs.push_back(dir);
     }
     std::sort(dirs.begin(), dirs.end());
     for(const auto& dir : dirs) {
