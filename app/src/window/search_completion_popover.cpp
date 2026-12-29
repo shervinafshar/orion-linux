@@ -37,7 +37,8 @@ create_row(const SearchCompletionSuggestion& suggestion)
     gtk_widget_set_margin_top(box, 4);
     gtk_widget_set_margin_bottom(box, 4);
 
-    GtkWidget* image = gtk_image_new_from_icon_name("document-open-recent-symbolic");
+    GtkWidget* image = gtk_image_new_from_icon_name(
+        suggestion.is_search ? "system-search-symbolic" : "document-open-recent-symbolic");
     gtk_box_append(GTK_BOX(box), image);
 
     const std::string& title = suggestion.title.empty() ? suggestion.uri : suggestion.title;
@@ -48,7 +49,7 @@ create_row(const SearchCompletionSuggestion& suggestion)
     gtk_widget_add_css_class(title_label, "bold-text");
     gtk_box_append(GTK_BOX(box), title_label);
 
-    if (!suggestion.title.empty()) {
+    if (!suggestion.title.empty() && !suggestion.is_search) {
         std::string address = "— " + suggestion.uri;
         GtkWidget* uri_label = gtk_label_new(address.c_str());
         gtk_label_set_ellipsize(GTK_LABEL(uri_label), PANGO_ELLIPSIZE_END);

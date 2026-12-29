@@ -22,6 +22,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 | Tabs & windows | Custom window borders | n-a | `app/src/window/get_orion_plus_dialog.cpp` | Orion+ paid cosmetic; no border code found |
 | Tabs & windows | Private tabs/windows | present | `app/src/action/main_window/action_new_close_open.cpp:143` | new_private_window and new_private_tab handlers |
 | Navigation & address bar | Quick Searches | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp:304` | Address entry calls match_search_engines for keywords |
+| Navigation & address bar | Search engine suggestions | present | `app/src/window/orion_webview_tabview_widgets/orion_address_entry.cpp` | Built-in engines only (not custom ones yet); typed text goes to the default engine after a 150 ms pause; off in private windows; setting `autocomplete_search_engines` turns it off. Not run against a display yet |
 | Navigation & address bar | Default search engine selection | present | `app/src/window/manage_search_engines_dialog.cpp` | Many engines, custom engines, per-profile default |
 | Navigation & address bar | Link Previews | present | `app/src/window/orion_webview_tabview_widgets/context_menu_helper.cpp:58` | Context-menu Open Link in Preview Window |
 | Navigation & address bar | External link previews | present | `app/src/app.cpp:1715` | Setting open_external_links_in_preview opens Link Preview |
