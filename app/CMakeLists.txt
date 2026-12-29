@@ -85,6 +85,8 @@ add_executable(${APPLICATION_COMMAND}
   src/util/hit_test_util.cpp
   src/util/url_or_search_detector.cpp
   src/util/search_engines.cpp
+  src/util/search_suggestions.cpp
+  src/util/search_suggestions_fetch.cpp
   src/util/extension_store.cpp
   src/util/extension_updater.cpp
   src/util/crx_util.cpp

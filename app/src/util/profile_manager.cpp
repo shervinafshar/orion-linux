@@ -10,6 +10,8 @@
 #include <format>
 #include "global_core_api.h"
 #include "util/private_windows.h"
+#include "util/last_session.h"
+#include "action/main_window/action_internal.h"
 
 // Use fully qualified names to avoid conflicts with orion::profile namespace
 using ::orion::settings::AppOpensWith;
@@ -25,6 +27,8 @@ namespace {
         bool preserve_windows_on_quit = false;
         orion::settings::AppOpensWith app_opens_with = orion::settings::AppOpensWith::not_set;
         orion::ObserverId windows_change_observer_id{};
+        // Non-private windows that were open when the last session ended, recorded at startup
+        std::vector<orion::WindowId> last_session_window_ids;
     };
     
     std::map<orion::ProfileId, ProfileState> profile_states;
@@ -365,6 +369,16 @@ open_impl(orion::ProfileId profile_id, bool from_snapshot)
 
     orion::gtk::WeakRefWrapper app_weak(g_application_get_default());
 
+    if (!from_snapshot) {
+        // Remember the last session's windows before startup cleanup resets has_ui_window or deletes
+        // unsaved tab groups, so "Reopen All Windows from Last Session" can use them later.
+        global_core_api->get_windows_by_query(profile_id, [profile_id](orion::GetWindowsReply reply){
+            VERIFY_LOG(reply.err);
+            profile_states[profile_id].last_session_window_ids =
+                orion::select_last_session_window_ids(reply.windows);
+        });
+    }
+
     global_core_api->get_setting(profile_id, ::orion::settings::general::app_opens_with,
     [app_weak, profile_id, from_snapshot](GetSettingReply<AppOpensWith> setting_reply){
         VERIFY_LOG(setting_reply.err);
@@ -493,6 +507,28 @@ open_from_snapshot(orion::ProfileId profile_id)
 {
     orion::log_verbose("profile::open_from_snapshot: profile_id=%lld", profile_id.value);
     open_impl(profile_id, true);
+}
+
+void
+reopen_last_session_windows(orion::ProfileId profile_id, std::function<void(size_t)> done_cb)
+{
+    const std::vector<orion::WindowId> remembered = profile_states[profile_id].last_session_window_ids;
+    if (remembered.empty()) {
+        done_cb(0);
+        return;
+    }
+
+    global_core_api->get_windows(remembered, [remembered,done_cb=std::move(done_cb)](orion::GetWindowsReply reply){
+        VERIFY_LOG(reply.err);
+
+        auto to_open = orion::select_last_session_windows_to_reopen(reply.windows, remembered,
+            [](orion::WindowId id){ return !global_core_api->get_ui_windows_by_window_id(id).empty(); });
+
+        for (const orion::WindowDto& window : to_open) {
+            orion::gtk::main_window::open_window_in_separate_window_internal(window.id);
+        }
+        done_cb(to_open.size());
+    });
 }
 
 void

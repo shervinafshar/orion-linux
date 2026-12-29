@@ -26,6 +26,7 @@
 #include <src/csv_util.h>
 #include <src/defer.h>
 #include <src/error.h>
+#include <src/https_upgrade_policy.h>
 #include <src/json_util.h>
 #include <src/observable.h>
 #include <src/run_loop.h>
@@ -1033,6 +1034,92 @@ test_single_thread_map()
 
 } // namespace
 
+std::string
+test_https_upgrade_decision()
+{
+    using namespace orion::https_upgrade;
+    UpgradeInput in;
+    in.uri_is_http = true;
+    CHECK_TRUE(decide_upgrade(in) == UpgradeAction::Upgrade);
+
+    UpgradeInput off = in;
+    off.setting_enabled = false;
+    CHECK_TRUE(decide_upgrade(off) == UpgradeAction::LoadHttp);
+
+    UpgradeInput not_http = in;
+    not_http.uri_is_http = false;
+    CHECK_TRUE(decide_upgrade(not_http) == UpgradeAction::LoadHttp);
+
+    UpgradeInput local = in;
+    local.is_local_host = true;
+    CHECK_TRUE(decide_upgrade(local) == UpgradeAction::LoadHttp);
+
+    UpgradeInput ip = in;
+    ip.is_ip_literal = true;
+    CHECK_TRUE(decide_upgrade(ip) == UpgradeAction::LoadHttp);
+
+    UpgradeInput port = in;
+    port.has_default_port = false;
+    CHECK_TRUE(decide_upgrade(port) == UpgradeAction::LoadHttp);
+
+    UpgradeInput remembered = in;
+    remembered.host_is_http_only = true;
+    CHECK_TRUE(decide_upgrade(remembered) == UpgradeAction::LoadHttp);
+    return {};
+}
+
+std::string
+test_https_upgrade_redirect_back_to_http_does_not_loop()
+{
+    using namespace orion::https_upgrade;
+    UpgradeInput in;
+    in.uri_is_http = true;
+    in.is_redirect = true;
+    in.redirect_is_from_our_upgrade = true;
+    CHECK_TRUE(decide_upgrade(in) == UpgradeAction::RememberHttpOnlyAndLoadHttp);
+
+    // Once remembered, the next decision for that host is a plain http load.
+    in.host_is_http_only = true;
+    CHECK_TRUE(decide_upgrade(in) == UpgradeAction::LoadHttp);
+
+    // A redirect to http that did not come from our upgrade may still upgrade.
+    UpgradeInput other;
+    other.uri_is_http = true;
+    other.is_redirect = true;
+    CHECK_TRUE(decide_upgrade(other) == UpgradeAction::Upgrade);
+
+    // Setting off wins over the redirect rule.
+    UpgradeInput off = in;
+    off.host_is_http_only = false;
+    off.setting_enabled = false;
+    CHECK_TRUE(decide_upgrade(off) == UpgradeAction::LoadHttp);
+    return {};
+}
+
+std::string
+test_https_upgrade_certificate_error_never_downgrades()
+{
+    using namespace orion::https_upgrade;
+    CHECK_TRUE(should_fall_back_after_failure(FailureKind::Network));
+    CHECK_TRUE(!should_fall_back_after_failure(FailureKind::Certificate));
+    return {};
+}
+
+std::string
+test_https_upgrade_fallback_timer_decision()
+{
+    using namespace orion::https_upgrade;
+    CHECK_TRUE(kFallbackTimeoutMs == 4000);
+    CHECK_TRUE(should_fall_back_on_timeout(false, true, false));
+    // The load started in time.
+    CHECK_TRUE(!should_fall_back_on_timeout(true, true, false));
+    // The user navigated elsewhere.
+    CHECK_TRUE(!should_fall_back_on_timeout(false, false, false));
+    // A certificate error already ended the load; keep showing it.
+    CHECK_TRUE(!should_fall_back_on_timeout(false, true, true));
+    return {};
+}
+
 int
 main()
 {
@@ -1087,6 +1174,10 @@ main()
         {"single_thread_map", test_single_thread_map},
         {"run_loop_repository_skips_expired_run_loops", test_run_loop_repository_skips_expired_run_loops},
         {"run_loop_destroyed_on_thread_without_run_loop", test_run_loop_destroyed_on_thread_without_run_loop},
+        {"https_upgrade_decision", test_https_upgrade_decision},
+        {"https_upgrade_redirect_back_to_http_does_not_loop", test_https_upgrade_redirect_back_to_http_does_not_loop},
+        {"https_upgrade_certificate_error_never_downgrades", test_https_upgrade_certificate_error_never_downgrades},
+        {"https_upgrade_fallback_timer_decision", test_https_upgrade_fallback_timer_decision},
     };
 
     // Observable tests need a run loop on this thread (it becomes the "main" thread).

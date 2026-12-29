@@ -14,6 +14,8 @@ G_DECLARE_FINAL_TYPE(SearchCompletionPopover, search_completion_popover, SEARCH_
 struct SearchCompletionSuggestion {
     std::string title;
     std::string uri;
+    // A web search suggestion from the search engine: shows a search icon and no address.
+    bool is_search = false;
 };
 
 GtkPopover* search_completion_popover_new();
