@@ -383,6 +383,7 @@ void restore_snapshot_menu(GSimpleAction* self, GVariant* parameter, gpointer us
 void duplicate_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void show_recently_opened_on_top(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void switch_saved_windows_in_place(GSimpleAction* self, GVariant* parameter, gpointer user_data);
+void float_on_top(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void open_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void close_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);
 void suspend_window(GSimpleAction* self, GVariant* parameter, gpointer user_data);

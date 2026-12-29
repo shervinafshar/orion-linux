@@ -93,6 +93,7 @@ add_executable(${APPLICATION_COMMAND}
   src/util/favicon_parse.cpp
   src/util/download_filename.cpp
   src/util/picture_in_picture.cpp
+  src/util/float_on_top.cpp
   src/util/stop_cancellable.cpp
   src/util/kagi_service.cpp
   src/util/private_windows.cpp
@@ -334,6 +335,8 @@ pkg_check_modules(LIBADWAITA1 REQUIRED IMPORTED_TARGET libadwaita-1>=1.7)
 pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(PANGOFC REQUIRED IMPORTED_TARGET pangofc)
+# Optional: X11 backend of GTK, used only by Float on Top. Without it the feature reports "not available".
+pkg_check_modules(GTK4_X11 IMPORTED_TARGET gtk4-x11 x11)
 
 
 set(LIBBACKTRACE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/core_module/third_party/libbacktrace)
@@ -395,6 +398,11 @@ target_link_libraries(${APPLICATION_COMMAND}
     PRIVATE PkgConfig::PANGOFC
     orion_core
 )
+
+if (GTK4_X11_FOUND)
+    target_link_libraries(${APPLICATION_COMMAND} PRIVATE PkgConfig::GTK4_X11)
+    target_compile_definitions(${APPLICATION_COMMAND} PRIVATE ORION_HAVE_GTK_X11=1)
+endif()
 
 set_target_properties(${APPLICATION_COMMAND} PROPERTIES
 	LINK_WHAT_YOU_USE 1

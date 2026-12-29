@@ -25,6 +25,12 @@
 #include <core/downloader.h>
 #include <core/settings.h>
 #include <glib/gi18n.h>
+#include "util/float_on_top.h"
+
+#ifdef ORION_HAVE_GTK_X11
+#include <gdk/x11/gdkx.h>
+#include <X11/Xlib.h>
+#endif
 
 namespace orion::gtk::main_window {
 
@@ -657,5 +663,70 @@ switch_to_tab_in_any_window(GSimpleAction* self, GVariant* parameter, gpointer u
     });
 }
 
+//-------------------------------------------------------------------------
+// Float on Top
+//-------------------------------------------------------------------------
+
+#ifdef ORION_HAVE_GTK_X11
+// Asks the X11 window manager to add or remove _NET_WM_STATE_ABOVE (EWMH). Returns false if
+// this window is not on an X11 display.
+static bool
+set_x11_keep_above(GtkWindow* window, bool enable)
+{
+    GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(window));
+    if (!surface || !GDK_IS_X11_SURFACE(surface)) return false;
+
+    GdkDisplay* gdk_display = gdk_surface_get_display(surface);
+    // GTK 4.22 marks the raw X11 accessors deprecated; there is no replacement for sending
+    // an EWMH client message.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    Display* xdisplay = gdk_x11_display_get_xdisplay(gdk_display);
+    Window xid = gdk_x11_surface_get_xid(surface);
+#pragma GCC diagnostic pop
+    Window root = DefaultRootWindow(xdisplay);
+
+    XEvent ev{};
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = xid;
+    ev.xclient.message_type = XInternAtom(xdisplay, "_NET_WM_STATE", False);
+    ev.xclient.format = 32;
+    NetWmStateData data = orion::net_wm_state_message(
+        XInternAtom(xdisplay, "_NET_WM_STATE_ABOVE", False), enable);
+    for (int i = 0; i < 5; ++i) ev.xclient.data.l[i] = data.l[i];
+
+    XSendEvent(xdisplay, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
+    XFlush(xdisplay);
+    return true;
+}
+#endif
+
+void
+float_on_top(GSimpleAction* self, GVariant* parameter, gpointer user_data)
+{
+    MainWindow* win = MAIN_WINDOW(user_data);
+    GVariant* state = g_action_get_state(G_ACTION(self));
+    bool enable = !g_variant_get_boolean(state);
+    g_variant_unref(state);
+
+#ifdef ORION_HAVE_GTK_X11
+    if (set_x11_keep_above(GTK_WINDOW(win), enable)) {
+        g_simple_action_set_state(self, g_variant_new_boolean(enable));
+        return;
+    }
+#endif
+
+    // No client API for always-on-top here (Wayland, or built without GTK X11).
+    // Explain once, then grey the menu item out.
+    log_info("float_on_top: not supported on this display");
+    AdwDialog* dialog = adw_alert_dialog_new(
+        orion::float_on_top_unsupported_heading(), orion::float_on_top_unsupported_body());
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "ok", _("_OK"));
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "ok");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "ok");
+    adw_dialog_present(dialog, GTK_WIDGET(win));
+    main_window_popdown_all_popovers(win);
+    g_simple_action_set_enabled(self, FALSE);
+}
 
 } // namespace orion::gtk::main_window

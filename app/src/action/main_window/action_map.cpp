@@ -397,6 +397,7 @@ static std::vector<ActionCallback> action_callbacks
     ACTION(take_workspace_snapshot),
     STATEFUL_ACTION(show_recently_opened_on_top, false),
     STATEFUL_ACTION(switch_saved_windows_in_place, true),
+    STATEFUL_ACTION(float_on_top, false),
     STATELESS_INT64_ACTION(duplicate_window),
     STATELESS_INT64_ACTION(open_window),
     STATELESS_INT64_ACTION(close_window),
