@@ -12,6 +12,7 @@
 #include <core/dto/bookmark_folder_dto.h>
 #include <core/dto/history_entry_dto.h>
 #include <core/browser_import.h>
+#include <core/browser_import/firefox_passwords.h>
 #include <core/dto/profile_dto.h>
 #include <core/dto/reading_list_entry_dto.h>
 #include <core/profiles_db/download_cleanup_service.h>
@@ -282,6 +283,17 @@ public:
     void import_chromium_passwords(
         ProfileId profile_id, BrowserImportSource source, std::vector<std::string> keyring_passwords,
         std::function<void(ImportChromiumPasswordsReply)> reply);
+    // Saved logins of a Firefox profile, decrypted with libnss3 and stored like a CSV import
+    // (same duplicate handling). primary_password may be empty.
+    struct ImportFirefoxPasswordsReply {
+        Error err;
+        FirefoxPasswordsStatus status = FirefoxPasswordsStatus::unreadable;
+        int imported = 0; // saved, or already saved with the same password
+        int skipped = 0;  // not decryptable, or already saved with a different password
+    };
+    void import_firefox_passwords(
+        ProfileId profile_id, BrowserImportSource source, std::string primary_password,
+        std::function<void(ImportFirefoxPasswordsReply)> reply);
 
     //-------------------------------------------------------------------------
     // Bookmarks

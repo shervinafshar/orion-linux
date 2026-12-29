@@ -1061,6 +1061,36 @@ CoreApi::import_chromium_passwords(
     });
 }
 
+void
+CoreApi::import_firefox_passwords(
+    ProfileId profile_id, BrowserImportSource source, std::string primary_password,
+    std::function<void(ImportFirefoxPasswordsReply)> reply)
+{
+    auto result = std::make_shared<ImportFirefoxPasswordsReply>();
+    auto change = std::make_shared<PasswordItemsChange>();
+
+    dispatch(on_disk_thread(), [=,guard=shared_from_this(),this] {
+        FirefoxPasswordsResult read = read_firefox_passwords(source, primary_password);
+        result->status = read.status;
+        result->skipped = read.undecryptable;
+        if (read.status == FirefoxPasswordsStatus::ok && !read.logins.empty()) {
+            std::vector<PasswordItemDto> imported, not_imported;
+            VERIFY(m_profiles_db->import_password_items_from_csv(
+                ImportPasswordItemsFromCsvQuery{.profile_id = profile_id, .csv_text = firefox_logins_to_csv(read.logins)},
+                &imported, &not_imported, change.get()));
+            result->imported = static_cast<int>(imported.size());
+            result->skipped += static_cast<int>(not_imported.size());
+        }
+        SUCCEED();
+    }).then_or_error([=,guard=shared_from_this(),this](Error err) {
+        result->err = err;
+        reply(*result);
+        if (!change->created.empty() || !change->updated.empty() || !change->deleted.empty()) {
+            m_password_items_change->notify(*change);
+        }
+    });
+}
+
 //-------------------------------------------------------------------------
 // Bookmarks
 //-------------------------------------------------------------------------
