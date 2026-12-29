@@ -171,7 +171,12 @@ orion_address_entry_render_suggestions(OrionAddressEntry* self)
         width = static_cast<int>(bounds.size.width);
     }
     gtk_widget_set_size_request(GTK_WIDGET(popover), width, -1);
+    const bool was_visible = gtk_widget_get_visible(GTK_WIDGET(popover));
     orion_address_entry_popover_popup(self, self->search_completion_popover);
+    // When rows are replaced in a popover that is already open (history rows first, then the
+    // search-engine rows), its window keeps the old height and the new rows stay out of view.
+    // Ask the popover to size and place itself again.
+    if (was_visible) gtk_popover_present(self->search_completion_popover);
 }
 
 // Asks the default search engine for suggestions for `text` and appends them as rows. Runs after
