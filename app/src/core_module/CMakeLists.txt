@@ -288,6 +288,8 @@ add_library(orion_core ${_orion_core_lib_type}
     core/bookmark_html_exporter.cpp
     core/bookmark_html_importer.cpp
     core/browser_import.cpp
+    core/chromium_passwords.cpp
+    core/browser_import/firefox_passwords.cpp
     core/test/core_api_test.cpp
     core/toolbar_item_util.cpp
 )
@@ -397,7 +399,7 @@ target_link_libraries(orion_core_interface
 )
 
 target_link_libraries(orion_core
-    PUBLIC orion_core_interface
+    PUBLIC orion_core_interface ${CMAKE_DL_LIBS}
 )
 
 # Unit tests for the page-independent parts of core/webextensions (manifest
@@ -512,12 +514,16 @@ if(ORION_BUILD_CORE_TESTS)
         core/tests/import_tests_main.cpp
         core/tests/bookmark_html_tests.cpp
         core/tests/browser_import_tests.cpp
+        core/tests/chromium_passwords_tests.cpp
         core/tests/small_logic_tests.cpp
         core/tests/download_display_name_tests.cpp
         core/tests/password_items_json_tests.cpp
         core/bookmark_html_exporter.cpp
         core/bookmark_html_importer.cpp
         core/browser_import.cpp
+        core/chromium_passwords.cpp
+        core/browser_import/firefox_passwords.cpp
+        core/tests/firefox_passwords_tests.cpp
         core/filter_list_metadata.cpp
         core/toolbar_item_util.cpp
         core/form_analyzer/form.cpp
@@ -536,6 +542,6 @@ if(ORION_BUILD_CORE_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/..
     )
     target_compile_definitions(orion_core_import_tests PRIVATE _HAS_EXCEPTIONS=0 NOMINMAX=1)
-    target_link_libraries(orion_core_import_tests PRIVATE orion_common sqlite3::sqlite3)
+    target_link_libraries(orion_core_import_tests PRIVATE orion_common sqlite3::sqlite3 ${CMAKE_DL_LIBS})
     add_test(NAME orion_core_import_tests COMMAND orion_core_import_tests)
 endif()

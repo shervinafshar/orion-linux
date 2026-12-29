@@ -43,6 +43,7 @@ add_executable(${APPLICATION_COMMAND}
   src/app_permission_prompt.cpp
   src/app_profile_data_holder.cpp
   src/platform/libsecret/libsecret.cpp
+  src/platform/libsecret/browser_safe_storage.cpp
   src/accel/accel.cpp
   src/util/action_util.cpp
   src/util/dialog_util.cpp

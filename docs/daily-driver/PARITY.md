@@ -65,7 +65,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 | Productivity | Low Power Mode | present | `app/src/window/main_window/main_window.cpp:2712` | Setting, dialog, timer suspending inactive unpinned tabs |
 | Productivity | Built-in password manager | present | `app/src/app_password_storage.cpp:24` | libsecret store, save/autofill, Passwords window; PAM/polkit unlock |
 | Productivity | Safari password import | partial | `app/src/window/import_csv_passwords_dialog.cpp` | CSV import works; no Safari menu path |
-| Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks+history from Firefox/Chromium: `feat/import-from-browsers`; passwords via CSV |
+| Productivity | Import from other browsers | partial | `app/src/window/import_from_browser_dialog.cpp:29` | Bookmarks+history from Firefox/Chromium: `feat/import-from-browsers`. Passwords read directly from the Chromium family (Chrome, Chromium, Brave, Edge, Vivaldi, Opera; key from the Secret Service) and from Firefox (libnss3 via dlopen, primary password supported): `feat/import-passwords-browsers`. KWallet keyrings not done; CSV works for all |
 | Productivity | App integrations (Raycast) | n-a |  | Raycast is macOS-only launcher |
 | Productivity | 1Password integration | partial | `app/src/app_native_messaging.cpp` | Extension plus native messaging hosts; end-to-end not tested |
 | Sync & accounts | Cross-device sync | stub | `app/src/window/settings_dialog.blp:1666` | Checkbox disabled until sync implemented; README confirms |
@@ -85,7 +85,7 @@ Counts: present 45, partial 15, stub 6, missing 0, n-a 6.
 ## Top missing for a daily driver
 
 1. Cross-device sync (stub): bookmarks and tabs stay per machine.
-2. Import from other browsers (partial): see open PR; passwords only via CSV.
+2. Import from other browsers (partial): passwords are now read directly from the Chromium family and Firefox (`feat/import-passwords-browsers`); KWallet keyrings are not handled.
 3. Picture-in-Picture menu action (stub): only native video PiP may work.
 4. Summarize Page (stub): Kagi summarizer is not wired.
 5. Float on Top (stub): menu item has no action.

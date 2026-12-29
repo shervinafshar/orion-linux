@@ -334,6 +334,17 @@ find_browser_import_sources(const std::string& home_dir)
         {".var/app/com.microsoft.Edge/config/microsoft-edge", "Microsoft Edge (Flatpak)"},
     };
     for(const auto& [dir, name] : chromium_roots) add_chromium_profiles(home / dir, name, &sources);
+    // Opera keeps a single profile in its root folder.
+    for(const auto& [dir, name] : {std::pair{".config/opera", "Opera"}, std::pair{".var/app/com.opera.Opera/config/opera", "Opera (Flatpak)"}}) {
+        if(is_file(home / dir / "Login Data") || is_file(home / dir / "Bookmarks")) {
+            sources.push_back(BrowserImportSource{
+                .kind = BrowserImportSource::Kind::chromium,
+                .browser_name = name,
+                .profile_name = "Default",
+                .profile_dir = (home / dir).string(),
+            });
+        }
+    }
     return sources;
 }
 

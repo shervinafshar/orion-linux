@@ -2,6 +2,7 @@
 
 #include <common/src/log.h>
 #include <core/core_api.h>
+#include <core/chromium_passwords.h>
 #include <core/password_storage.h>
 #include <core/notification_provider.h>
 #include <core/profiles_db/profiles_db.h>
@@ -1031,6 +1032,62 @@ CoreApi::import_from_browser(
                 result->bookmarks = num_imported;
                 reply(*result);
             });
+    });
+}
+
+void
+CoreApi::import_chromium_passwords(
+    ProfileId profile_id, BrowserImportSource source, std::vector<std::string> keyring_passwords,
+    std::function<void(ImportChromiumPasswordsReply)> reply)
+{
+    auto result = std::make_shared<ImportChromiumPasswordsReply>();
+    auto change = std::make_shared<PasswordItemsChange>();
+
+    dispatch(on_disk_thread(), [=,guard=shared_from_this(),this] {
+        ChromiumPasswordsResult read;
+        VERIFY(chromium_read_passwords(source, keyring_passwords, &read));
+        for (auto& item : read.items) item.profile_id = profile_id;
+        std::vector<PasswordItemDto> imported, not_imported;
+        VERIFY(m_profiles_db->import_password_items(profile_id, read.items, &imported, &not_imported, change.get()));
+        result->imported = static_cast<int>(imported.size());
+        result->skipped = read.skipped + static_cast<int>(not_imported.size());
+        SUCCEED();
+    }).then_or_error([=,guard=shared_from_this(),this](Error err) {
+        result->err = err;
+        reply(*result);
+        if (!change->created.empty() || !change->updated.empty() || !change->deleted.empty()) {
+            m_password_items_change->notify(*change);
+        }
+    });
+}
+
+void
+CoreApi::import_firefox_passwords(
+    ProfileId profile_id, BrowserImportSource source, std::string primary_password,
+    std::function<void(ImportFirefoxPasswordsReply)> reply)
+{
+    auto result = std::make_shared<ImportFirefoxPasswordsReply>();
+    auto change = std::make_shared<PasswordItemsChange>();
+
+    dispatch(on_disk_thread(), [=,guard=shared_from_this(),this] {
+        FirefoxPasswordsResult read = read_firefox_passwords(source, primary_password);
+        result->status = read.status;
+        result->skipped = read.undecryptable;
+        if (read.status == FirefoxPasswordsStatus::ok && !read.logins.empty()) {
+            std::vector<PasswordItemDto> imported, not_imported;
+            VERIFY(m_profiles_db->import_password_items_from_csv(
+                ImportPasswordItemsFromCsvQuery{.profile_id = profile_id, .csv_text = firefox_logins_to_csv(read.logins)},
+                &imported, &not_imported, change.get()));
+            result->imported = static_cast<int>(imported.size());
+            result->skipped += static_cast<int>(not_imported.size());
+        }
+        SUCCEED();
+    }).then_or_error([=,guard=shared_from_this(),this](Error err) {
+        result->err = err;
+        reply(*result);
+        if (!change->created.empty() || !change->updated.empty() || !change->deleted.empty()) {
+            m_password_items_change->notify(*change);
+        }
     });
 }
 
