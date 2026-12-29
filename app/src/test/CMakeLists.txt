@@ -25,6 +25,8 @@ if(ORION_BUILD_UI_TESTS)
         url_or_search_detector_tests.cpp ${UTIL}/url_or_search_detector.cpp)
     orion_ui_test(orion_ui_crx_tests
         crx_util_tests.cpp ${UTIL}/crx_util.cpp)
+    orion_ui_test(orion_ui_picture_in_picture_tests
+        picture_in_picture_tests.cpp ${UTIL}/picture_in_picture.cpp)
     orion_ui_test(orion_ui_favicon_download_tests
         favicon_download_tests.cpp ${UTIL}/favicon_parse.cpp ${UTIL}/download_filename.cpp)
     orion_ui_test(orion_ui_search_suggestions_tests
