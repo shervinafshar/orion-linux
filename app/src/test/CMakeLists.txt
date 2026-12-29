@@ -27,4 +27,6 @@ if(ORION_BUILD_UI_TESTS)
         crx_util_tests.cpp ${UTIL}/crx_util.cpp)
     orion_ui_test(orion_ui_favicon_download_tests
         favicon_download_tests.cpp ${UTIL}/favicon_parse.cpp ${UTIL}/download_filename.cpp)
+    orion_ui_test(orion_ui_last_session_tests
+        last_session_tests.cpp)
 endif()

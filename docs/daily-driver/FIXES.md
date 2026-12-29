@@ -43,6 +43,8 @@ Labels: `upstreamable` (clean, tested, one concern), `needs-cleanup`, `local-onl
 | `fix/ext-sender-tab` | `runtime.onMessage` sender had no `tab` or `frameId`. Now set for messages from tabs. | Xvfb, test MV3 extension: sender.tab present in the service worker | upstreamable |
 | `feat/ext-live-content-scripts` | Content scripts of a newly installed or enabled extension only ran after a restart. Web views are now reconfigured when the extension list changes. | Xvfb: install test MV3 extension, navigate existing tab: script runs once, no restart | upstreamable |
 
+| `feat/reopen-last-session` | Menu item "Reopen All Windows from Last Session" had no action. Now non-private windows open at the end of the last session (remembered at startup, before cleanup) and not shown now are reopened, without duplicates; with nothing to reopen a dialog says so. Unsaved tab groups survive only in the restore-session startup modes (other modes delete them at startup). | Unit test `orion_ui_last_session_tests` (selection logic, built and run with g++). Not built or run in the app: no cmake or display on this host | needs-cleanup (GUI path unverified) |
+
 ## Findings without a fix yet
 
 - New tab broken after the built-in file dialog (no portal, or
