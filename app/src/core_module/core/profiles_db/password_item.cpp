@@ -505,8 +505,20 @@ ProfilesDb::import_password_items_from_csv(
         });
     }
 
+    VERIFY(import_password_items(query.profile_id, csv_items, out_imported, out_not_imported, change));
+    SUCCEED();
+}
+
+Error
+ProfilesDb::import_password_items(
+    ProfileId profile_id, const std::vector<PasswordItemDto>& csv_items, std::vector<PasswordItemDto>* out_imported,
+    std::vector<PasswordItemDto>* out_not_imported, PasswordItemsChange* change)
+{
+    RAISE_CHECK(out_imported);
+    RAISE_CHECK(out_not_imported);
+
     std::vector<PasswordItemId> existing_ids;
-    VERIFY(get_password_item_ids({.profile_id = query.profile_id}, &existing_ids));
+    VERIFY(get_password_item_ids({.profile_id = profile_id}, &existing_ids));
     std::vector<PasswordItemDto> existing_items;
     VERIFY(get_password_items(existing_ids, &existing_items));
 

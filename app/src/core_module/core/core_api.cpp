@@ -2,6 +2,7 @@
 
 #include <common/src/log.h>
 #include <core/core_api.h>
+#include <core/chromium_passwords.h>
 #include <core/password_storage.h>
 #include <core/notification_provider.h>
 #include <core/profiles_db/profiles_db.h>
@@ -1031,6 +1032,32 @@ CoreApi::import_from_browser(
                 result->bookmarks = num_imported;
                 reply(*result);
             });
+    });
+}
+
+void
+CoreApi::import_chromium_passwords(
+    ProfileId profile_id, BrowserImportSource source, std::vector<std::string> keyring_passwords,
+    std::function<void(ImportChromiumPasswordsReply)> reply)
+{
+    auto result = std::make_shared<ImportChromiumPasswordsReply>();
+    auto change = std::make_shared<PasswordItemsChange>();
+
+    dispatch(on_disk_thread(), [=,guard=shared_from_this(),this] {
+        ChromiumPasswordsResult read;
+        VERIFY(chromium_read_passwords(source, keyring_passwords, &read));
+        for (auto& item : read.items) item.profile_id = profile_id;
+        std::vector<PasswordItemDto> imported, not_imported;
+        VERIFY(m_profiles_db->import_password_items(profile_id, read.items, &imported, &not_imported, change.get()));
+        result->imported = static_cast<int>(imported.size());
+        result->skipped = read.skipped + static_cast<int>(not_imported.size());
+        SUCCEED();
+    }).then_or_error([=,guard=shared_from_this(),this](Error err) {
+        result->err = err;
+        reply(*result);
+        if (!change->created.empty() || !change->updated.empty() || !change->deleted.empty()) {
+            m_password_items_change->notify(*change);
+        }
     });
 }
 

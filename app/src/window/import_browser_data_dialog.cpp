@@ -3,6 +3,9 @@
 #include <common/src/log.h>
 #include <core/core_api.h>
 
+#include <core/chromium_passwords.h>
+
+#include "platform/libsecret/browser_safe_storage.h"
 #include "util/text_util.h"
 #include "window/main_window/main_window.h"
 
@@ -19,6 +22,7 @@ struct _ImportBrowserDataDialog
     AdwComboRow* browser_row;
     AdwSwitchRow* bookmarks_row;
     AdwSwitchRow* history_row;
+    AdwSwitchRow* passwords_row; // Chromium-family sources only
     GtkLabel* status_label;
     GtkButton* import_button;
 };
@@ -34,7 +38,8 @@ import_browser_data_dialog_new()
 static void
 update_import_button(ImportBrowserDataDialog* self)
 {
-    const bool any = adw_switch_row_get_active(self->bookmarks_row) || adw_switch_row_get_active(self->history_row);
+    const bool any = adw_switch_row_get_active(self->bookmarks_row) || adw_switch_row_get_active(self->history_row)
+        || (gtk_widget_get_sensitive(GTK_WIDGET(self->passwords_row)) && adw_switch_row_get_active(self->passwords_row));
     gtk_widget_set_sensitive(GTK_WIDGET(self->import_button), any && !self->sources->empty());
 }
 
@@ -42,6 +47,97 @@ static void
 on_switch_changed(GObject*, GParamSpec*, gpointer user_data)
 {
     update_import_button(IMPORT_BROWSER_DATA_DIALOG(user_data));
+}
+
+static void on_import_clicked(GtkButton*, ImportBrowserDataDialog* self);
+
+static void
+show_done(ImportBrowserDataDialog* self, const std::string& text)
+{
+    gtk_label_set_text(self->status_label, text.c_str());
+    gtk_button_set_label(self->import_button, _("Done"));
+    gtk_widget_set_sensitive(GTK_WIDGET(self->import_button), TRUE);
+    g_signal_handlers_disconnect_by_func(self->import_button, (gpointer)on_import_clicked, self);
+    g_signal_connect_swapped(self->import_button, "clicked", G_CALLBACK(adw_dialog_close), self);
+}
+
+// --- Passwords from Chromium-family browsers (core/chromium_passwords.h) ---------------------------------
+// The browser's Safe Storage secret comes from the Secret Service. That call can block (an unlock
+// prompt), so it runs on a worker thread; the import itself runs in the core on the disk thread.
+
+struct PasswordImportJob {
+    orion::gtk::WeakRefWrapper weak;
+    orion::ProfileId profile_id;
+    orion::BrowserImportSource source;
+    std::string earlier_text; // the bookmarks and history line, if any
+    std::vector<std::string> secrets;
+};
+
+static void
+finish_password_import(PasswordImportJob* job, orion::CoreApi::ImportChromiumPasswordsReply reply)
+{
+    auto ref = job->weak.lock();
+    if(!ref) return;
+    ImportBrowserDataDialog* self = IMPORT_BROWSER_DATA_DIALOG(ref.get());
+    gtk_widget_set_sensitive(GTK_WIDGET(self->browser_row), TRUE);
+    std::string text;
+    if(reply.err) {
+        VERIFY_LOG(reply.err);
+        // The profile folder or Login Data could not be read: typically a sandboxed (Flatpak or Snap)
+        // browser or Orion without access to the other browser's folder.
+        text = _("Orion cannot read this browser's profile folder, so its passwords were not imported. "
+                 "A Flatpak or Snap install may need access to the folder.");
+    } else {
+        text = orion::text::translatef(
+            _("Imported %1$d passwords. Skipped %2$d (already saved with another password, incomplete or unreadable)."),
+            reply.imported, reply.skipped);
+    }
+    if(!job->earlier_text.empty()) text = job->earlier_text + "\n" + text;
+    show_done(self, text);
+}
+
+static void
+on_keyring_lookup_done(GObject*, GAsyncResult* result, gpointer user_data)
+{
+    std::unique_ptr<PasswordImportJob> job(static_cast<PasswordImportJob*>(user_data));
+    if(!job->weak.lock()) return; // the dialog was closed meanwhile
+    auto shared = std::shared_ptr<PasswordImportJob>(std::move(job));
+    global_core_api->import_chromium_passwords(shared->profile_id, shared->source, shared->secrets,
+        [shared](orion::CoreApi::ImportChromiumPasswordsReply reply) {
+            finish_password_import(shared.get(), std::move(reply));
+        });
+}
+
+static void
+keyring_lookup_thread(GTask* task, gpointer, gpointer task_data, GCancellable*)
+{
+    auto* job = static_cast<PasswordImportJob*>(task_data);
+    job->secrets = orion::libsecret::lookup_browser_safe_storage(orion::chromium_keyring_applications(job->source.browser_name));
+    g_task_return_pointer(task, nullptr, nullptr);
+}
+
+static void
+start_password_import(ImportBrowserDataDialog* self, orion::ProfileId profile_id, const orion::BrowserImportSource& source,
+    const std::string& earlier_text)
+{
+    gtk_label_set_text(self->status_label, _("Importing passwords\u2026"));
+    auto* job = new PasswordImportJob{orion::gtk::WeakRefWrapper(self), profile_id, source, earlier_text, {}};
+    GTask* task = g_task_new(nullptr, nullptr, on_keyring_lookup_done, job);
+    g_task_set_task_data(task, job, nullptr); // not freed by the task: on_keyring_lookup_done owns it
+    g_task_run_in_thread(task, keyring_lookup_thread);
+    g_object_unref(task);
+}
+
+// Passwords can only be read from Chromium-family sources.
+static void
+on_browser_changed(GObject*, GParamSpec*, gpointer user_data)
+{
+    ImportBrowserDataDialog* self = IMPORT_BROWSER_DATA_DIALOG(user_data);
+    const guint index = adw_combo_row_get_selected(self->browser_row);
+    const bool chromium = index < self->sources->size()
+        && (*self->sources)[index].kind == orion::BrowserImportSource::Kind::chromium;
+    gtk_widget_set_sensitive(GTK_WIDGET(self->passwords_row), chromium);
+    update_import_button(self);
 }
 
 static void
@@ -55,13 +151,21 @@ on_import_clicked(GtkButton*, ImportBrowserDataDialog* self)
     const orion::BrowserImportSource source = (*self->sources)[index];
     const bool bookmarks = adw_switch_row_get_active(self->bookmarks_row);
     const bool history = adw_switch_row_get_active(self->history_row);
+    const bool passwords = gtk_widget_get_sensitive(GTK_WIDGET(self->passwords_row))
+        && adw_switch_row_get_active(self->passwords_row);
+    const orion::ProfileId profile_id = main_window_get_current_profile_id(win);
     gtk_widget_set_sensitive(GTK_WIDGET(self->import_button), FALSE);
     gtk_widget_set_sensitive(GTK_WIDGET(self->browser_row), FALSE);
     gtk_label_set_text(self->status_label, _("Importing\u2026"));
 
+    if(!bookmarks && !history) {
+        start_password_import(self, profile_id, source, "");
+        return;
+    }
+
     orion::gtk::WeakRefWrapper weak(self);
-    global_core_api->import_from_browser(main_window_get_current_profile_id(win), source, bookmarks, history,
-        [weak](orion::CoreApi::ImportFromBrowserReply reply) {
+    global_core_api->import_from_browser(profile_id, source, bookmarks, history,
+        [weak, passwords, profile_id, source](orion::CoreApi::ImportFromBrowserReply reply) {
             auto ref = weak.lock();
             if(!ref) return;
             ImportBrowserDataDialog* self = IMPORT_BROWSER_DATA_DIALOG(ref.get());
@@ -74,11 +178,11 @@ on_import_clicked(GtkButton*, ImportBrowserDataDialog* self)
             }
             const std::string text = orion::text::translatef(
                 _("Imported %1$d bookmarks and %2$d pages of history."), reply.bookmarks, reply.history);
-            gtk_label_set_text(self->status_label, text.c_str());
-            gtk_button_set_label(self->import_button, _("Done"));
-            gtk_widget_set_sensitive(GTK_WIDGET(self->import_button), TRUE);
-            g_signal_handlers_disconnect_by_func(self->import_button, (gpointer)on_import_clicked, self);
-            g_signal_connect_swapped(self->import_button, "clicked", G_CALLBACK(adw_dialog_close), self);
+            if(passwords) {
+                start_password_import(self, profile_id, source, text);
+                return;
+            }
+            show_done(self, text);
         });
 }
 
@@ -125,6 +229,13 @@ import_browser_data_dialog_init(ImportBrowserDataDialog* self)
     adw_switch_row_set_active(self->history_row, TRUE);
     gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(self->history_row));
 
+    self->passwords_row = ADW_SWITCH_ROW(adw_switch_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->passwords_row), _("Passwords"));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(self->passwords_row),
+        _("Saved logins of Chrome, Chromium, Brave, Edge, Vivaldi and Opera. May ask to unlock your keyring."));
+    adw_switch_row_set_active(self->passwords_row, FALSE);
+    gtk_list_box_append(GTK_LIST_BOX(list), GTK_WIDGET(self->passwords_row));
+
     if(self->sources->empty()) {
         GtkWidget* none = adw_status_page_new();
         adw_status_page_set_title(ADW_STATUS_PAGE(none), _("No Other Browsers Found"));
@@ -136,8 +247,8 @@ import_browser_data_dialog_init(ImportBrowserDataDialog* self)
         gtk_box_append(GTK_BOX(box), list);
     }
 
-    GtkWidget* note = gtk_label_new(_("Bookmarks go into a new folder. Passwords cannot be read from other browsers; "
-        "export them as a CSV file and use Import From CSV File."));
+    GtkWidget* note = gtk_label_new(_("Bookmarks go into a new folder. Passwords can be imported from Chrome, "
+        "Chromium, Brave, Edge, Vivaldi and Opera; for other browsers, export them as a CSV file and use Import From CSV File."));
     gtk_label_set_wrap(GTK_LABEL(note), TRUE);
     gtk_label_set_xalign(GTK_LABEL(note), 0);
     gtk_widget_add_css_class(note, "dim-label");
@@ -157,7 +268,9 @@ import_browser_data_dialog_init(ImportBrowserDataDialog* self)
 
     g_signal_connect(self->bookmarks_row, "notify::active", G_CALLBACK(on_switch_changed), self);
     g_signal_connect(self->history_row, "notify::active", G_CALLBACK(on_switch_changed), self);
-    update_import_button(self);
+    g_signal_connect(self->passwords_row, "notify::active", G_CALLBACK(on_switch_changed), self);
+    g_signal_connect(self->browser_row, "notify::selected", G_CALLBACK(on_browser_changed), self);
+    on_browser_changed(nullptr, nullptr, self);
 
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), box);
     adw_dialog_set_child(ADW_DIALOG(self), toolbar);

@@ -272,6 +272,17 @@ public:
         ProfileId profile_id, BrowserImportSource source, bool bookmarks, bool history,
         std::function<void(ImportFromBrowserReply)> reply);
 
+    // Saved passwords of a Chromium-family profile (core/chromium_passwords.h), stored through the
+    // same dedup path as the CSV import. keyring_passwords: the browser's Safe Storage secrets.
+    struct ImportChromiumPasswordsReply {
+        Error err; // open: the profile folder or Login Data cannot be read
+        int imported = 0;
+        int skipped = 0; // already present with another password, no username, or cannot be decrypted
+    };
+    void import_chromium_passwords(
+        ProfileId profile_id, BrowserImportSource source, std::vector<std::string> keyring_passwords,
+        std::function<void(ImportChromiumPasswordsReply)> reply);
+
     //-------------------------------------------------------------------------
     // Bookmarks
     //-------------------------------------------------------------------------

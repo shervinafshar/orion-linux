@@ -288,6 +288,7 @@ add_library(orion_core ${_orion_core_lib_type}
     core/bookmark_html_exporter.cpp
     core/bookmark_html_importer.cpp
     core/browser_import.cpp
+    core/chromium_passwords.cpp
     core/test/core_api_test.cpp
     core/toolbar_item_util.cpp
 )
@@ -512,12 +513,14 @@ if(ORION_BUILD_CORE_TESTS)
         core/tests/import_tests_main.cpp
         core/tests/bookmark_html_tests.cpp
         core/tests/browser_import_tests.cpp
+        core/tests/chromium_passwords_tests.cpp
         core/tests/small_logic_tests.cpp
         core/tests/download_display_name_tests.cpp
         core/tests/password_items_json_tests.cpp
         core/bookmark_html_exporter.cpp
         core/bookmark_html_importer.cpp
         core/browser_import.cpp
+        core/chromium_passwords.cpp
         core/filter_list_metadata.cpp
         core/toolbar_item_util.cpp
         core/form_analyzer/form.cpp
