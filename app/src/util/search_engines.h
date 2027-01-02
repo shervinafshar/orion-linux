@@ -3,6 +3,8 @@
 #include <string>
 #include <core/settings.h>
 #include <common/src/uri.h>
+#include <core/core_api.h>
+#include <core/private_mode.h>
 
 namespace orion {
 
@@ -19,5 +21,12 @@ Error get_search_engine_info(settings::SearchEngine engine, SearchEngineInfo* ou
 
 // Expects %s in search_uri_template where the search query should be inserted
 Uri get_search_uri(const std::string& search_uri_template, const std::string& query);
+
+// The search engine to use in a window of the given profile. A private window
+// uses the profile's private browsing search engine, unless "also use this
+// search engine in private browsing" is on or no private engine is chosen;
+// then it uses the normal one, as Orion for Windows does.
+void get_search_engine_for_window(
+    ProfileId profile_id, PrivateMode private_mode, Cb<GetSettingReply<settings::SearchEngine>> cb);
 
 } // namespace orion
