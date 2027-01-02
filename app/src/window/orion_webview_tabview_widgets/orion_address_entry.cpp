@@ -196,7 +196,7 @@ on_activate(OrionAddressEntry* self, gpointer user_data)
     orion::ProfileId profile_id = orion_window_get_profile_id(win);
     orion::gtk::WeakRefWrapper win_weak(win);
 
-    global_core_api->get_setting(profile_id, orion::settings::search::search_engine,
+    orion::get_search_engine_for_window(profile_id, orion_window_get_private_mode(win),
         [user_input,win_weak,profile_id,submission,keep_address_focus](orion::GetSettingReply<orion::settings::SearchEngine> reply){
             VERIFY_LOG(reply.err);
 

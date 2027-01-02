@@ -892,7 +892,7 @@ run_web_search(MainWindow* win, const std::string& query_text, bool new_tab)
     orion::ProfileId profile_id = main_window_get_current_profile_id(win);
     orion::gtk::WeakRefWrapper win_weak(G_OBJECT(win));
 
-    global_core_api->get_setting(profile_id, orion::settings::search::search_engine,
+    orion::get_search_engine_for_window(profile_id, main_window_get_private_mode(win),
         [win_weak, query_text, new_tab](orion::GetSettingReply<orion::settings::SearchEngine> reply) {
             auto win_obj = win_weak.lock();
             if (!win_obj) return;

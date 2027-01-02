@@ -2348,7 +2348,6 @@ template $SettingsDialog: Adw.Dialog {
                   label:_("Also use in Private Browsing");
                   map => $on_also_use_search_engine_in_private_browsing_check_button_map();
                   toggled => $on_also_use_search_engine_in_private_browsing_check_button_toggled();
-                  sensitive: false; // TODO: enable this when Private Browsing is implemented
                 }
               }
 
@@ -2374,7 +2373,7 @@ template $SettingsDialog: Adw.Dialog {
                   model: StringList {
                     strings [
                       _("Kagi"),
-                      _("None"),
+                      _("Same as above"), // none: use the search engine above
                       _("Google"),
                       _("Bing"),
                       _("Yandex"),
@@ -2389,7 +2388,8 @@ template $SettingsDialog: Adw.Dialog {
                       _("You.com"),
                     ]
                   };
-                  sensitive: false; // TODO: enable this when Private Browsing is implemented
+                  map => $on_private_browsing_search_engine_drop_down_map();
+                  notify::selected => $on_private_browsing_search_engine_drop_down_notify_selected();
                 }
               }
 
