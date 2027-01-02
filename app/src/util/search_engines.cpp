@@ -1,6 +1,7 @@
 #include "search_engines.h"
 
 #include <common/src/defer.h>
+#include <global_core_api.h>
 #include <gtk/gtk.h>
 
 namespace orion {
@@ -112,6 +113,38 @@ get_search_uri(const std::string& search_uri_template, const std::string& query)
     std::string search_uri = replace_first_percent_s(search_uri_template, std::string(escaped));
     orion::Uri uri = orion::Uri::parse_user_input(search_uri.c_str());
     return uri;
+}
+
+static void
+get_default_search_engine(ProfileId profile_id, Cb<GetSettingReply<settings::SearchEngine>> cb)
+{
+    global_core_api->get_setting(profile_id, settings::search::search_engine, std::move(cb));
+}
+
+void
+get_search_engine_for_window(
+    ProfileId profile_id, PrivateMode private_mode, Cb<GetSettingReply<settings::SearchEngine>> cb)
+{
+    if (private_mode != PrivateMode::yes) {
+        get_default_search_engine(profile_id, std::move(cb));
+        return;
+    }
+
+    global_core_api->get_setting(profile_id, settings::search::also_use_search_engine_in_private_browsing,
+        [profile_id, cb=std::move(cb)](GetSettingReply<bool> also_use_default) mutable {
+            if (!also_use_default.err && also_use_default.value) {
+                get_default_search_engine(profile_id, std::move(cb));
+                return;
+            }
+            global_core_api->get_setting(profile_id, settings::search::private_browsing_search_engine,
+                [profile_id, cb=std::move(cb)](GetSettingReply<settings::SearchEngine> private_engine) mutable {
+                    if (!private_engine.err && private_engine.value != settings::SearchEngine::none) {
+                        cb(std::move(private_engine));
+                        return;
+                    }
+                    get_default_search_engine(profile_id, std::move(cb));
+                });
+        });
 }
 
 } // namespace orion

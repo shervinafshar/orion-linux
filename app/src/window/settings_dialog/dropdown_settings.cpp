@@ -62,6 +62,7 @@ drop_down_funcs_define(remove_history_mode_drop_down, orion::settings::RemoveHis
 drop_down_funcs_define(delete_cookies_mode_drop_down, orion::settings::DeleteCookiesMode, orion::settings::privacy::delete_cookies_mode)
 drop_down_funcs_define(language_drop_down, orion::settings::Language, orion::settings::general::language)
 drop_down_funcs_define(search_engine_drop_down, orion::settings::SearchEngine, orion::settings::search::search_engine);
+drop_down_funcs_define(private_browsing_search_engine_drop_down, orion::settings::SearchEngine, orion::settings::search::private_browsing_search_engine)
 drop_down_funcs_define(websites_default_reader_mode_drop_down, orion::settings::ReaderModeWebsiteSetting, orion::settings::websites::enable_reader_mode_default_setting_for_all_websites)
 drop_down_funcs_define(websites_default_autoplay_drop_down, orion::settings::AutoplayWebsiteSetting, orion::settings::websites::autoplay_default_setting_for_all_websites)
 drop_down_funcs_define(websites_default_page_zoom_drop_down, orion::settings::PageZoom, orion::settings::websites::page_zoom_default_setting_for_all_websites)

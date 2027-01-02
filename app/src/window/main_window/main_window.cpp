@@ -4146,23 +4146,40 @@ main_window_show_tab_switcher(MainWindow* win)
 //     }
 // }
 
+// "<tab title> — DoublOne Orion", or the app name alone when the tab has no title.
+// The app name is APPLICATION_NAME from Manifest.cmake and is not translated.
+static std::string
+window_title_for_tab(const char* tab_title)
+{
+    const std::string app_name = APPLICATION_NAME;
+    if (!tab_title || tab_title[0] == '\0') return app_name;
+
+    // A page title may already end in the app name; don't repeat it.
+    std::string base = tab_title;
+    for (const char* separator : {" — ", " - "}) {
+        const std::string suffix = std::string(separator) + app_name;
+        if (base.size() > suffix.size() && base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0) {
+            base.resize(base.size() - suffix.size());
+            break;
+        }
+    }
+    while (!base.empty() && base.back() == ' ') base.pop_back();
+    return base.empty() ? app_name : base + " — " + app_name;
+}
+
+static std::string
+settings_window_title()
+{
+    return std::string(_("Settings")) + " — " + APPLICATION_NAME;
+}
+
 static gboolean
 title_binding_transform_to(GBinding* binding, const GValue* from, GValue* to, gpointer user_data)
 {
-    const char* tab_title = g_value_get_string(from);
     MainWindow* win = MAIN_WINDOW(user_data);
-
-    // If Settings dialog is open, show "Settings — Orion"
-    if (win && win->settings_dialog_open) {
-        std::string settings_title = std::string("Settings — ") + std::string(_("Orion"));
-        g_value_set_string(to, settings_title.c_str());
-        return true;
-    }
-
-    std::string title = std::string(_("Orion"));
-    if (tab_title && tab_title[0] != '\0') {
-        title = std::string(tab_title) + " — " + std::string(_("Orion"));
-    }
+    const std::string title = (win && win->settings_dialog_open)
+        ? settings_window_title()
+        : window_title_for_tab(g_value_get_string(from));
     g_value_set_string(to, title.c_str());
     return true;
 }
@@ -4310,30 +4327,12 @@ main_window_set_settings_dialog_open(MainWindow* self, gboolean open)
     if (!self) return;
     self->settings_dialog_open = open;
     if (open) {
-        std::string settings_title = std::string("Settings — ") + std::string(_("Orion"));
-        gtk_window_set_title(GTK_WINDOW(self), settings_title.c_str());
+        gtk_window_set_title(GTK_WINDOW(self), settings_window_title().c_str());
     } else {
-        // restore title from the active tab
-        // compute title from current tab and set it directly to ensure immediate update
+        // Restore the active tab's title now, without waiting for the binding.
         OrionWebviewTabView* view = main_window_get_webview_tab_view(self);
-        const char* tab_title = NULL;
-        if (view) tab_title = orion_webview_tab_view_get_title(view);
-
-        std::string title = std::string(_("Orion"));
-        if (tab_title && tab_title[0] != '\0') {
-            // strip existing suffixes to avoid duplication
-            std::string base = std::string(tab_title);
-            const std::vector<std::string> suffixes = {" — Orion", " - Orion", " \u2014 Orion"};
-            for (const auto& suf : suffixes) {
-                if (base.size() > suf.size() && base.compare(base.size() - suf.size(), suf.size(), suf) == 0) {
-                    base = base.substr(0, base.size() - suf.size());
-                    break;
-                }
-            }
-            while (!base.empty() && base.back() == ' ') base.pop_back();
-            if (!base.empty()) title = base + " — " + std::string(_("Orion"));
-        }
-        gtk_window_set_title(GTK_WINDOW(self), title.c_str());
+        const char* tab_title = view ? orion_webview_tab_view_get_title(view) : NULL;
+        gtk_window_set_title(GTK_WINDOW(self), window_title_for_tab(tab_title).c_str());
     }
 }
 

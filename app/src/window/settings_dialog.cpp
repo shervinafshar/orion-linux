@@ -1547,6 +1547,8 @@ settings_dialog_class_init(SettingsDialogClass* klass)
     gtk_widget_class_bind_template_callback(widget_class, on_language_drop_down_notify_selected);
     gtk_widget_class_bind_template_callback(widget_class, on_search_engine_drop_down_map);
     gtk_widget_class_bind_template_callback(widget_class, on_search_engine_drop_down_notify_selected);
+    gtk_widget_class_bind_template_callback(widget_class, on_private_browsing_search_engine_drop_down_map);
+    gtk_widget_class_bind_template_callback(widget_class, on_private_browsing_search_engine_drop_down_notify_selected);
     gtk_widget_class_bind_template_callback(widget_class, on_websites_default_reader_mode_drop_down_map);
     gtk_widget_class_bind_template_callback(widget_class, on_websites_default_reader_mode_drop_down_notify_selected);
     gtk_widget_class_bind_template_callback(widget_class, on_websites_default_autoplay_drop_down_map);
