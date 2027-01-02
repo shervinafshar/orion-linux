@@ -23,6 +23,7 @@ private:
     std::vector<WebKitContextMenuItem*> editable_items;
     std::vector<WebKitContextMenuItem*> image_items;
     std::vector<WebKitContextMenuItem*> link_items;
+    std::vector<WebKitContextMenuItem*> media_items;
     
     std::vector<WebKitContextMenuItem*> selection_items;
     
