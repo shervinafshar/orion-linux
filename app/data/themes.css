@@ -1,3 +1,10 @@
+/* App accent: the burgundy-rose of the DoublOne Orion wave logo, as on
+   Windows. libadwaita derives --accent-color (accent text) from it. */
+:root { --accent-bg-color: #9e2a47; }
+@media (prefers-color-scheme: dark) {
+  :root { --accent-bg-color: #b84a62; }
+}
+
 /* System-wide widget styles */
 * {
   --margin-near: 6px;
@@ -1335,7 +1342,7 @@ dimming {
 }
 
 /* Space colours (SpaceColors.Palette on Windows), picked by window id */
-.orion-space-0 { --orion-space-color: #8b7cff; } /* violet */
+.orion-space-0 { --orion-space-color: #b84a62; } /* burgundy-rose (DoublOne Orion wave) */
 .orion-space-1 { --orion-space-color: #2fb58c; } /* green */
 .orion-space-2 { --orion-space-color: #e0894b; } /* orange */
 .orion-space-3 { --orion-space-color: #5aa7ff; } /* blue */

@@ -9,8 +9,8 @@ set(NATIVE_APPLICATION_ID_SUFFIX "native")
 # lower case, no dashes
 set(APPLICATION_COMMAND "oriongtk")
 
-# Note: Set this to "Orion" when building stable release versions
-set(APPLICATION_NAME "Orion Beta")
+# The same name as Orion for Windows. Beta builds keep it; APPLICATION_IS_BETA marks them.
+set(APPLICATION_NAME "DoublOne Orion")
 
 # Note: When the version string is in the form "0.1.0-dev", GNOME Software will only show "0.1.0" and the description
 # of Release Notes will be displayed as empty.

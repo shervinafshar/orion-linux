@@ -164,7 +164,8 @@ brings fixes only. Test builds get a suffix on the tag: `v0.6.1-beta.1`,
 2. In [Manifest.cmake](Manifest.cmake), set `APPLICATION_VERSION` to the
    version without the suffix (`0.6.1`, not `0.6.1-beta.1`: GNOME Software
    hides the release notes of suffixed versions). For a stable release, also
-   set `APPLICATION_NAME` to `"Orion"` and `APPLICATION_IS_BETA` to `FALSE`.
+   set `APPLICATION_IS_BETA` to `FALSE`. `APPLICATION_NAME` stays
+   `"DoublOne Orion"`, the name Orion for Windows uses.
 3. Update the `<release>` notes in
    [cmake/app.metainfo.xml.in](cmake/app.metainfo.xml.in).
 4. In [CHANGELOG.md](CHANGELOG.md), add a section at the top for the version
